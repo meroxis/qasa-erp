@@ -22,7 +22,7 @@ import { audit, listAudit } from './audit.ts';
 import { assertRefundApproved, blindAnswer } from './till-settings.ts';
 import { createParty, deleteParty, getParty, isForeignKeyFailure, listParties, partyStatement, partyTotals, updateParty } from './parties.ts';
 import {
-  createItem, createWarehouse, deleteItem, findByBarcode, getItem, itemMoves, itemStock, listItems, listWarehouses, updateItem, updateWarehouse
+  createItem, createWarehouse, deleteItem, findByBarcode, getItem, itemMoves, itemStock, listItems, listWarehouses, removeItem, restoreItem, updateItem, updateWarehouse
 } from './items.ts';
 import { usedUnits } from './item-units.ts';
 import { activateLicense, planStatus, removeLicense, startTrial } from './license.ts';
@@ -603,7 +603,9 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
       // 2.0.0: some items by id, comma separated (a printed document's lines), up to 500
       ids: z.string().max(500 * 65).optional(),
       // 2.0.0: at most this many (a phone's search: its link carries a megabyte at most)
-      limit: z.string().regex(/^[1-9]\d{0,3}$/).optional()
+      limit: z.string().regex(/^[1-9]\d{0,3}$/).optional(),
+      // 2.0.0: the items an admin removed (the items list's "Removed items")
+      removed: z.enum(['true', 'false']).optional()
     }), req.query);
     const ids = q.ids === undefined ? undefined : [...new Set(q.ids.split(',').filter(Boolean))];
     if (ids && (ids.length > 500 || ids.some((id) => id.length > 64))) throw invalid([{ code: 'schema', path: 'ids' }]);
@@ -612,7 +614,7 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
       return findByBarcode(db, q.barcode, q.warehouseId ? [q.warehouseId] : warehousesOfUser(req));
     }
     // without a warehouse, a user limited to branches gets the stock of their branches' warehouses (null: every one)
-    return listItems(db, { q: q.q, warehouseId: q.warehouseId, active: q.active === undefined ? undefined : q.active === 'true', categoryId: q.categoryId, brandId: q.brandId, ids, limit: q.limit === undefined ? undefined : Number(q.limit) }, warehousesOfUser(req));
+    return listItems(db, { q: q.q, warehouseId: q.warehouseId, active: q.active === undefined ? undefined : q.active === 'true', categoryId: q.categoryId, brandId: q.brandId, ids, limit: q.limit === undefined ? undefined : Number(q.limit), removed: q.removed === 'true' }, warehousesOfUser(req));
   });
   // 1.1: items at or below their minimum quantity (their own, or their category's), in a warehouse or the user's
   app.get('/api/stock/reorder', async (req) => {
@@ -638,6 +640,18 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
   app.delete('/api/items/:id', async (req, reply) => {
     deleteItem(db, parse(idParam, req.params).id, userOf(req));
     return reply.status(204).send();
+  });
+  // 2.0.0: an item that can't be deleted is removed (hidden from new work, kept in the books) and restored: an admin's
+  // (no rule here: a change no rule names needs an admin)
+  app.post('/api/items/:id/remove', async (req) => {
+    const { id } = parse(idParam, req.params);
+    removeItem(db, id, userOf(req));
+    return getItem(db, id, warehousesOfUser(req));
+  });
+  app.post('/api/items/:id/restore', async (req) => {
+    const { id } = parse(idParam, req.params);
+    restoreItem(db, id, userOf(req));
+    return getItem(db, id, warehousesOfUser(req));
   });
 
   // invoices

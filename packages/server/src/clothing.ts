@@ -373,6 +373,8 @@ export function updateModel(db: Db, id: string, input: ModelUpdate, actor: Actor
     const priceChange = input.salePrice !== undefined || input.sizePrices !== undefined;
     for (const v of rows) {
       const item = getItem(db, v.item_id);
+      // a variant an admin removed stays as it was (restored, it follows the model again at its next change)
+      if (item.removed) continue;
       const color = v.color_id ? colorById.get(v.color_id) ?? null : null;
       const price = priceChange ? sizePrice({ salePrice, ...(input.sizePrices ? { sizePrices: input.sizePrices } : {}) }, v.size) : item.salePrice;
       updateItem(db, v.item_id, {

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { brandKey, DEFAULT_POSTING_ACCOUNTS, IRAQI_UNIFIED_CHART, STARTER_SUB_ACCOUNTS } from '@qasa/core';
 import { AppError } from './errors.ts';
 import {
-  MYSQL_TABLES, MYSQL_TRIGGERS, mysqlCollations, mysqlTableSql, pendingMysqlSteps, V10_MYSQL_STEPS, V11_MYSQL_STEPS, V12_MYSQL_STEPS, V13_MYSQL_STEPS, V14_MYSQL_STEPS, V15_MYSQL_STEPS, V16_MYSQL_STEPS, V17_MYSQL_STEPS, V18_MYSQL_STEPS, V19_MYSQL_STEPS, V21_MYSQL_STEPS, type MysqlCollations, type MysqlStep
+  MYSQL_TABLES, MYSQL_TRIGGERS, mysqlCollations, mysqlTableSql, pendingMysqlSteps, V10_MYSQL_STEPS, V11_MYSQL_STEPS, V12_MYSQL_STEPS, V13_MYSQL_STEPS, V14_MYSQL_STEPS, V15_MYSQL_STEPS, V16_MYSQL_STEPS, V17_MYSQL_STEPS, V18_MYSQL_STEPS, V19_MYSQL_STEPS, V21_MYSQL_STEPS, V22_MYSQL_STEPS, type MysqlCollations, type MysqlStep
 } from './schema-mysql.ts';
 
 export type SqlParam = null | number | bigint | string | Uint8Array;
@@ -2778,6 +2778,19 @@ const V21 =
   CREATE INDEX IF NOT EXISTS serials_from_party ON serials(from_party_id);
 `;
 
+/**
+ * Version 22 (2.0.0): an item an admin removed (items.ts removeItem). An item that has moved or is named on documents
+ * can't be deleted; removed, it is hidden wherever new work is done (the item list, the pickers, the till, a scan, the
+ * price checker) and stays in every old document, report, statement and stock card, until an admin restores it.
+ * Not the same as "inactive", which whoever keeps the items switches and the item list still shows.
+ */
+const V22 =
+  `
+  -- ===== 22 · REMOVED ITEMS =====
+  ALTER TABLE items ADD COLUMN removed_at TEXT;
+  ALTER TABLE items ADD COLUMN removed_by TEXT;
+`;
+
 /** SQLite-only work of a version, after its SQL and before its rows, in the same transaction (by the version's SQL). */
 const SQLITE_FINISH: ReadonlyMap<string, (db: Db) => void> = new Map([[V19, finishV19]]);
 
@@ -2796,7 +2809,9 @@ const MIGRATIONS: Migration[] = [
   { sql: V19, mysql: { tables: true, steps: () => V19_MYSQL_STEPS }, data: keepFeatureAccounts },
   { sql: V20, mysql: 'tables' },
   // on a server the barcode and party columns are indexed already: the stock, entry and till cash indexes only
-  { sql: V21, mysql: { tables: true, steps: () => V21_MYSQL_STEPS } }
+  { sql: V21, mysql: { tables: true, steps: () => V21_MYSQL_STEPS } },
+  // an item an admin removed: hidden from new work, kept in the books
+  { sql: V22, mysql: { tables: true, steps: () => V22_MYSQL_STEPS } }
 ];
 
 /** Server databases began at this version: its schema is in schema-mysql.ts (tables and triggers without `since`). */

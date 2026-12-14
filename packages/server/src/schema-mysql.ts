@@ -174,6 +174,8 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
       reorder_milli BIGINT CHECK (reorder_milli IS NULL OR reorder_milli >= 0),
       purchase_price BIGINT CHECK (purchase_price IS NULL OR purchase_price >= 0),
       purchase_currency ${WORD} CHECK (purchase_currency IS NULL OR purchase_currency IN ('IQD', 'USD')),
+      removed_at ${WHEN},
+      removed_by TEXT,
       UNIQUE KEY items_barcode (barcode),
       FOREIGN KEY (category_id) REFERENCES item_categories(id),
       FOREIGN KEY (brand_id) REFERENCES brands(id)
@@ -3044,6 +3046,12 @@ export const V21_MYSQL_STEPS: readonly MysqlStep[] = [
   // a till shift's cash: what was posted to its safe while it was open
   mysqlAddIndex('invoices', 'invoices_cash_posted', ['cash_account', 'posted_at']),
   mysqlAddIndex('invoices', 'invoices_cash_cancelled', ['cash_account', 'cancelled_at'])
+];
+
+/** Version 22 (2.0.0): an item an admin removed (hidden from new work, kept in the books): when, and by whom. */
+export const V22_MYSQL_STEPS: readonly MysqlStep[] = [
+  mysqlAddColumn('items', 'removed_at', WHEN),
+  mysqlAddColumn('items', 'removed_by', 'TEXT')
 ];
 
 /** The statements of `steps` not done yet, in order. */
