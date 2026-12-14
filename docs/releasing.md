@@ -238,13 +238,13 @@ and the website never showed it, so both go from 1.5.1 straight to 1.6.0.
    office server PC and every PC that connects to it together, as the notes say (the office server PC's books go to
    schema 16 the first time 1.6.0 opens them, and 1.5.2 or earlier can't open them afterwards).
 
-## Release day for 2.0.0 (the new till, gold, wholesale, clothing and the market extras; schema 21)
+## Release day for 2.0.0 (the new till, gold, wholesale, clothing and the market extras; schema 22)
 
 2.0.0 carries the new till (tills of their own, a Z report for each till, returns at the till, supervisor approvals,
 scale labels in a 2+5+5 or 2+4+6 layout, gift vouchers), the business type picker, and the Gold and jewellery, Wholesale
 and distribution, and Clothing and shoes business types, with offers, consignment, delivery orders, debt reminders,
-price checkers and daily-delivery suppliers for markets. It **upgrades the company file to schema 21** (versions 17 to 21 run together the first time 2.0.0 opens a 1.6.0 file, on a company file and on a MariaDB/MySQL server database
-alike; 20 is two small tables for product pictures and names from the barcode, `docs/product-lookup.md`; 21 is indexes a big company needs, SQLite only, `packages/server/bench/big-company.ts`): 1.6.0 and earlier can't open it afterwards, as the notes say first. Version 19 holds what the reviews of 2.0
+price checkers and daily-delivery suppliers for markets. It **upgrades the company file to schema 22** (versions 17 to 22 run together the first time 2.0.0 opens a 1.6.0 file, on a company file and on a MariaDB/MySQL server database
+alike; 20 is two small tables for product pictures and names from the barcode, `docs/product-lookup.md`; 21 is indexes a big company needs, SQLite only, `packages/server/bench/big-company.ts`; 22 is the two columns of an item an admin removed, `removed_at` and `removed_by`): 1.6.0 and earlier can't open it afterwards, as the notes say first. Version 19 holds what the reviews of 2.0
 added after the first builds (the approvals table `till_approvals`, the counts of wrong PINs, a shift's refunds, the
 items' price history): a file any build of 2.0 left at 18 gets them on its next opening, whether that build's version
 18 had none of them (the first build) or some already (builds made while the reviews went on): 19 makes its tables and
@@ -269,18 +269,18 @@ the till are off in 2.0.0 (`TILL_CARD_PAYMENTS`), so the notes ask for waiting s
 5. **Tell the companies on the office network** (support, WhatsApp): take a backup first, then update the office server
    PC and every PC that connects to it together.
 
-## Release day for 2.1.0 (restaurants and cafés, recipes, waiters' phones, counting a shelf at a time; schema 22)
+## Release day for 2.1.0 (restaurants and cafés, recipes, waiters' phones, counting a shelf at a time; schema 23)
 
 2.1 comes **after 2.0.0**: its branch (`release/2.1` in the app and in Pro) is `feature/supermarket` with
 `feature/stock-count-phone` (meroxis/qasa-erp#57, Pro #27) and `feature/restaurants` (#58, Pro #28) merged in. It carries
 the **Restaurants and cafés** business type (Starter, Pro and Business: tables and a family section, orders for a table,
 takeaway or delivery, a ticket and a printer for each station: kitchen, grill, drinks; the kitchen screen; paying at the
 till's own sale), **recipes** (a dish's ingredients leave stock at their cost when it sells), **waiters' phones** and
-**counting a shelf at a time** (phone app 1.3). It **upgrades the company file to schema 22** (the restaurant's tables,
+**counting a shelf at a time** (phone app 1.3). It **upgrades the company file to schema 23** (after 2.0.0's 22: the restaurant's tables,
 the recipes and what each sale took of them, on a company file and on a MariaDB/MySQL server database alike; every table
 is made only where it is missing): 2.0 and earlier can't open it afterwards, as the notes say first.
 
-0. **2.0.0 first.** Don't tag anything of 2.1 while 2.0 is in beta: `2.1.0-beta.1` sorts above `2.0.0-beta.5` and above
+0. **2.0.0 first.** Don't tag anything of 2.1 while 2.0 is in beta: `2.1.0-beta.1` sorts above every `2.0.0-beta.N` and above
    `2.0.0`, so a 2.0 beta tester would jump to 2.1. Once 2.0.0 is out and merged into `main` (app and Pro), merge `main`
    into `release/2.1` on both and let the tests pass.
 1. **A beta first** (the owner's choice for a schema change): the version is `2.1.0-beta.1` in `apps/desktop/package.json`,

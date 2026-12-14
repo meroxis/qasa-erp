@@ -20,7 +20,7 @@ import { GraphicsSetting } from '../industry/GraphicsSetting.tsx';
 import { PhoneNotifySetting } from '../industry/PhoneActivity.tsx';
 import { PrintersCard } from '../industry/Printers.tsx';
 import { CompaniesSetting } from './Companies.tsx';
-import { StartOverCard, startOverCall } from '../industry/StartOver.tsx';
+import { StartOverCard } from '../industry/StartOver.tsx';
 import { canSwitchCompanies } from '../industry/companies-api.ts';
 import { cloudChoices } from './cloud-providers.ts';
 import { backupFailureKey, backupNoticeKey } from '../industry/BackupNotice.tsx';
@@ -63,7 +63,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'printers', icon: 'printer', name: 'prn_title', help: 'ss_printersHelp' },
   { id: 'backups', icon: 'upload', name: 'bkTitle', help: 'ss_backupsHelp', admin: true },
   { id: 'network', icon: 'branch', name: 'netTitle', help: 'ss_networkHelp', admin: true },
-  { id: 'companies', icon: 'layers', name: 'co_title', help: 'ss_companiesHelp', admin: true, when: () => canSwitchCompanies() || (typeof window !== 'undefined' && startOverCall() !== null) },
+  // Start over with empty books lives with the backups (it makes one first): under Companies, which only some PCs show, it was not found
+  { id: 'companies', icon: 'layers', name: 'co_title', help: 'ss_companiesHelp', admin: true, when: () => canSwitchCompanies() },
   { id: 'users', icon: 'users', name: 'users', help: 'ss_usersHelp', admin: true, page: 'users' },
   { id: 'usage', icon: 'chart', name: 'us_title', help: 'ss_usageHelp' },
   { id: 'updates', icon: 'download', name: 'ss_updates', help: 'ss_updatesHelp', when: () => typeof window !== 'undefined' && desktopUpdates() !== null },
@@ -239,11 +240,11 @@ function SettingsSectionContent({ id, admin }: { id: string; admin: boolean }) {
     case 'printers':
       return <><PrintersCard />{admin && <PrintDesignCard />}</>;
     case 'backups':
-      return <BackupCard />;
+      return <><BackupCard /><StartOverCard /></>;
     case 'network':
       return <NetworkSection />;
     case 'companies':
-      return <><CompaniesSetting /><StartOverCard /></>;
+      return <CompaniesSetting />;
     case 'usage':
       return <UsageCard admin={admin} />;
     case 'updates':

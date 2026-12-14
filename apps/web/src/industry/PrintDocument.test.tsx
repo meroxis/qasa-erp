@@ -241,8 +241,9 @@ describe('the designs', () => {
     expect(wrap(<PrintDocument model={sampleModel('sale')} design={half} profile={null} company={company} branding={false} />)).toContain('size: A5;');
     const roll = wrap(<PrintDocument model={sampleModel('pos')} design={DEFAULT_RECEIPT_DESIGN} profile={null} company={company} branding={false} />);
     expect(roll).toContain('qd-paper qd-receipt80 qd-80mm');
-    expect(roll).toContain('@page { margin: 3mm;');
-    expect(roll).not.toContain('size:');
+    // the printer's own roll, never the app's A4 (which shrank the receipt to a corner of the roll)
+    expect(roll).toContain('@page { size: auto; margin: 3mm;');
+    expect(roll).not.toContain('size: A4');
   });
 
   it('draws every design for every kind of paper in Arabic, English and Kurdish, right to left and left to right', () => {

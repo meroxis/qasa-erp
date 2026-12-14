@@ -294,7 +294,8 @@ const SERVICE_NAMES = { ar: 'خدمات وأعمال حسب عرض السعر', 
 function serviceItem(db: Db, currency: CurrencyCode, user: string): string {
   const found = db.prepare('SELECT id, active FROM items WHERE code = ?').get(SERVICE_ITEM) as { id: string; active: number } | undefined;
   if (found) {
-    if (Number(found.active) !== 1) db.prepare('UPDATE items SET active = 1 WHERE id = ?').run(found.id);
+    // (switched off, or removed by an admin: the quotes' own service item comes back, as it is needed here)
+    if (Number(found.active) !== 1) db.prepare('UPDATE items SET active = 1, removed_at = NULL, removed_by = NULL WHERE id = ?').run(found.id);
     return found.id;
   }
   return createItem(db, { code: SERVICE_ITEM, name: SERVICE_NAMES, unit: 'service', salePrice: 0, saleCurrency: currency, trackStock: false }, user).id;

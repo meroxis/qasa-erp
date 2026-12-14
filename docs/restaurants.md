@@ -1,7 +1,7 @@
 # Restaurants and cafés (2.1)
 
 Business type `restaurant`, plan feature `restaurant` (Starter, Pro and Business; never Free; the free month has it).
-Server: `packages/server/src/restaurant.ts` (schema 22: `rs_areas`, `rs_tables`, `rs_orders`, `rs_order_lines`,
+Server: `packages/server/src/restaurant.ts` (schema 23: `rs_areas`, `rs_tables`, `rs_orders`, `rs_order_lines`,
 `rs_paid`, mirrored for MariaDB/MySQL). Pages: `apps/web/src/pages/Restaurant.tsx` (menu: Industry → Restaurant).
 
 ## The room

@@ -155,6 +155,12 @@ export interface ItemView {
    */
   purchasePrice?: number | null;
   purchaseCurrency?: CurrencyCode;
+  /**
+   * 2.0.0: removed by an admin (removeItem): hidden wherever new work is done, kept in every old document and report.
+   * A removed item is also inactive.
+   */
+  removed: boolean;
+  removedAt: string | null;
 }
 
 interface ItemRow {
@@ -163,6 +169,7 @@ interface ItemRow {
   sale_unit: UnitCode | null; purchase_unit: UnitCode | null; updated_at: string | null; track_batches: number; track_expiry: number; category_id: string | null;
   brand_id: string | null; reorder_milli: number | null; brand_name: string | null;
   purchase_price: number | null; purchase_currency: CurrencyCode | null;
+  removed_at?: string | null;
   qty: number | null; value: number | null; moves: number | null;
 }
 
@@ -175,7 +182,8 @@ function toView(r: ItemRow, units: ItemUnitView[] = []): ItemView {
     trackBatches: Number(r.track_batches) === 1, trackExpiry: Number(r.track_expiry) === 1, categoryId: r.category_id ?? null,
     brandId: r.brand_id ?? null, reorderMilli: r.reorder_milli === null || r.reorder_milli === undefined ? null : Number(r.reorder_milli),
     purchasePrice: r.purchase_price === null || r.purchase_price === undefined ? null : Number(r.purchase_price),
-    purchaseCurrency: r.purchase_currency ?? r.sale_currency
+    purchaseCurrency: r.purchase_currency ?? r.sale_currency,
+    removed: !!r.removed_at, removedAt: r.removed_at ?? null
   };
 }
 
@@ -218,12 +226,19 @@ export function listItems(
     ids?: readonly string[] | undefined;
     /** at most this many, the first by code (a phone's search: its link carries a megabyte at most) */
     limit?: number | undefined;
+    /**
+     * 2.0.0: true: the items an admin removed, only; false or absent: the others. Asked by id (a document's lines),
+     * removed items come too: an old document still names them.
+     */
+    removed?: boolean | undefined;
   } = {},
   warehouses: WarehouseFilter = null
 ): ItemView[] {
   const conditions: string[] = [];
   const params: string[] = [];
   if (filters.active !== undefined) conditions.push(`i.active = ${filters.active ? 1 : 0}`);
+  if (filters.removed) conditions.push('i.removed_at IS NOT NULL');
+  else if (!filters.ids) conditions.push('i.removed_at IS NULL');
   // "none": items with no category; a category: its own items and its subcategories'
   if (filters.categoryId === 'none') conditions.push('i.category_id IS NULL');
   else if (filters.categoryId) { conditions.push(IN_CATEGORY_SQL('i.category_id')); params.push(filters.categoryId, filters.categoryId); }
@@ -376,6 +391,8 @@ export function createItem(db: Db, input: ItemInput, user: string): ItemView {
 
 export function updateItem(db: Db, id: string, input: ItemInput, user: string): ItemView {
   const current = getItem(db, id);
+  // a removed item is not changed (nor switched back on through its form): an admin restores it first
+  if (current.removed) throw conflict('item_removed');
   assertItem(db, input, id);
   // the base unit is what stock and every posted line count in: it changes only while nothing has moved
   if (input.unit !== current.unit && current.hasMoves) throw conflict('item_has_moves');
@@ -446,6 +463,39 @@ export function deleteItem(db: Db, id: string, user: string): void {
   });
 }
 
+/**
+ * 2.0.0: an admin removes an item that can't be deleted (it has moved, or documents name it). It is hidden wherever
+ * new work is done: the item list (unless asked for the removed ones), the pickers and the till (they list active items),
+ * a scanned barcode, the price checker and the shelf labels. Every old invoice, report, statement,
+ * stock card and the audit log keep it, and its stock (and that stock's value) stays in the books. Refused while an
+ * open document (a draft, an open order or quote, an open stock count) names it, as a change of its base unit is.
+ */
+export function removeItem(db: Db, id: string, user: string): ItemView {
+  const current = getItem(db, id);
+  if (current.removed) throw conflict('item_removed');
+  const drafts = openDocumentsWithItem(db, id);
+  if (drafts.length) throw conflict('item_on_open_document', { drafts });
+  transaction(db, () => {
+    const now = new Date().toISOString();
+    db.prepare('UPDATE items SET active = 0, removed_at = ?, removed_by = ?, updated_at = ? WHERE id = ?').run(now, user, now, id);
+    // a label waiting to be printed for it is no longer wanted
+    dropShelfFlags(db, id);
+    audit(db, user, 'remove', 'item', id, { code: current.code, wasActive: current.active, qtyMilli: current.qtyMilli, value: current.value });
+  });
+  return getItem(db, id);
+}
+
+/** 2.0.0: an admin brings a removed item back: listed, offered and sold again (active). */
+export function restoreItem(db: Db, id: string, user: string): ItemView {
+  const current = getItem(db, id);
+  if (!current.removed) throw conflict('item_not_removed');
+  transaction(db, () => {
+    db.prepare('UPDATE items SET active = 1, removed_at = NULL, removed_by = NULL, updated_at = ? WHERE id = ?').run(new Date().toISOString(), id);
+    audit(db, user, 'reinstate', 'item', id, { code: current.code });
+  });
+  return getItem(db, id);
+}
+
 /** Quantity and IQD value of one item in one warehouse. */
 export function stockOf(db: Db, itemId: string, warehouseId: string): { qtyMilli: number; value: number } {
   const row = db.prepare('SELECT SUM(qty_milli) AS qty, SUM(value) AS value FROM stock_moves WHERE item_id = ? AND warehouse_id = ?')
@@ -506,14 +556,15 @@ export function itemMoves(db: Db, itemId: string, warehouses: WarehouseFilter = 
 
 /**
  * A scanned barcode: an item's own (its base unit) or one of its units' (that unit). Inactive items are found too, as
- * by the item list; the screen decides.
+ * by the item list; the screen decides. An item an admin removed is not (2.0.0).
  */
 export function findByBarcode(db: Db, barcode: string, warehouses: WarehouseFilter = null): { item: ItemView | null; unit: UnitCode | null } {
   const code = barcode.trim();
   if (!code) return { item: null, unit: null };
-  const own = db.prepare('SELECT id FROM items WHERE barcode = ?').get(code) as { id: string } | undefined;
+  const own = db.prepare('SELECT id FROM items WHERE barcode = ? AND removed_at IS NULL').get(code) as { id: string } | undefined;
   if (own) return { item: getItem(db, own.id, warehouses), unit: null };
-  const unit = db.prepare('SELECT item_id, unit FROM item_units WHERE barcode = ?').get(code) as { item_id: string; unit: UnitCode } | undefined;
+  const unit = db.prepare(`SELECT u.item_id, u.unit FROM item_units u JOIN items i ON i.id = u.item_id
+                           WHERE u.barcode = ? AND i.removed_at IS NULL`).get(code) as { item_id: string; unit: UnitCode } | undefined;
   return unit ? { item: getItem(db, unit.item_id, warehouses), unit: unit.unit } : { item: null, unit: null };
 }
 

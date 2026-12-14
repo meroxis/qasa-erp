@@ -6,7 +6,7 @@ import { useI18n, type I18n, type Key } from '../i18n.ts';
 import type { ShiftView } from '../industry/pos-api.ts';
 import { PrintDocument } from '../industry/PrintDocument.tsx';
 import { invoiceModel } from '../industry/print-model.ts';
-import { usePrintSetup } from '../industry/print-api.ts';
+import { logoUrl, usePrintSetup } from '../industry/print-api.ts';
 import { printAlone } from '../industry/printing.ts';
 import { receiptMessage, withAttachment } from '../industry/WhatsAppShare.tsx';
 import { WhatsAppSendButton } from '../industry/WhatsAppSend.tsx';
@@ -34,6 +34,10 @@ export function Receipt({ invoice, shift, rounding = 0 }: { invoice: InvoiceView
   const { settings, plan } = useData();
   const setup = usePrintSetup();
   const company = settings ? i18n.name(settings.companyName) : '';
+  // the print header, also on the standard receipt (it printed the company's name only); the logo as on every paper:
+  // when the header prints it and the server hands it out (a paid plan's)
+  const profile = setup.profile;
+  const logo = profile?.showLogo ? logoUrl(profile.logo) : null;
   // 1.2 (Pro): the points the sale used and earned, and the customer's balance
   const points = loyaltyLines(i18n, invoice.loyalty);
   // a sale from when the till still asked for the amount paid: what was paid and the change, kept by the server with
@@ -62,7 +66,17 @@ export function Receipt({ invoice, shift, rounding = 0 }: { invoice: InvoiceView
   return createPortal(
     <div className="pos-receipt-host" dir={i18n.dir} lang={i18n.lang === 'ku' ? 'ckb' : i18n.lang}>
       <div className="pos-receipt">
+        {/* the company's print header (Settings → Print design): the logo, address, phone and tax number, as on every other paper */}
+        {logo && <div className="pos-r-center"><img className="pos-r-logo" src={logo} alt="" /></div>}
         <div className="pos-r-center"><strong className="pos-r-company">{company}</strong></div>
+        {profile?.address && <div className="pos-r-center small">{profile.address}</div>}
+        {(profile?.phone || profile?.taxNumber) && (
+          <div className="pos-r-center small">
+            {profile.phone && <span className="ltr">{profile.phone}</span>}
+            {profile.phone && profile.taxNumber ? ' · ' : ''}
+            {profile.taxNumber && <>{t('pp_taxShort')}: <span className="ltr">{profile.taxNumber}</span></>}
+          </div>
+        )}
         <div className="pos-r-center small">{t('pos_receipt')}</div>
         <div className="pos-r-row small"><span>{t('pos_no')}</span><span className="num ltr">{invoice.number}</span></div>
         {invoice.offlineRef && invoice.number === invoice.offlineRef && <div className="pos-r-center small pos-r-offline">{t('pos_offlineReceipt')}</div>}
@@ -97,6 +111,7 @@ export function Receipt({ invoice, shift, rounding = 0 }: { invoice: InvoiceView
         {points.map(([label, value]) => <div key={label} className="pos-r-row small"><span>{label}</span><span className="num">{value}</span></div>)}
         <div className="pos-r-sep" />
         <div className="pos-r-center small">{t('pos_thanks')}</div>
+        {profile?.footer && <div className="pos-r-center small pos-r-foot">{profile.footer}</div>}
         {!plan?.features.includes('noBranding') && <div className="pos-r-center small">{t('madeWith')} · <span className="ltr">qasaerp.com</span></div>}
       </div>
     </div>,

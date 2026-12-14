@@ -174,6 +174,8 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
       reorder_milli BIGINT CHECK (reorder_milli IS NULL OR reorder_milli >= 0),
       purchase_price BIGINT CHECK (purchase_price IS NULL OR purchase_price >= 0),
       purchase_currency ${WORD} CHECK (purchase_currency IS NULL OR purchase_currency IN ('IQD', 'USD')),
+      removed_at ${WHEN},
+      removed_by TEXT,
       UNIQUE KEY items_barcode (barcode),
       FOREIGN KEY (category_id) REFERENCES item_categories(id),
       FOREIGN KEY (brand_id) REFERENCES brands(id)
@@ -2815,10 +2817,10 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
     )`
   },
   // ===== end 18 · CLOTHING =====
-  // ===== 22 · RESTAURANTS AND CAFÉS (db.ts V22, restaurant.ts) — begin =====
+  // ===== 23 · RESTAURANTS AND CAFÉS (db.ts V23, restaurant.ts, recipes.ts) — begin =====
   {
     name: 'rs_areas',
-    since: 22,
+    since: 23,
     sql: `CREATE TABLE rs_areas (
       id ${ID} NOT NULL PRIMARY KEY,
       name_ar TEXT NOT NULL,
@@ -2833,7 +2835,7 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
   },
   {
     name: 'rs_tables',
-    since: 22,
+    since: 23,
     sql: `CREATE TABLE rs_tables (
       id ${ID} NOT NULL PRIMARY KEY,
       area_id ${ID} NOT NULL,
@@ -2849,7 +2851,7 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
   },
   {
     name: 'rs_orders',
-    since: 22,
+    since: 23,
     sql: `CREATE TABLE rs_orders (
       id ${ID} NOT NULL PRIMARY KEY,
       number ${WORD} NOT NULL,
@@ -2881,7 +2883,7 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
   },
   {
     name: 'rs_order_lines',
-    since: 22,
+    since: 23,
     sql: `CREATE TABLE rs_order_lines (
       id ${ID} NOT NULL PRIMARY KEY,
       order_id ${ID} NOT NULL,
@@ -2910,7 +2912,7 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
   },
   {
     name: 'rs_paid',
-    since: 22,
+    since: 23,
     sql: `CREATE TABLE rs_paid (
       id ${ID} NOT NULL PRIMARY KEY,
       order_id ${ID} NOT NULL,
@@ -2927,7 +2929,7 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
   },
   {
     name: 'rs_category_stations',
-    since: 22,
+    since: 23,
     sql: `CREATE TABLE rs_category_stations (
       category_id ${ID} NOT NULL PRIMARY KEY,
       station ${WORD} NOT NULL CHECK (station IN ('kitchen', 'grill', 'bar')),
@@ -2937,7 +2939,7 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
   },
   {
     name: 'item_recipes',
-    since: 22,
+    since: 23,
     sql: `CREATE TABLE item_recipes (
       item_id ${ID} NOT NULL,
       ingredient_id ${ID} NOT NULL,
@@ -2951,7 +2953,7 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
   },
   {
     name: 'invoice_recipe_moves',
-    since: 22,
+    since: 23,
     sql: `CREATE TABLE invoice_recipe_moves (
       invoice_id ${ID} NOT NULL,
       line_no INT NOT NULL,
@@ -2963,7 +2965,7 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
       FOREIGN KEY (item_id) REFERENCES items(id)
     )`
   }
-  // ===== end 22 · RESTAURANTS AND CAFÉS =====
+  // ===== end 23 · RESTAURANTS AND CAFÉS =====
 ];
 
 const refuse = (message: string) => `SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '${message}'`;
@@ -3193,6 +3195,12 @@ export const V21_MYSQL_STEPS: readonly MysqlStep[] = [
   // a till shift's cash: what was posted to its safe while it was open
   mysqlAddIndex('invoices', 'invoices_cash_posted', ['cash_account', 'posted_at']),
   mysqlAddIndex('invoices', 'invoices_cash_cancelled', ['cash_account', 'cancelled_at'])
+];
+
+/** Version 22 (2.0.0): an item an admin removed (hidden from new work, kept in the books): when, and by whom. */
+export const V22_MYSQL_STEPS: readonly MysqlStep[] = [
+  mysqlAddColumn('items', 'removed_at', WHEN),
+  mysqlAddColumn('items', 'removed_by', 'TEXT')
 ];
 
 /** The statements of `steps` not done yet, in order. */

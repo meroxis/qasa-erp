@@ -283,6 +283,9 @@ export interface ItemView {
   saleCurrency: CurrencyCode;
   trackStock: boolean;
   active: boolean;
+  /** 2.0.0: removed by an admin (hidden from new work, kept in old documents and reports; also inactive) */
+  removed?: boolean;
+  removedAt?: string | null;
   qtyMilli: number;
   /** the value of its stock in IQD (its average cost comes from it); absent for someone who may not see cost (1.4) */
   value?: number;
@@ -928,7 +931,7 @@ export const api = {
   warehouses: () => request<WarehouseView[]>('GET', '/api/warehouses'),
   createWarehouse: (input: { code: string; name: Names }) => request<WarehouseView>('POST', '/api/warehouses', input),
   updateWarehouse: (id: string, input: { name: Names; active?: boolean }) => request<WarehouseView>('PUT', `/api/warehouses/${id}`, input),
-  items: (f: { q?: string; warehouseId?: string; active?: string; categoryId?: string; brandId?: string } = {}, options: SendOptions = {}) => request<ItemView[]>('GET', '/api/items' + qs(f), undefined, options),
+  items: (f: { q?: string; warehouseId?: string; active?: string; categoryId?: string; brandId?: string; removed?: 'true' } = {}, options: SendOptions = {}) => request<ItemView[]>('GET', '/api/items' + qs(f), undefined, options),
   /** Some items by id (up to 500): a document's lines, without the whole list. */
   itemsByIds: (ids: readonly string[]) => (ids.length ? request<ItemView[]>('GET', '/api/items' + qs({ ids: ids.join(',') })) : Promise.resolve([] as ItemView[])),
   /** A scanned barcode: the item, and the unit when it is one of the item's units' barcodes (null: its own, the base unit). */
@@ -942,6 +945,9 @@ export const api = {
     request<StockCorrectionResult>('POST', `/api/items/${itemId}/stock-correction`, input, options),
   updateItem: (id: string, input: ItemInput) => request<ItemView>('PUT', `/api/items/${id}`, input),
   deleteItem: (id: string) => request<void>('DELETE', `/api/items/${id}`),
+  /** 2.0.0, an admin's: an item that can't be deleted is removed (hidden from new work, kept in the books), and restored */
+  removeItem: (id: string) => request<ItemView>('POST', `/api/items/${id}/remove`, {}),
+  restoreItem: (id: string) => request<ItemView>('POST', `/api/items/${id}/restore`, {}),
 
   invoices: (f: { kind?: InvoiceDocKind; status?: string; partyId?: string; q?: string; from?: string; to?: string } = {}) => request<InvoiceSummary[]>('GET', '/api/invoices' + qs(f)),
   invoice: (id: string) => request<InvoiceView>('GET', `/api/invoices/${id}`),

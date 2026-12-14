@@ -136,8 +136,9 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
   } as CSSProperties;
 
   const pageRule = preview ? null : [
-    // a receipt roll has no page height: only the margin is set and the printer's own paper size is used
-    `@page { ${design.paper === '80mm' ? '' : `size: ${design.paper}; `}margin: ${design.marginMm}mm;`,
+    // a receipt roll has no page height: the printer's own paper size is used ("auto"). It must be said: left out,
+    // the app's own A4 page stayed in force and a receipt printer shrank a whole A4 sheet onto its roll (tiny print)
+    `@page { size: ${design.paper === '80mm' ? 'auto' : design.paper}; margin: ${design.marginMm}mm;`,
     show.pageNumbers && !receipt ? ` @bottom-center { content: counter(page) " / " counter(pages); font-size: 8pt; color: #555; }` : '',
     ' }'
   ].join('');

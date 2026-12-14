@@ -12,7 +12,7 @@ const onServer = !!process.env.QASA_TEST_DB;
 const plan = (db: Db, sql: string) => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('x') as { detail: string }[]).map((r) => r.detail).join(' / ');
 
 describe.skipIf(onServer)('version 21', () => {
-  it('is the current version or one before it', () => { expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(21); });
+  it('comes after version 20 (22: removed items; 23: restaurants)', () => { expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(21); });
 
   it('comes on top of a 2.0 beta company file (version 20) and keeps its data', () => {
     const dir = mkdtempSync(join(tmpdir(), 'qasa-v21-'));
