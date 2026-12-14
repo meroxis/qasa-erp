@@ -50,7 +50,7 @@ it('restores an unencrypted copy while a backup password is set only after a war
   expect(settings).toContain("disabled={busy || !plainKnown}>{t('bkPlainRestore')}");
   expect(settings.match(/allowPlain: true/g)).toHaveLength(1);
   // the card is in Settings → Backups, for admins only (and the server asks for an admin too)
-  expect(settings).toMatch(/case 'backups':\s+return <BackupCard \/>;/);
+  expect(settings).toMatch(/case 'backups':\s+return <><BackupCard \/><StartOverCard \/><\/>;/);
   expect(settingsSectionOf('backups', true)?.admin).toBe(true);
   expect(settingsSectionOf('backups', false)).toBeNull();
   for (const k of ['bkPlainTitle', 'bkPlainWarning', 'bkPlainKnown', 'bkPlainRestore'] as Key[]) expect(new Set(all(k)).size, k).toBe(3);

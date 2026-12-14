@@ -21,14 +21,14 @@ function inBrowser<T>(run: () => T): T {
 
 describe('Settings sections', () => {
   it('shows everyone their own sections, and admins the company sections too', () => {
-    // outside the Windows app (here) Updates, Companies and Start over are left out
+    // outside the Windows app (here) Updates and Companies are left out (Start over, under Backups, hides itself)
     expect(settingsSectionsFor(false).map((s) => s.id)).toEqual(['display', 'printers', 'usage', 'about']);
     expect(settingsSectionsFor(true).map((s) => s.id)).toEqual(SETTINGS_SECTIONS.map((s) => s.id).filter((id) => id !== 'companies' && id !== 'updates'));
     expect(SETTINGS_SECTIONS.find((s) => s.id === 'companies')?.when?.()).toBe(false);
     expect(SETTINGS_SECTIONS.find((s) => s.id === 'updates')?.when?.()).toBe(false);
     // in the Windows app they are there
     const w = globalThis as unknown as { window?: unknown };
-    w.window = { qasaUpdates: {}, qasaDesktop: { startOver: () => {} }, location: { origin: 'http://127.0.0.1:4417' } };
+    w.window = { qasaUpdates: {}, qasaDesktop: { startOver: () => {}, companies: true }, location: { origin: 'http://127.0.0.1:4417' } };
     try {
       expect(settingsSectionsFor(false).map((s) => s.id)).toEqual(['display', 'printers', 'usage', 'updates', 'about']);
       expect(settingsSectionsFor(true).map((s) => s.id)).toEqual(SETTINGS_SECTIONS.map((s) => s.id));
