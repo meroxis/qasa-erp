@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { roundCash } from '@qasa/core';
+import { roundCash, todayIso } from '@qasa/core';
 import { buildApp } from './app.ts';
 import { openDatabase, type Db } from './db.ts';
 import { resetLoginThrottle } from './auth.ts';
@@ -247,8 +247,9 @@ describe('a blind close', () => {
     const sold = await post(`/api/pos/shifts/${shift.id}/sales`, { currency: 'IQD', discount: 0, lines: [tea(1)] }, who.las!);
     expect(sold.json().shift).toMatchObject({ blind: true, expected: { IQD: 0, USD: 0 } });
     expect((await get('/api/pos/current', who.las!)).json().shift.blind).toBe(true);
-    // the day close tells them nothing more while the shift is open (security review #3)
-    const day = (await get(`/api/brief/day-close?date=${(shift as unknown as { openedAt: string }).openedAt.slice(0, 10)}`, who.las!)).json();
+    // the day close tells them nothing more while the shift is open (security review #3); the shift's local day, as the
+    // day close counts it (its UTC date is the day before between midnight and 3 am in Iraq)
+    const day = (await get(`/api/brief/day-close?date=${todayIso(new Date((shift as unknown as { openedAt: string }).openedAt))}`, who.las!)).json();
     expect(day.registers[0]).toMatchObject({ blind: true, expected: { IQD: 0 }, sales: { IQD: 0 }, difference: null });
     expect(day.sales.gross).toBe(0);
     expect(day.methods).toEqual([]);
