@@ -81,6 +81,9 @@
   .pos-receipt .small { font-size: 9pt; }
   .pos-r-center { text-align: center; }
   .pos-r-company { font-size: 13pt; }
+  .pos-r-logo { display: block; margin: 0 auto 2px; max-inline-size: 60%; max-block-size: 18mm; object-fit: contain; }
+  .pos-r-foot { white-space: pre-wrap; }
+  .pos-receipt .ltr { direction: ltr; unicode-bidi: isolate; }
   .pos-r-sep { border-top: 1px dashed #000; margin: 4px 0; }
   .pos-r-line { margin: 2px 0; }
   .pos-r-total { font-weight: 700; font-size: 13pt; }

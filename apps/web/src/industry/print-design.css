@@ -258,7 +258,8 @@
 .pd-preview-scroll { overflow: auto; max-block-size: calc(100vh - 200px); padding: 12px; background: var(--fill, #eef0f3); border-radius: 10px; }
 .pp-logo-box { inline-size: 120px; block-size: 72px; display: grid; place-items: center; border: 1px dashed var(--line-2, #ccc); border-radius: 8px; background: #fff; }
 .pp-logo-box img { max-inline-size: 110px; max-block-size: 64px; object-fit: contain; }
-@media print { .pd-page { display: none !important; } }
+/* on paper the designer page shows only its sample (.print-only, through .no-print-content): hiding the whole page
+   here printed a blank sheet from "Print the sample" */
 
 /* ---------- barcode labels ---------- */
 .lb-sheet { display: grid; grid-template-columns: repeat(var(--lb-cols), var(--lb-w)); gap: 3mm; justify-content: start; }
