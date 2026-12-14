@@ -1,3 +1,4 @@
+import { FeatureAccountsCard } from '../industry/FeatureAccountsCard.tsx';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { DEFAULT_AMOUNTS_SHOW, formatAmount, htmlLang, MONTHS, rateFromX100, todayIso, toWesternDigits, type AmountsShow, type DigitStyle, type Lang, type Names, type PostingAccounts } from '@qasa/core';
 import {
@@ -19,14 +20,17 @@ import { GraphicsSetting } from '../industry/GraphicsSetting.tsx';
 import { PhoneNotifySetting } from '../industry/PhoneActivity.tsx';
 import { PrintersCard } from '../industry/Printers.tsx';
 import { CompaniesSetting } from './Companies.tsx';
-import { StartOverCard, startOverCall } from '../industry/StartOver.tsx';
+import { StartOverCard } from '../industry/StartOver.tsx';
 import { canSwitchCompanies } from '../industry/companies-api.ts';
 import { cloudChoices } from './cloud-providers.ts';
 import { backupFailureKey, backupNoticeKey } from '../industry/BackupNotice.tsx';
 import { batchesApi, type BatchSettingsView } from '../industry/batches-api.ts';
+import { ProductLookupSettingCard } from '../industry/ProductLookup.tsx';
 import { LoyaltySettingsCard } from '../industry/Loyalty.tsx';
 import { PosUseSetting } from '../industry/PosUseSetting.tsx';
 import { PosBigPicturesSetting } from '../industry/PosBigPicturesSetting.tsx';
+import { TillSettings } from '../industry/TillSettings.tsx';
+import { TillRulesSettings } from '../pos/TillRulesSettings.tsx';
 import { CloseAskSetting } from '../industry/CloseAsk.tsx';
 import { dataPlaceLine, inWindowsApp, officeText, useDataPlace, type DataPlace } from '../industry/data-place.ts';
 
@@ -53,11 +57,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'company', icon: 'building', name: 'company', help: 'ss_companyHelp', admin: true },
   { id: 'periods', icon: 'cal', name: 'ss_periods', help: 'ss_periodsHelp', admin: true },
   { id: 'sales', icon: 'cart', name: 'ss_sales', help: 's14_salesSectionHelp', admin: true },
+  // 2.0.0: the till's own settings, apart from the sales ones (the sales section had grown too long to find them in)
+  { id: 'tills', icon: 'wallet', name: 'ux_tillsSection', help: 'ux_tillsSectionHelp', admin: true },
   { id: 'loyalty', icon: 'star', name: 'ly_title', help: 'ss_loyaltyHelp', admin: true },
   { id: 'printers', icon: 'printer', name: 'prn_title', help: 'ss_printersHelp' },
   { id: 'backups', icon: 'upload', name: 'bkTitle', help: 'ss_backupsHelp', admin: true },
   { id: 'network', icon: 'branch', name: 'netTitle', help: 'ss_networkHelp', admin: true },
-  { id: 'companies', icon: 'layers', name: 'co_title', help: 'ss_companiesHelp', admin: true, when: () => canSwitchCompanies() || (typeof window !== 'undefined' && startOverCall() !== null) },
+  // Start over with empty books lives with the backups (it makes one first): under Companies, which only some PCs show, it was not found
+  { id: 'companies', icon: 'layers', name: 'co_title', help: 'ss_companiesHelp', admin: true, when: () => canSwitchCompanies() },
   { id: 'users', icon: 'users', name: 'users', help: 'ss_usersHelp', admin: true, page: 'users' },
   { id: 'usage', icon: 'chart', name: 'us_title', help: 'ss_usageHelp' },
   { id: 'updates', icon: 'download', name: 'ss_updates', help: 'ss_updatesHelp', when: () => typeof window !== 'undefined' && desktopUpdates() !== null },
@@ -221,21 +228,23 @@ function NetworkSection() {
 function SettingsSectionContent({ id, admin }: { id: string; admin: boolean }) {
   switch (id) {
     case 'company':
-      return <><CompanyDetailsCard /><PostingAccountsCard /></>;
+      return <><CompanyDetailsCard /><PostingAccountsCard /><FeatureAccountsCard /></>;
     case 'periods':
       return <PeriodsSettings />;
     case 'sales':
-      return <><PosUseSetting /><PosBigPicturesSetting /><ExpirySettingsCard /></>;
+      return <><PosUseSetting /><PosBigPicturesSetting /><ExpirySettingsCard /><ProductLookupSettingCard /></>;
+    case 'tills':
+      return <><TillSettings admin={admin} /><TillRulesSettings admin={admin} /></>;
     case 'loyalty':
       return <LoyaltySettingsCard />;
     case 'printers':
       return <><PrintersCard />{admin && <PrintDesignCard />}</>;
     case 'backups':
-      return <BackupCard />;
+      return <><BackupCard /><StartOverCard /></>;
     case 'network':
       return <NetworkSection />;
     case 'companies':
-      return <><CompaniesSetting /><StartOverCard /></>;
+      return <CompaniesSetting />;
     case 'usage':
       return <UsageCard admin={admin} />;
     case 'updates':

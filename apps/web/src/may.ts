@@ -29,6 +29,9 @@ export const ACTIONS = {
   purchaseOrder: { needs: 'purchases', route: 'POST /api/purchase-orders' },
   // stock: items with their categories, brands, pictures and prices, stock documents, adjustments and counts
   item: { needs: 'stock', route: 'POST /api/items' },
+  // 2.0.0: an item that can't be deleted is removed (hidden from new work, kept in the books) and restored by an admin
+  itemRemove: { needs: 'admin', route: 'POST /api/items/:id/remove' },
+  itemRestore: { needs: 'admin', route: 'POST /api/items/:id/restore' },
   stockDoc: { needs: 'stock', route: 'POST /api/stock-docs' },
   adjustment: { needs: 'stock', route: 'POST /api/adjustments' },
   writeOff: { needs: 'stock', route: 'POST /api/batches/write-off' },
@@ -44,7 +47,17 @@ export const ACTIONS = {
   companyDetails: { needs: 'admin', route: 'PUT /api/settings' },
   users: { needs: 'admin', route: 'POST /api/users' },
   // the daily brief's own settings: the owner's WhatsApp number (and where each quick expense goes)
-  briefSettings: { needs: 'admin', route: 'PUT /api/brief/settings' }
+  briefSettings: { needs: 'admin', route: 'PUT /api/brief/settings' },
+  // gold shops (packages/server/src/gold.ts): the day's board is the seller's; a piece's gold terms are stock; old gold
+  // bought, melted, pieces received from a supplier and gold handed to one are purchasing
+  goldBoard: { needs: 'sales', route: 'PUT /api/gold/board' },
+  goldPiece: { needs: 'stock', route: 'PUT /api/gold/items/:id' },
+  goldDoc: { needs: 'purchases', route: 'POST /api/gold/docs' },
+  // 2.0, product lookup (packages/server/src/product-lookup.ts): looking one barcode up is for whoever adds items;
+  // the setting and the search over every item are an admin's
+  productLookup: { needs: 'stock', route: 'POST /api/items/lookup' },
+  productLookupSetup: { needs: 'admin', route: 'PUT /api/items/lookup/settings' },
+  productLookupAll: { needs: 'admin', route: 'POST /api/items/lookup/bulk' }
 } as const satisfies Record<string, { needs: string; route: string; body?: Record<string, string> }>;
 
 /**

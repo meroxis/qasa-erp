@@ -21,14 +21,14 @@ function inBrowser<T>(run: () => T): T {
 
 describe('Settings sections', () => {
   it('shows everyone their own sections, and admins the company sections too', () => {
-    // outside the Windows app (here) Updates, Companies and Start over are left out
+    // outside the Windows app (here) Updates and Companies are left out (Start over, under Backups, hides itself)
     expect(settingsSectionsFor(false).map((s) => s.id)).toEqual(['display', 'printers', 'usage', 'about']);
     expect(settingsSectionsFor(true).map((s) => s.id)).toEqual(SETTINGS_SECTIONS.map((s) => s.id).filter((id) => id !== 'companies' && id !== 'updates'));
     expect(SETTINGS_SECTIONS.find((s) => s.id === 'companies')?.when?.()).toBe(false);
     expect(SETTINGS_SECTIONS.find((s) => s.id === 'updates')?.when?.()).toBe(false);
     // in the Windows app they are there
     const w = globalThis as unknown as { window?: unknown };
-    w.window = { qasaUpdates: {}, qasaDesktop: { startOver: () => {} }, location: { origin: 'http://127.0.0.1:4417' } };
+    w.window = { qasaUpdates: {}, qasaDesktop: { startOver: () => {}, companies: true }, location: { origin: 'http://127.0.0.1:4417' } };
     try {
       expect(settingsSectionsFor(false).map((s) => s.id)).toEqual(['display', 'printers', 'usage', 'updates', 'about']);
       expect(settingsSectionsFor(true).map((s) => s.id)).toEqual(SETTINGS_SECTIONS.map((s) => s.id));
@@ -77,7 +77,7 @@ describe('Settings sections', () => {
     expect(tiles(forUser).map((x) => x.id)).toEqual(settingsSectionsFor(false).map((s) => s.id));
     const forAdmin = wrap(<Settings admin section={null} />);
     expect(tiles(forAdmin).map((x) => x.id)).toEqual(settingsSectionsFor(true).map((s) => s.id));
-    expect(tiles(forAdmin).map((x) => x.id)).toEqual(['display', 'company', 'periods', 'sales', 'loyalty', 'printers', 'backups', 'network', 'users', 'usage', 'about']);
+    expect(tiles(forAdmin).map((x) => x.id)).toEqual(['display', 'company', 'periods', 'sales', 'tills', 'loyalty', 'printers', 'backups', 'network', 'users', 'usage', 'about']);
     for (const html of [forUser, forAdmin]) {
       // the grid alone: a nav of rectangles, no section beside it, no Back link, no list at the side
       expect(html.startsWith('<nav class="settings-grid" aria-label="Settings">')).toBe(true);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { MoreRows, useRowsShown } from '../industry/LongList.tsx';
 import { formatQty, MAX_ITEM_UNITS, roundHalfUp, UNITS, unitsForBusiness, type CurrencyCode, type Names, type UnitCode } from '@qasa/core';
-import { api, type ItemInput, type ItemView, type StockCorrectionResult, type WarehouseView } from '../api.ts';
+import { api, ApiError, type ItemInput, type ItemView, type StockCorrectionResult, type WarehouseView } from '../api.ts';
 import { EmptyState, AmountInput, ErrorBox, Icon, Modal, QtyInput, downloadCsv, useData, useLandHome, useLoad, useMay, useToast } from '../components.tsx';
 import { inUnits } from '../industry/units.ts';
 import { batchesApi } from '../industry/batches-api.ts';
@@ -12,6 +13,7 @@ import { ExpiryChip } from './Expiry.tsx';
 import { useI18n, type I18n, isKey, type Key } from '../i18n.ts';
 import { go, href } from '../router.ts';
 import { ImagePicker, ItemImage, NewItemPicture, saveItemPicture, type PreparedPicture } from '../industry/ItemImage.tsx';
+import { FindItemPicture, FindPicturesButton, ProductLookupPanel } from '../industry/ProductLookup.tsx';
 import { NameField } from '../industry/NameField.tsx';
 import { WholesalePriceField } from '../industry/WholesalePriceField.tsx';
 import { printDocument } from '../industry/printing.ts';
@@ -63,7 +65,22 @@ export function Items({ tab: initialTab }: { tab?: 'reorder' | 'warehouses' } = 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkCategory, setBulkCategory] = useState('');
   const [bulkError, setBulkError] = useState<unknown>(null);
-  const items = useLoad(() => api.items({ q: q.trim(), warehouseId, ...(categoryId ? { categoryId } : {}), ...(brandId ? { brandId } : {}) }), [q, warehouseId, categoryId, brandId]);
+  // 2.0.0: the items an admin removed (hidden from the list otherwise), to restore one
+  const [removedView, setRemovedView] = useState(false);
+  const [restoreError, setRestoreError] = useState<unknown>(null);
+  const items = useLoad(() => api.items({ q: q.trim(), warehouseId, ...(categoryId ? { categoryId } : {}), ...(brandId ? { brandId } : {}), ...(removedView ? { removed: 'true' as const } : {}) }), [q, warehouseId, categoryId, brandId, removedView]);
+  // a few hundred rows at a time: a big shop's whole list on the screen at once stood the app still (LongList.tsx)
+  const rows = useRowsShown(items.data, { reset: `${q}|${warehouseId}|${categoryId}|${brandId}|${removedView}` });
+  async function restore(it: ItemView) {
+    setRestoreError(null);
+    try {
+      await api.restoreItem(it.id);
+      toast(t('ir_restored'));
+      items.reload();
+    } catch (e) {
+      setRestoreError(e);
+    }
+  }
   const warehouses = useLoad(() => api.warehouses(), []);
   const categories = useLoad(() => categoriesApi.list(), []);
   const brands = useLoad(() => brandsApi.list(), []);
@@ -135,6 +152,8 @@ export function Items({ tab: initialTab }: { tab?: 'reorder' | 'warehouses' } = 
             )}
             <input className="input" style={{ width: 240 }} type="search" placeholder={t('search')} aria-label={t('search')} value={q} onChange={(e) => setQ(e.target.value)} />
             <button type="button" className="btn" onClick={exportCsv}><Icon name="download" size={16} />{t('exportExcel')}</button>
+            <FindPicturesButton />
+            {can('itemRestore') && <button type="button" className="btn" aria-pressed={removedView} onClick={() => { setSelected(new Set()); setRemovedView((v) => !v); }}>{t('ir_removedList')}</button>}
           </div>
           {selected.size > 0 && can('item') && (
             <div className="card pad row">
@@ -151,8 +170,10 @@ export function Items({ tab: initialTab }: { tab?: 'reorder' | 'warehouses' } = 
           )}
           <DualRateHint />
           <ErrorBox error={items.error} />
+          <ErrorBox error={restoreError} />
           <div className="card">
-            {items.data && items.data.length === 0 && (q.trim() || warehouseId || categoryId || brandId
+            {items.data && items.data.length === 0 && removedView && <EmptyState compact icon="box" title={t('ir_removedList')} text={t('ir_removedEmpty')} />}
+            {items.data && items.data.length === 0 && !removedView && (q.trim() || warehouseId || categoryId || brandId
               ? <EmptyState compact icon="search" title={t('es_search')} text={t('es_searchText')} />
               : <EmptyState icon="box" title={t('es_items')} text={t('es_itemsText')} {...(can('item') ? { action: { label: t('newItem'), icon: 'plus', onClick: () => setEditing('new') } } : {})} {...(can('importPage') ? { secondary: { label: t('importExcel'), icon: 'upload', href: href('import') } } : {})} />)}
             {items.data && items.data.length > 0 && (
@@ -170,16 +191,17 @@ export function Items({ tab: initialTab }: { tab?: 'reorder' | 'warehouses' } = 
                   </tr>
                 </thead>
                 <tbody>
-                  {items.data.map((it) => (
+                  {rows.shown.map((it) => (
                     <tr key={it.id} className="click" onClick={() => go(`item/${it.id}`)}>
-                      <td onClick={(e) => e.stopPropagation()}>{can('item') && <input type="checkbox" checked={selected.has(it.id)} onChange={() => toggle(it.id)} aria-label={it.code} />}</td>
+                      <td onClick={(e) => e.stopPropagation()}>{can('item') && !it.removed && <input type="checkbox" checked={selected.has(it.id)} onChange={() => toggle(it.id)} aria-label={it.code} />}</td>
                       <td><span className="tree-code">{it.code}</span></td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                           <ItemImage itemId={it.id} name={i18n.name(it.name)} size={36} />
                           <div>
                             <strong>{i18n.name(it.name)}</strong>
-                            {!it.active && <span className="chip" style={{ marginInlineStart: 8 }}>{t('inactive')}</span>}
+                            {it.removed ? <span className="chip" style={{ marginInlineStart: 8 }}>{t('ir_removedChip')}</span>
+                              : !it.active && <span className="chip" style={{ marginInlineStart: 8 }}>{t('inactive')}</span>}
                             {it.barcode && <div className="muted small ltr">{it.barcode}</div>}
                             {(it.categoryId || it.brandId) && (
                               <div className="muted small">{[catText(it.categoryId), brandLabel(it.brandId ? brandById.get(it.brandId) : undefined, i18n.lang)].filter(Boolean).join(' · ')}</div>
@@ -202,7 +224,10 @@ export function Items({ tab: initialTab }: { tab?: 'reorder' | 'warehouses' } = 
                             <Icon name="clipboard" size={16} />
                           </button>
                         )}
-                        {can('item') && (
+                        {it.removed && can('itemRestore') && (
+                          <button type="button" className="btn small" onClick={(e) => { e.stopPropagation(); void restore(it); }}>{t('ir_restore')}</button>
+                        )}
+                        {can('item') && !it.removed && (
                           <button type="button" className="btn icon ghost" title={t('actEdit')} aria-label={t('actEdit')} onClick={(e) => { e.stopPropagation(); setEditing(it); }}>
                             <Icon name="edit" size={16} />
                           </button>
@@ -210,6 +235,7 @@ export function Items({ tab: initialTab }: { tab?: 'reorder' | 'warehouses' } = 
                       </td>
                     </tr>
                   ))}
+                  <MoreRows hidden={rows.hidden} columns={cost ? 8 : 6} onMore={rows.more} onAll={rows.all} />
                 </tbody>
                 {cost && (
                   <tfoot>
@@ -375,7 +401,8 @@ export function ItemForm({ item, onClose, onSaved }: { item: ItemView | null; on
       let pictureSaved = true;
       if (!item && picture) {
         // the item exists now; a picture that fails leaves it saved, and can be added from its page
-        try { await saveItemPicture(saved.id, picture.data); } catch { pictureSaved = false; }
+        // (one found by the barcode is saved with where it came from; the form drops it when the barcode changes)
+        try { await saveItemPicture(saved.id, picture.data, picture.lookupBarcode); } catch { pictureSaved = false; }
       }
       toast(pictureSaved ? t('saved') : t('it_pictureNotSaved'));
       onSaved(saved);
@@ -397,7 +424,13 @@ export function ItemForm({ item, onClose, onSaved }: { item: ItemView | null; on
       <div className="stack item-form">
         <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
           {item
-            ? <div style={{ inlineSize: 128, flexShrink: 0 }}><ImagePicker itemId={item.id} name={i18n.name(item.name)} size={104} /></div>
+            ? (
+              <div className="stack" style={{ inlineSize: 128, flexShrink: 0, gap: 8 }}>
+                <ImagePicker itemId={item.id} name={i18n.name(item.name)} size={104} />
+                {/* by the barcode the item is saved with: one typed here counts once the form is saved */}
+                <FindItemPicture itemId={item.id} barcode={item.barcode} />
+              </div>
+            )
             : <NewItemPicture value={picture} onChange={setPicture} />}
           <div className="stack" style={{ flex: '1 1 260px', minInlineSize: 0 }}>
             <NameField label={t('it_name')} value={name} onChange={setName} autoFocus />
@@ -405,6 +438,8 @@ export function ItemForm({ item, onClose, onSaved }: { item: ItemView | null; on
               <label className="field"><span>{t('code')}</span><input className="input ltr" value={code} placeholder="I-0001" maxLength={24} onChange={(e) => setCode(e.target.value)} /></label>
               <label className="field"><span>{t('barcode')}</span><input className="input ltr" value={barcode} maxLength={64} onChange={(e) => setBarcode(e.target.value)} /></label>
             </div>
+            {/* 2.0: a new item's picture and name by its barcode, when the company has that on (never waited for) */}
+            {!item && <ProductLookupPanel barcode={barcode} picture={picture} onPicture={setPicture} onName={(n) => setName((names) => ({ ...names, [n.lang]: n.text }))} />}
           </div>
         </div>
         <div className="grid-2">
@@ -792,8 +827,15 @@ export function ItemDetail({ id }: { id: string }) {
   const [correcting, setCorrecting] = useState(false);
   const [corrected, setCorrected] = useState<StockCorrectionResult | null>(null);
   const can = useMay();
+  const toast = useToast();
   const { seesBooks } = useData();
   const { data, error, reload } = useLoad(() => api.item(id), [id]);
+  // 2.0.0: delete an unused item; remove (an admin's) one that has moved or that documents name; restore a removed one
+  const [removing, setRemoving] = useState(false);
+  const [deleteRefused, setDeleteRefused] = useState(false);
+  const [actionError, setActionError] = useState<unknown>(null);
+  // an item that sells every day has a move for every sale: the newest first, the earlier ones folded (LongList.tsx)
+  const moves = useRowsShown(data?.moves, { from: 'end', reset: id });
   if (useLandHome(error)) return null;
   if (error) return <ErrorBox error={error} />;
   if (!data) return null;
@@ -809,6 +851,30 @@ export function ItemDetail({ id }: { id: string }) {
   // a move opens its document for someone who may open it: the purchases and the stock documents are not a cashier's
   // (those addresses land on the home page), their own sales and sales returns are
   const opens = (s: string) => seesBooks !== false || s.startsWith('sale');
+  const removed = !!it.removed;
+  async function deleteIt() {
+    if (!window.confirm(t('ir_deleteQ', { c: it.code }))) return;
+    setActionError(null);
+    try {
+      await api.deleteItem(it.id);
+      toast(t('ir_deleted'));
+      go('items');
+    } catch (e) {
+      // named on a document: it can't be deleted, an admin may remove it instead
+      if (e instanceof ApiError && (e.code === 'item_in_use' || e.code === 'item_has_moves')) setDeleteRefused(true);
+      setActionError(e);
+    }
+  }
+  async function restore() {
+    setActionError(null);
+    try {
+      await api.restoreItem(it.id);
+      toast(t('ir_restored'));
+      reload();
+    } catch (e) {
+      setActionError(e);
+    }
+  }
 
   return (
     <div className="stack" style={{ maxWidth: 1100 }}>
@@ -816,13 +882,22 @@ export function ItemDetail({ id }: { id: string }) {
         <button type="button" className="btn" onClick={() => history.back()}>{t('back')}</button>
         <span className="spacer" />
         {can('adjustment') && it.trackStock && it.active && <button type="button" className="btn" onClick={() => setCorrecting(true)}><Icon name="clipboard" size={16} />{t('sc_title')}</button>}
-        {can('item') && <button type="button" className="btn" onClick={() => setEditing(true)}><Icon name="edit" size={16} />{t('actEdit')}</button>}
+        {can('item') && !removed && <button type="button" className="btn" onClick={() => setEditing(true)}><Icon name="edit" size={16} />{t('actEdit')}</button>}
+        {can('item') && !removed && !it.hasMoves && !deleteRefused && <button type="button" className="btn" onClick={() => void deleteIt()}><Icon name="x" size={16} />{t('ir_delete')}</button>}
+        {can('itemRemove') && !removed && (it.hasMoves || deleteRefused) && <button type="button" className="btn" onClick={() => { setActionError(null); setRemoving(true); }}><Icon name="x" size={16} />{t('ir_remove')}</button>}
+        {can('itemRestore') && removed && <button type="button" className="btn" onClick={() => void restore()}><Icon name="undo" size={16} />{t('ir_restore')}</button>}
         <button type="button" className="btn" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('print')}</button>
       </div>
 
+      {removed && <div className="alert warn" role="status">{t('ir_removedBanner')}</div>}
+      <div className="no-print"><ErrorBox error={actionError} /></div>
+
       <div className="grid-4">
         <div className="card pad tile" style={{ gridColumn: 'span 2', flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-          <ImagePicker itemId={it.id} name={i18n.name(it.name)} canEdit={can('item')} />
+          <div className="stack" style={{ gap: 8, alignItems: 'center', flexShrink: 0 }}>
+            <ImagePicker itemId={it.id} name={i18n.name(it.name)} canEdit={can('item')} />
+            <FindItemPicture itemId={it.id} barcode={it.barcode} />
+          </div>
           <div className="stack" style={{ gap: 6, minWidth: 0 }}>
             <div className="label"><span className="ltr">{it.code}</span>{it.barcode && <> · <span className="ltr">{it.barcode}</span></>}</div>
             <div className="value" style={{ fontSize: 20, whiteSpace: 'normal' }}>{i18n.name(it.name)}</div>
@@ -887,7 +962,8 @@ export function ItemDetail({ id }: { id: string }) {
               </tr>
             </thead>
             <tbody>
-              {it.moves.map((m) => {
+              <MoreRows hidden={moves.hidden} columns={6 + (it.stock.length > 1 ? 1 : 0) + (cost ? 1 : 0)} earlier onMore={moves.more} onAll={moves.all} />
+              {moves.shown.map((m) => {
                 const key = sourceKey(m.sourceType);
                 return (
                   <tr key={m.id} className={m.sourceId && opens(m.sourceType) ? 'click' : ''} onClick={() => m.sourceId && opens(m.sourceType) && go(sourcePath(m.sourceType, m.sourceId))}>
@@ -909,6 +985,48 @@ export function ItemDetail({ id }: { id: string }) {
 
       {editing && <ItemForm item={it} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); reload(); }} />}
       {correcting && <StockCorrection item={it} onClose={() => setCorrecting(false)} onDone={(r) => { setCorrecting(false); setCorrected(r); reload(); }} />}
+      {removing && <RemoveItem item={it} onClose={() => setRemoving(false)} onRemoved={() => { setRemoving(false); toast(t('ir_removed')); reload(); }} />}
     </div>
+  );
+}
+
+/**
+ * 2.0.0: the admin's confirm before removing an item: what removing does, and a clear warning when it still has stock
+ * (that stock and its value stay in the books). The server refuses it while an open document names the item.
+ */
+export function RemoveItem({ item, onClose, onRemoved }: { item: ItemView; onClose(): void; onRemoved(): void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.removeItem(item.id);
+      onRemoved();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={t('ir_removeTitle', { c: item.code })} onClose={onClose}>
+      <div className="stack">
+        <p style={{ margin: 0 }}><strong>{i18n.name(item.name)}</strong></p>
+        <p className="muted" style={{ margin: 0 }}>{t('ir_removeText')}</p>
+        {item.trackStock && item.qtyMilli !== 0 && (
+          <div className="alert warn" role="alert">
+            {t('ir_removeStock', { q: qtyText(i18n, item.qtyMilli), u: unitName(i18n, item.unit), v: item.value === undefined ? '—' : i18n.money(item.value, 'IQD') })}
+          </div>
+        )}
+        <ErrorBox error={error} />
+        <div className="row">
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void remove()}><Icon name="x" size={16} />{t('ir_remove')}</button>
+          <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
+        </div>
+      </div>
+    </Modal>
   );
 }
