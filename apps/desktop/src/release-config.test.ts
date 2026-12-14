@@ -1755,8 +1755,8 @@ describe('the release notes of this version (2.0.0: the new till, gold, wholesal
       expect(store[lang].releaseNotes.length, lang).toBeLessThanOrEqual(1500);
       expect(store[lang].releaseNotes, lang).not.toMatch(/\{\{|\}\}|0\.1\.8/);
     }
-    expect(lines('en-us')[1]).toMatch(/^Before you update: the company file is upgraded to version 21 the first time 2\.0\.0 opens it, /);
-    expect(lines('ar')[1]).toMatch(/^قبل التحديث: يُرقّى ملف الشركة إلى الإصدار 21 /);
+    expect(lines('en-us')[1]).toMatch(/^Before you update: the company file is upgraded to version 22 the first time 2\.0\.0 opens it, /);
+    expect(lines('ar')[1]).toMatch(/^قبل التحديث: يُرقّى ملف الشركة إلى الإصدار 22 /);
     expect(lines('ku-arab')[1]).toMatch(/^پێش نوێکردنەوە: فایلی کۆمپانیا /);
   });
 
