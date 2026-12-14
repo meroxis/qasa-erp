@@ -12,7 +12,7 @@ import { MYSQL_TABLES, tableColumns, V22_MYSQL_STEPS } from './schema-mysql.ts';
 const onServer = !!process.env.QASA_TEST_DB;
 
 describe.skipIf(onServer)('version 22', () => {
-  it('is the current version', () => { expect(SCHEMA_VERSION).toBe(22); });
+  it('comes after version 21 (23: restaurants and recipes, 2.1)', () => { expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(22); });
 
   it('comes on top of a 2.0 beta company file (version 21): its items stay, none removed, and can be removed after', () => {
     const dir = mkdtempSync(join(tmpdir(), 'qasa-v22-'));
@@ -26,7 +26,8 @@ describe.skipIf(onServer)('version 22', () => {
       raw.close();
       const db = openDatabase(file);
       try {
-        expect(Number((db.prepare('SELECT version FROM schema_version').get() as { version: number }).version)).toBe(22);
+        // (2.1 goes on to 23, restaurants: what 22 did is the same)
+        expect(Number((db.prepare('SELECT version FROM schema_version').get() as { version: number }).version)).toBe(SCHEMA_VERSION);
         expect(db.prepare("SELECT id, active, removed_at, removed_by FROM items WHERE id = 'i1'").get()).toEqual({ id: 'i1', active: 1, removed_at: null, removed_by: null });
         db.prepare("UPDATE items SET removed_at = '2026-12-01T10:00:00.000Z', removed_by = 'Mer' WHERE id = 'i1'").run();
         expect(db.prepare("SELECT removed_by FROM items WHERE id = 'i1'").get()).toEqual({ removed_by: 'Mer' });
@@ -66,7 +67,8 @@ describe.skipIf(onServer)('version 22', () => {
       }
     } as unknown as Db;
     migrate(fake);
-    expect(version).toBe(22);
+    // (2.1 goes on to 23, the restaurant's tables: a server that has them already makes none, and alters nothing more)
+    expect(version).toBe(SCHEMA_VERSION);
     expect(ran.filter((s) => s.startsWith('CREATE TABLE ') && !s.includes('schema_version'))).toEqual([]);
     expect(ran.filter((s) => s.startsWith('ALTER TABLE'))).toEqual(V22_MYSQL_STEPS.map((x) => x.sql));
     expect(V22_MYSQL_STEPS.map((x) => x.sql)).toEqual(['ALTER TABLE items ADD COLUMN removed_at VARCHAR(40)', 'ALTER TABLE items ADD COLUMN removed_by TEXT']);
