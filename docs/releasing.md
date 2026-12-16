@@ -269,6 +269,17 @@ the till are off in 2.0.0 (`TILL_CARD_PAYMENTS`), so the notes ask for waiting s
 5. **Tell the companies on the office network** (support, WhatsApp): take a backup first, then update the office server
    PC and every PC that connects to it together.
 
+## Release day for 2.0.1 (a patch of 2.0.0; the company file stays at schema 22)
+
+2.0.1 is built from the branch `release/2.0.1`, made from the tag `v2.0.0` on the app and on Pro, because `main` already
+carries the unreleased 2.1 (restaurants). 2.0.0 and 2.0.1 open the same company file, so PCs can be updated in any order.
+
+1. **Tag Pro, then the app**, both on `release/2.0.1`, not on `main`. Then merge both branches into `main`.
+2. **The Store** gets the 2.0.1 `microsoft-store-package` artifact with the 2.0.1 "What's new" in `store-listing.json`.
+   What was submitted for 2.0.0 is kept in `apps/desktop/release-notes/store-2.0.0.json` for the tests.
+3. **The website** shows 1.6.0 and goes straight to 2.0.1 when it is next deployed.
+4. **The phone app** has a clearer message on this branch that reaches phones with its next build.
+
 ## Release notes format
 
 The notes are the GitHub release body (taken from `apps/desktop/release-notes/<version>.md`). The app shows them under **What's new**, as plain text with a little formatting and never as HTML.
