@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { rateToX100, todayIso, toWesternDigits, type CurrencyCode } from '@qasa/core';
 import { api, type PartyView } from '../api.ts';
-import { AccountCombo, AmountInput, ErrorBox, Icon, Modal, SearchCombo, useData, useLoad, useToast, type PickOption } from '../components.tsx';
+import { AccountCombo, AmountInput, errorMessages, ErrorBox, Icon, Modal, SearchCombo, useData, useLoad, useToast, type PickOption } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { ReceiptApproval } from './ReceiptApproval.tsx';
 import { href } from '../router.ts';
@@ -48,7 +48,7 @@ export function UnitDeposits({ unit, currency, onChanged }: { unit: ReUnitView; 
       done(approved ? t('dep_reversedBack') : t('dep_reopened'));
     } catch (e) {
       if (approved) setReverseError(e);
-      else toast(e instanceof Error ? e.message : String(e));
+      else toast(errorMessages(e, i18n).join(' '));
     } finally {
       setBusy(false);
     }

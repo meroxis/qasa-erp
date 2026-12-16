@@ -1701,7 +1701,7 @@ export function PhonesCard({ ready = PHONE_APP_READY }: { ready?: boolean }) {
             </ol>
             <span className="muted small">{t('ph_expires', { time: time(pairing.expiresAt) })}</span>
             <span className="muted small">{t('ph_sameNetwork')}</span>
-            <div><button type="button" className="btn small" onClick={() => { setPairing(null); void request('POST', '/api/phones/pair/cancel', {}); }}>{t('cancel')}</button></div>
+            <div><button type="button" className="btn small" onClick={() => { setPairing(null); void request('POST', '/api/phones/pair/cancel', {}).catch(setError); }}>{t('cancel')}</button></div>
           </div>
         </div>
       ) : status?.available ? (
@@ -1727,7 +1727,7 @@ export function PhonesCard({ ready = PHONE_APP_READY }: { ready?: boolean }) {
               <span>{c.device} · <span className="num">{date(localDay(c.at))}</span> · {t('ph_lines', { n: digitsOf(String(c.lines.length)) })}</span>
               <span className="row" style={{ gap: 6 }}>
                 <button type="button" className="btn small" onClick={() => downloadCount(c)}>{t('ph_download')}</button>
-                <button type="button" className="btn small" onClick={() => void request('DELETE', `/api/phones/counts/${c.id}`).then(load)}>{t('ph_remove')}</button>
+                <button type="button" className="btn small" onClick={() => void request('DELETE', `/api/phones/counts/${c.id}`).then(() => { setError(null); return load(); }).catch(setError)}>{t('ph_remove')}</button>
               </span>
             </div>
           ))}

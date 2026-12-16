@@ -20,7 +20,7 @@ vi.mock('react', () => ({
   useEffect() {}, useRef<T>(v: T) { return { current: v }; }
 }));
 vi.mock('../components.tsx', () => ({
-  AccountCombo: 'AccountCombo', AmountInput: 'AmountInput', ErrorBox: 'ErrorBox', Icon: 'Icon', Modal: 'Modal', SearchCombo: 'SearchCombo',
+  errorMessages: (e: { code?: string }) => [`told: ${e.code}`], AccountCombo: 'AccountCombo', AmountInput: 'AmountInput', ErrorBox: 'ErrorBox', Icon: 'Icon', Modal: 'Modal', SearchCombo: 'SearchCombo',
   useData: () => ({ settings: null }), useLoad: () => ({ data: fixture.unit, error: null, reload: () => {} }), useToast: () => fixture.toast
 }));
 vi.mock('../i18n.ts', () => ({
@@ -101,6 +101,13 @@ it('takes back a draft at once, with the draft text', async () => {
   expect(fixture.request).toHaveBeenCalledWith('POST', '/api/real-estate/deposits/d1/reopen', {});
   await vi.waitFor(() => expect(fixture.toast).toHaveBeenCalledWith('dep_reopened'));
   expect(render().some((n) => n.type === 'Modal')).toBe(false);
+});
+
+it('says why a draft was not taken back, in words (2.0.1: the code itself showed)', async () => {
+  fixture.unit = unit(deposit('refunded', 'draft'));
+  fixture.request = vi.fn(() => Promise.reject(Object.assign(new Error('action_not_allowed'), { code: 'action_not_allowed' })));
+  (takeBack().props.onClick as () => void)();
+  await vi.waitFor(() => expect(fixture.toast).toHaveBeenCalledWith('told: action_not_allowed'));
 });
 
 it('marks a deposit waiting for approval (1.4.1) without refund or keep buttons, and says the unit waits with it', () => {

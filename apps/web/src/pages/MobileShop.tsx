@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { localDay, rateFromX100, todayIso, toWesternDigits, type CurrencyCode } from '@qasa/core';
 import { api, ApiError } from '../api.ts';
-import { EmptyState, AccountCombo, AmountInput, ErrorBox, Icon, Modal, SearchCombo, useData, useLoad, useMay, useToast, type PickOption } from '../components.tsx';
+import { errorMessages, EmptyState, AccountCombo, AmountInput, ErrorBox, Icon, Modal, SearchCombo, useData, useLoad, useMay, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import {
   mobileApi, OPEN_REPAIR, type MobileSummary, type RepairFilter, type RepairInput, type RepairStatus, type RepairView, type SerialLookup,
@@ -485,7 +485,7 @@ function Repairs({ available, onChange }: { available: boolean; onChange(): void
       reload();
       onChange();
     } catch (e) {
-      toast(e instanceof ApiError ? t('err_action_not_allowed') : String(e));
+      toast(errorMessages(e, i18n).join(' '));
     }
   }
 
@@ -635,7 +635,7 @@ export function RepairDetail({ id }: { id: string }) {
       await mobileApi.repairStatus(r.id, status);
       reload();
     } catch (e) {
-      toast(e instanceof ApiError ? t('err_action_not_allowed') : String(e));
+      toast(errorMessages(e, i18n).join(' '));
     }
   }
 

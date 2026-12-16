@@ -2,7 +2,7 @@ import { TILL_CARD_PAYMENTS } from '@qasa/core';
 import { useEffect, useState } from 'react';
 import { ROUNDING_STEPS, type CashRounding } from '@qasa/core';
 import { api, type ItemView, type UserView } from '../api.ts';
-import { AccountCombo, AmountInput, ErrorBox, Icon, useLoad, useToast } from '../components.tsx';
+import { AccountCombo, AmountInput, attempt, ErrorBox, Icon, useLoad, useToast } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { href } from '../router.ts';
 import { tillsApi } from '../industry/pos-api.ts';
@@ -294,14 +294,15 @@ function VouchersCard() {
  * audit log.
  */
 function PinAlert({ alert, locked, onCleared }: { alert: NonNullable<TillRulesView['pinAlert']> | null; locked: boolean; onCleared(): void }) {
-  const { t, dateTime } = useI18n();
+  const i18n = useI18n();
+  const { t, dateTime } = i18n;
   const toast = useToast();
   return (
     <div className="alert warn row" role="alert" data-setting="pos-pin-alert" style={{ gap: 10, marginBottom: 14 }}>
       <Icon name="key" size={18} />
       <span>{alert ? t(alert.scope === 'all' ? 'tu_pinAlertAll' : 'tu_pinAlert', { name: alert.cashier, n: alert.tries, at: dateTime(alert.at) }) : t('tu_pinLockedNow')}</span>
-      <button type="button" className="btn btn-sm" data-action="pin-unlock" onClick={() => void tillRulesApi.unlockPins().then(() => { toast(t('tu_pinUnlocked')); onCleared(); })}>{t('tu_pinUnlock')}</button>
-      {alert && <button type="button" className="btn btn-sm" onClick={() => void tillRulesApi.clearPinAlert().then(onCleared)}>{t('tu_pinAlertSeen')}</button>}
+      <button type="button" className="btn btn-sm" data-action="pin-unlock" onClick={() => void attempt(tillRulesApi.unlockPins(), i18n, toast, () => { toast(t('tu_pinUnlocked')); onCleared(); })}>{t('tu_pinUnlock')}</button>
+      {alert && <button type="button" className="btn btn-sm" onClick={() => void attempt(tillRulesApi.clearPinAlert(), i18n, toast, onCleared)}>{t('tu_pinAlertSeen')}</button>}
     </div>
   );
 }

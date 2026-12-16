@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { addDays, lineAmount, todayIso, toBase, type CurrencyCode } from '@qasa/core';
 import { api, ApiError, type ItemView } from '../api.ts';
-import { EmptyState, AccountCombo, AmountInput, ErrorBox, Icon, Modal, QtyInput, SearchCombo, useData, useLoad, useMay, usePageNav, useToast, type PickOption } from '../components.tsx';
+import { attempt, EmptyState, AccountCombo, AmountInput, ErrorBox, Icon, Modal, QtyInput, SearchCombo, useData, useLoad, useMay, usePageNav, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { ItemImage } from '../industry/ItemImage.tsx';
 import {
@@ -600,7 +600,7 @@ export function SolarSystem({ id }: { id: string }) {
                     <td style={{ width: 44 }}>
                       {e.pending && can('solarSystem') && (
                         <button type="button" className="btn small icon" aria-label={t('sl_remove')}
-                          onClick={() => void solarApi.removePending(j.id, e.serial).then(() => { toast(t('saved')); reload(); })}><Icon name="x" size={14} /></button>
+                          onClick={() => void attempt(solarApi.removePending(j.id, e.serial), i18n, toast, () => { toast(t('saved')); reload(); })}><Icon name="x" size={14} /></button>
                       )}
                     </td>
                   </tr>
@@ -811,8 +811,8 @@ function PlansTable({ plans, onChanged }: { plans: PlanView[]; onChanged(): void
                 {p.status === 'active' && can('solarSystem') && <button type="button" className="btn small primary" onClick={() => setVisitFor(p)}>{t('sl_recordVisit')}</button>}
                 {p.party.phone && <a className="btn small" target="_blank" rel="noreferrer" href={waLink(p.party.phone, reminderText(i18n, p, company))}>WhatsApp</a>}
                 {!can('solarSystem') ? null : p.status === 'active'
-                  ? <button type="button" className="btn small" onClick={() => void solarApi.updatePlan(p.id, { status: 'paused' }).then(() => { toast(t('saved')); onChanged(); })}>{t('sl_pause')}</button>
-                  : p.status === 'paused' && <button type="button" className="btn small" onClick={() => void solarApi.updatePlan(p.id, { status: 'active' }).then(() => { toast(t('saved')); onChanged(); }, () => toast(t('sl_needsPro')))}>{t('sl_resume')}</button>}
+                  ? <button type="button" className="btn small" onClick={() => void attempt(solarApi.updatePlan(p.id, { status: 'paused' }), i18n, toast, () => { toast(t('saved')); onChanged(); })}>{t('sl_pause')}</button>
+                  : p.status === 'paused' && <button type="button" className="btn small" onClick={() => void attempt(solarApi.updatePlan(p.id, { status: 'active' }), i18n, toast, () => { toast(t('saved')); onChanged(); })}>{t('sl_resume')}</button>}
               </td>
             </tr>
           ))}
@@ -842,8 +842,8 @@ function VisitsTable({ visits, onChanged }: { visits: { id: string; number: stri
             <td style={{ whiteSpace: 'nowrap' }}>
               {v.status === 'scheduled' && can('solarSystem') && (
                 <>
-                  <button type="button" className="btn small primary" onClick={() => void solarApi.completeVisit(v.id, {}).then(() => { toast(t('saved')); onChanged(); }, () => toast(t('sl_needsPro')))}>{t('sl_markDone')}</button>
-                  <button type="button" className="btn small" onClick={() => void solarApi.completeVisit(v.id, { cancel: true }).then(() => { toast(t('saved')); onChanged(); })}>{t('cancel')}</button>
+                  <button type="button" className="btn small primary" onClick={() => void attempt(solarApi.completeVisit(v.id, {}), i18n, toast, () => { toast(t('saved')); onChanged(); })}>{t('sl_markDone')}</button>
+                  <button type="button" className="btn small" onClick={() => void attempt(solarApi.completeVisit(v.id, { cancel: true }), i18n, toast, () => { toast(t('saved')); onChanged(); })}>{t('cancel')}</button>
                 </>
               )}
             </td>
