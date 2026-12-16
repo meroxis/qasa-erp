@@ -15,6 +15,7 @@ import { Amount, DualNote, DualRateHint, OwedTotal } from '../Amount.tsx';
 
 import { reportTabsFor, type ReportTab } from './tabs.ts';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { SlowStock } from './SlowStock.tsx';
 export { isReportTab, REPORT_TABS, type ReportTab } from './tabs.ts';
 const TAB_LABEL: Record<ReportTab, Key> = {
@@ -58,6 +59,7 @@ export function MoreReports({ tab: asked = 'sales-items' }: { tab?: ReportTab })
           : <PeriodPicker from={from} to={to} onFrom={setFrom} onTo={setTo} />}
         <span className="spacer" />
       </div>
+      <PaperLetterhead />
       <div className="print-only"><h2>{t(TAB_LABEL[tab])}</h2><div className="small">{dated ? i18n.date(to) : `${i18n.date(from)} — ${i18n.date(to)}`}</div></div>
       <DualRateHint />
       {tab === 'sales-items' && <SalesByItem from={from} to={to} profit={false} />}
@@ -73,6 +75,7 @@ export function MoreReports({ tab: asked = 'sales-items' }: { tab?: ReportTab })
       {tab === 'stock-value' && <StockValue date={to} />}
       <p className="small muted">{t('br_onlyPosted')}</p>
       <DualNote />
+      <CompanyPrintFooter />
     </div>
   );
 }

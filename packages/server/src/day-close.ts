@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { addDays, todayIso, toBase, type CurrencyCode, type Names } from '@qasa/core';
+import { addDays, localDay, todayIso, toBase, type CurrencyCode, type Names } from '@qasa/core';
 import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 import { readSetting } from './settings.ts';
@@ -68,8 +68,6 @@ const num = (v: unknown) => Number(v ?? 0);
 const marks = (list: readonly string[]) => (list.length ? list.map(() => '?').join(', ') : 'NULL');
 const inList = (col: string, list: readonly string[] | undefined): [string, string[]] => (list ? [` AND ${col} IN (${marks(list)})`, [...list]] : ['', []]);
 const zero = (): Money => ({ IQD: 0, USD: 0 });
-/** The day on this PC's calendar of a moment kept as an ISO timestamp (shifts keep theirs in UTC). */
-const localDay = (iso: string) => todayIso(new Date(iso));
 /** A cash invoice's money went into a safe (181…) or a bank (183…). */
 const cashOrBank = (account: string | null): DayMethod => (account?.startsWith('183') ? 'bank' : 'cash');
 const fromPos = (m: PosMethod): DayMethod => (m === 'account' ? 'credit' : m);

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Lang } from '@qasa/core';
+import { localDay, type Lang } from '@qasa/core';
 import { EmptyState, ErrorBox, Icon, Modal, useData, useLoad, usePageNav, useToast } from '../components.tsx';
 import { makeI18n, useI18n } from '../i18n.ts';
 import { href } from '../router.ts';
@@ -56,7 +56,7 @@ export function DebtReminders() {
                     {r.owed.IQD <= 0 && r.owed.USD <= 0 && i18n.money(r.balance, 'IQD')}
                   </td>
                   <td className="num"><span className={r.oldestDays > 90 ? 'chip bad' : r.oldestDays > 30 ? 'chip warn' : ''}>{i18n.int(r.oldestDays)}</span></td>
-                  <td className="small">{r.lastRemindedAt ? <>{i18n.date(r.lastRemindedAt.slice(0, 10))} <span className="muted">({i18n.int(r.reminders)})</span></> : <span className="muted">{t('mx_rmNever')}</span>}</td>
+                  <td className="small">{r.lastRemindedAt ? <>{i18n.date(localDay(r.lastRemindedAt))} <span className="muted">({i18n.int(r.reminders)})</span></> : <span className="muted">{t('mx_rmNever')}</span>}</td>
                   <td className="no-print">{may && whatsappNumber(r.phone) && <RemindButton row={r} onSent={reload} />}</td>
                 </tr>
               ))}

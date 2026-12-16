@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { rateFromX100, todayIso, toWesternDigits, type CurrencyCode } from '@qasa/core';
+import { localDay, rateFromX100, todayIso, toWesternDigits, type CurrencyCode } from '@qasa/core';
 import { api, ApiError } from '../api.ts';
-import { EmptyState, AccountCombo, AmountInput, ErrorBox, Icon, Modal, SearchCombo, useData, useLoad, useMay, useToast, type PickOption } from '../components.tsx';
+import { errorMessages, EmptyState, AccountCombo, AmountInput, ErrorBox, Icon, Modal, SearchCombo, useData, useLoad, useMay, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import {
   mobileApi, OPEN_REPAIR, type MobileSummary, type RepairFilter, type RepairInput, type RepairStatus, type RepairView, type SerialLookup,
@@ -9,6 +9,7 @@ import {
 } from '../industry/mobile-api.ts';
 import { go, href } from '../router.ts';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 
 /**
  * Mobile shop (Pro): phones by IMEI or serial number — registered when they come in, named on the sale that took them,
@@ -484,7 +485,7 @@ function Repairs({ available, onChange }: { available: boolean; onChange(): void
       reload();
       onChange();
     } catch (e) {
-      toast(e instanceof ApiError ? t('err_action_not_allowed') : String(e));
+      toast(errorMessages(e, i18n).join(' '));
     }
   }
 
@@ -614,14 +615,13 @@ export function RepairDetail({ id }: { id: string }) {
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
-  const { settings, reloadAccounts } = useData();
+  const { reloadAccounts } = useData();
   const { data, error, reload } = useLoad(() => mobileApi.repair(id), [id]);
   const [modal, setModal] = useState<'edit' | 'deliver' | 'cancel' | null>(null);
 
   if (error) return isAbsent(error) ? <NotAvailable /> : <ErrorBox error={error} />;
   if (!data) return null;
   const r = data;
-  const company = settings ? i18n.name(settings.companyName) : '';
 
   const done = async (message: string) => {
     setModal(null);
@@ -635,7 +635,7 @@ export function RepairDetail({ id }: { id: string }) {
       await mobileApi.repairStatus(r.id, status);
       reload();
     } catch (e) {
-      toast(e instanceof ApiError ? t('err_action_not_allowed') : String(e));
+      toast(errorMessages(e, i18n).join(' '));
     }
   }
 
@@ -660,9 +660,10 @@ export function RepairDetail({ id }: { id: string }) {
       )}
 
       <div className="paper">
+        <PaperLetterhead />
         <div className="paper-head">
           <div style={{ flex: 1 }}>
-            <div className="company-line">{company}</div>
+            <CompanyLine />
             <div className="paper-title">{t('mob_ticketTitle')}</div>
             <div style={{ marginTop: 4 }}><RepairChip status={r.status} /></div>
           </div>
@@ -697,7 +698,7 @@ export function RepairDetail({ id }: { id: string }) {
           {r.technician && <><span className="muted">{t('mob_technician')}</span><span>{r.technician}</span></>}
           <span className="muted">{t('mob_estimate')}</span><span className="num">{r.estimate ? i18n.money(r.estimate, r.currency) : '—'}</span>
           {r.invoice && <><span className="muted">{t('mob_charged')}</span><span className="num"><a className="ltr" href={href(`invoice/${r.invoice.id}`)}>{r.invoice.number}</a> · {i18n.money(r.invoice.total, r.currency)}</span></>}
-          {r.deliveredAt && <><span className="muted">{t('mob_deliveredOn')}</span><span className="num">{i18n.date(r.deliveredAt.slice(0, 10))}</span></>}
+          {r.deliveredAt && <><span className="muted">{t('mob_deliveredOn')}</span><span className="num">{i18n.date(localDay(r.deliveredAt))}</span></>}
         </div>
         {r.notes && <p className="small"><span className="muted">{t('notes')}: </span>{r.notes}</p>}
         <p className="small" style={{ marginBottom: 6 }}>{t('mob_ticketTerms')}</p>
@@ -706,6 +707,7 @@ export function RepairDetail({ id }: { id: string }) {
           <div className="sig"><div className="muted small">{t('customer')}</div><div className="who">{r.party.name}</div></div>
           <div className="sig done"><div className="muted small">{t('sigCompany')}</div><div className="who">{r.createdBy}</div></div>
         </div>
+        <CompanyPrintFooter />
       </div>
 
       {modal === 'edit' && <RepairModal repair={r} onClose={() => setModal(null)} onDone={() => void done(t('saved'))} />}

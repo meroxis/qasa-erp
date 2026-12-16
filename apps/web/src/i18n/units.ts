@@ -52,6 +52,8 @@ export const UNIT_TEXT = {
   odoc_stock_doc: ['مسودة حركة مخزن', 'draft stock document', 'ڕەشنووسی جووڵەی کۆگا'],
   odoc_adjustment: ['مسودة تسوية مخزون', 'draft stock adjustment', 'ڕەشنووسی ڕاستکردنەوەی کۆگا'],
   odoc_purchase_order: ['أمر شراء', 'purchase order', 'داواکاریی کڕین'],
+  odoc_delivery_order: ['طلب توصيل', 'delivery order', 'داواکاریی گەیاندن'],
+  odoc_ws_order: ['طلبية جملة', 'wholesale order', 'داواکاریی جوملە'],
   odoc_quote: ['عرض سعر', 'quote', 'عەرزی نرخ'],
   odoc_count: ['جرد مخزن مفتوح', 'open stock count', 'جەردی کراوەی کۆگا'],
   // 2.1: a restaurant's open order, and a dish whose recipe takes the item (named by the dish's code)

@@ -192,7 +192,7 @@ describe('a refund on the invoice screens that needs a supervisor (verify report
 describe('an admin unlocks approvals (verify report, finding 4)', () => {
   it('has the button beside the notice, and the words in three languages', () => {
     const settings = readFileSync(new URL('./TillRulesSettings.tsx', import.meta.url), 'utf8');
-    expect(settings).toMatch(/data-action="pin-unlock" onClick=\{\(\) => void tillRulesApi\.unlockPins\(\)/);
+    expect(settings).toMatch(/data-action="pin-unlock" onClick=\{\(\) => void attempt\(tillRulesApi\.unlockPins\(\), i18n, toast/);
     expect(settings).toMatch(/\(rules\.pinAlert \|\| rules\.pinLocked\)/);
     for (const key of ['tu_pinUnlock', 'tu_pinUnlocked', 'tu_pinLockedNow', 'tu_rateToday', 'tu_rateAsk', 'tu_act_rate'] as const) {
       expect(TILL_UI_TEXT[key].every((s) => s.length > 0), key).toBe(true);

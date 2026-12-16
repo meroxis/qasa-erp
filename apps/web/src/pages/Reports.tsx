@@ -6,6 +6,7 @@ import { AccountCombo, ErrorBox, Icon, downloadCsv, useData, useLoad } from '../
 import { useI18n } from '../i18n.ts';
 import { go, href } from '../router.ts';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { Amount, DualRateHint } from '../Amount.tsx';
 
 export function yearStart(fiscalYearStart: string | undefined): string {
@@ -68,6 +69,7 @@ export function TrialBalance() {
         <button type="button" className="btn" onClick={exportCsv} disabled={!data}><Icon name="download" size={16} />{t('exportExcel')}</button>
         <button type="button" className="btn" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('print')}</button>
       </div>
+      <PaperLetterhead />
       <div className="muted small">{t('onlyPosted')} {t('tbOpeningHelp')}</div>
       <DualRateHint />
       {reversed && <div className="alert bad" role="alert">{t('err_date_range_reversed')}</div>}
@@ -126,6 +128,7 @@ export function TrialBalance() {
           )}
         </div>
       )}
+      <CompanyPrintFooter />
     </div>
   );
 }
@@ -172,6 +175,7 @@ export function Statement({ code: initialCode }: { code?: string }) {
         <button type="button" className="btn" onClick={exportCsv} disabled={!data}><Icon name="download" size={16} />{t('exportExcel')}</button>
         <button type="button" className="btn" onClick={() => void printDocument('report')} disabled={!data}><Icon name="printer" size={16} />{t('print')}</button>
       </div>
+      <PaperLetterhead />
       {!code && <div className="alert info">{t('pickAccount')}</div>}
       <ErrorBox error={error} />
       {data && (
@@ -204,6 +208,7 @@ export function Statement({ code: initialCode }: { code?: string }) {
           </table>
         </div>
       )}
+      <CompanyPrintFooter />
     </div>
   );
 }

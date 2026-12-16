@@ -1674,21 +1674,18 @@ describe('the release notes of 1.6.0 (kept as shipped: the petrol station, the t
   });
 });
 
-describe('the release notes of 2.0.0 (the new till, gold, wholesale, clothing and the market extras; schema 22; kept as written)', () => {
-  // 2.1 comes after 2.0.0 (its notes and the Store's "What's new" stay 2.0.0's until 2.1.0 goes stable)
-  const appVersion = '2.0.0';
-  const version = appVersion;
+describe('the release notes of 2.0.0 (kept as shipped: the new till, gold, wholesale, clothing and the market extras; schema 22)', () => {
+  const version = '2.0.0';
   const notes = read(`apps/desktop/release-notes/${version}.md`);
   const section = (lang: 'ar' | 'en' | 'ku') => new RegExp(`^::: ${lang}\\n([\\s\\S]*?)^:::$`, 'm').exec(notes)?.[1] ?? '';
   const before = (lang: 'ar' | 'en' | 'ku') => section(lang).split('\n### ')[0]!;
-  const store = (JSON.parse(read('apps/desktop/store-listing.json')) as {
+  const store = (JSON.parse(read('apps/desktop/release-notes/store-2.0.0.json')) as { // the Store's "What's new" of 2.0.0, as submitted
     listings: Record<'en-us' | 'ar' | 'ku-arab', { releaseNotes: string }>;
   }).listings;
   const LANGS = ['en-us', 'ar', 'ku-arab'] as const;
   const lines = (lang: (typeof LANGS)[number]) => store[lang].releaseNotes.split('\n');
 
-  it('is 2.0.0, with a notes file that has Arabic, English and Kurdish', () => {
-    expect(version).toBe('2.0.0');
+  it('keeps the notes file of 2.0.0, with Arabic, English and Kurdish', () => {
     for (const lang of ['ar', 'en', 'ku'] as const) expect(notes, lang).toMatch(new RegExp(`^::: ${lang}\\n[\\s\\S]+?^:::$`, 'm'));
   });
 
@@ -1909,8 +1906,8 @@ describe('the release notes of 2.0.0 (the new till, gold, wholesale, clothing an
   });
 
   it('a beta of 2.0.0 has notes of its own: what joining means, what to test, what is known, and the 2.0.0 news as they are', () => {
-    if (!appVersion.includes('-')) return;
-    const beta = read(`apps/desktop/release-notes/${appVersion}.md`);
+    // (the last one, beta.6: 2.0.0 is the same code)
+    const beta = read('apps/desktop/release-notes/2.0.0-beta.6.md');
     const part = (lang: 'ar' | 'en' | 'ku') => new RegExp(`^::: ${lang}\\n([\\s\\S]*?)^:::$`, 'm').exec(beta)?.[1] ?? '';
     const heads = (lang: 'ar' | 'en' | 'ku') => part(lang).split('\n').filter((l) => l.startsWith('### '));
     expect(heads('en')).toEqual(['### Before you join the beta', '### What to test', '### Known in this beta', '### New', '### Changed']);
@@ -1944,6 +1941,44 @@ describe('the release notes of 2.0.0 (the new till, gold, wholesale, clothing an
   it('has a release day in docs/releasing.md', () => {
     expect(read('docs/releasing.md')).toContain('## Release day for 2.0.0 ');
     expect(read('docs/releasing.md')).toContain('It **upgrades the company file to schema 22**');
+  });
+});
+
+describe('the release notes of 2.0.1 (kept as shipped: the header on every paper, orders that hold their items, local days; no change to the company file)', () => {
+  const notes = read('apps/desktop/release-notes/2.0.1.md');
+  const section = (lang: 'ar' | 'en' | 'ku') => new RegExp(`^::: ${lang}\\n([\\s\\S]*?)^:::$`, 'm').exec(notes)?.[1] ?? '';
+  const store = (JSON.parse(read('apps/desktop/store-listing.json')) as { listings: Record<'en-us' | 'ar' | 'ku-arab', { releaseNotes: string }> }).listings;
+  const LANGS = ['en-us', 'ar', 'ku-arab'] as const;
+
+  it('has the same sections and bullets in each language', () => {
+    expect(section('en').split('\n').filter((l) => l.startsWith('### '))).toEqual(['### Licences from 0.1.8', '### New', '### Changed', '### Fixed']);
+    const shape = (lang: 'ar' | 'en' | 'ku') => section(lang).split('\n').filter((l) => /^(### |- )/.test(l)).map((l) => l.slice(0, 2)).join('');
+    expect(shape('ar')).toBe(shape('en'));
+    expect(shape('ku')).toBe(shape('en'));
+  });
+
+  it('opens the same company file as 2.0.0, as the notes say: the schema stays 22', () => {
+    expect(notes).toContain('2.0.0 and 2.0.1 open the same file');
+  });
+
+  it('names 2.0.1 first in the Store "What\'s new", with what to know when coming from 1.6.0, within 1500 characters', () => {
+    expect(LANGS.map((l) => store[l].releaseNotes.split('\n')[0])).toEqual(['Qasa ERP 2.0.1.', 'قاصة ERP 2.0.1.', 'قاسە ERP 2.0.1.']);
+    for (const lang of LANGS) {
+      const text = store[lang].releaseNotes;
+      expect(text.length, lang).toBeLessThanOrEqual(1500);
+      for (const word of ['1.6.0', '22', 'MariaDB', 'Starter', '2.0.0']) expect(text, `${lang} ${word}`).toContain(word);
+      expect(text.split('\n'), lang).toHaveLength(5);
+    }
+  });
+
+  it('writes Kurdish with no tatweel and no Arabic letters, and English with one apostrophe', () => {
+    const ku = section('ku') + store['ku-arab'].releaseNotes;
+    expect(ku).not.toMatch(/[ـىيك]/);
+    expect(notes + store['en-us'].releaseNotes).not.toMatch(/\w'[\w\s]/);
+  });
+
+  it('has a release day in docs/releasing.md', () => {
+    expect(read('docs/releasing.md')).toContain('## Release day for 2.0.1 ');
   });
 });
 

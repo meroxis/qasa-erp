@@ -11,7 +11,7 @@ import { askAfterLost, queueAgain, queueTickets } from '../industry/kitchen-queu
 import { LockedFeature } from '../industry/LockedFeature.tsx';
 import { partyOption, PartyPicker } from '../industry/PartyPicker.tsx';
 import { posApi, type ShiftView } from '../industry/pos-api.ts';
-import { logoUrl, usePrintSetup } from '../industry/print-api.ts';
+import { RollFooter, RollHeader } from '../pos/RollPaper.tsx';
 import { printAlone, type PrintResult } from '../industry/printing.ts';
 import { inWindowsTill, kickDrawer, thisTill } from '../industry/till.ts';
 import { approvalNeeds, covers, dropDead, type HeldApproval } from '../pos/approvals.ts';
@@ -767,40 +767,13 @@ function Sums({ sums }: { sums: PayPreview }) {
   );
 }
 
-/**
- * The company's lines on top of the bill, as the till's receipt prints them (pos/Receipt.tsx): the logo, the name, the
- * address, the phone and the tax number from Settings → Print design.
- */
-function RollHead() {
-  const i18n = useI18n();
-  const { t } = i18n;
-  const { settings } = useData();
-  const { profile } = usePrintSetup();
-  const logo = profile?.showLogo ? logoUrl(profile.logo) : null;
-  return (
-    <>
-      {logo && <div className="pos-r-center"><img className="pos-r-logo" src={logo} alt="" /></div>}
-      <div className="pos-r-center"><strong className="pos-r-company">{settings ? i18n.name(settings.companyName) : ''}</strong></div>
-      {profile?.address && <div className="pos-r-center small">{profile.address}</div>}
-      {(profile?.phone || profile?.taxNumber) && (
-        <div className="pos-r-center small">
-          {profile.phone && <span className="ltr">{profile.phone}</span>}
-          {profile.phone && profile.taxNumber ? ' · ' : ''}
-          {profile.taxNumber && <>{t('pp_taxShort')}: <span className="ltr">{profile.taxNumber}</span></>}
-        </div>
-      )}
-    </>
-  );
-}
-
 /** The lines under it: the company's own footer, and the app's name on a plan that prints it. */
 function RollFoot() {
   const { t } = useI18n();
   const { plan } = useData();
-  const { profile } = usePrintSetup();
   return (
     <>
-      {profile?.footer && <div className="pos-r-center small pos-r-foot">{profile.footer}</div>}
+      <RollFooter />
       {!plan?.features.includes('noBranding') && <div className="pos-r-center small">{t('madeWith')} · <span className="ltr">qasaerp.com</span></div>}
     </>
   );
@@ -824,7 +797,7 @@ export function BillContent({ order, people, sums, at = new Date() }: { order: O
   const rounding = sums.cash - sums.total;
   return (
       <div className="pos-receipt">
-        <RollHead />
+        <RollHeader />
         <div className="pos-r-center"><strong>{t('rs_bill')}</strong></div>
         <div className="pos-r-row small"><span>{orderPlace(t, order)}</span><span>#{order.number}</span></div>
         {order.partyName && <div className="pos-r-row small"><span>{t('rs_customer')}</span><span>{order.partyName}</span></div>}

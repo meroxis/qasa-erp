@@ -4,6 +4,8 @@ import { TrialBalance } from './Reports.tsx';
 
 // Render the trial balance without a browser: hooks are simple stand-ins, components are walked as plain elements.
 const fixture = vi.hoisted(() => ({ states: [] as unknown[], cursor: 0, asked: [] as [string | undefined, string | undefined][] }));
+// the print header has its own test (print-header.test.tsx)
+vi.mock('../industry/PrintDocument.tsx', () => ({ PaperLetterhead: () => null, CompanyPrintFooter: () => null, CompanyLine: () => null }));
 vi.mock('react', () => ({
   useState<T>(initial: T | (() => T)) {
     const i = fixture.cursor++;

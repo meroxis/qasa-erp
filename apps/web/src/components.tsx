@@ -176,6 +176,20 @@ export function errorMessages(error: unknown, i18n: I18n): string[] {
   return [t('err_internal')];
 }
 
+/**
+ * Waits for what a button asked for, then goes on; a refusal (or an office PC that doesn't answer) shows in the toast in
+ * the user's own words instead of going by unseen.
+ */
+export async function attempt(work: Promise<unknown>, i18n: I18n, toast: (message: string) => void, done?: () => unknown): Promise<void> {
+  try {
+    await work;
+  } catch (e) {
+    toast(errorMessages(e, i18n).join(' '));
+    return;
+  }
+  await done?.();
+}
+
 /** Each language by its own name, so anyone finds theirs whatever the screen is in now. */
 export const LANGUAGE_NAMES: readonly [Lang, string][] = [['ar', 'عربي'], ['en', 'English'], ['ku', 'کوردی']];
 

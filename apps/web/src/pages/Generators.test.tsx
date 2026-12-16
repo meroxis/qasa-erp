@@ -10,6 +10,9 @@ const fixture = vi.hoisted(() => ({
   toast: (() => {}) as (s: string) => void,
   run: null as unknown
 }));
+// the print header has its own test (print-header.test.tsx)
+vi.mock('../industry/PrintDocument.tsx', () => ({ PaperLetterhead: () => null, CompanyPrintFooter: () => null, CompanyLine: () => null }));
+vi.mock('../pos/RollPaper.tsx', () => ({ RollHeader: () => null, RollFooter: () => null }));
 vi.mock('react', () => ({
   useState<T>(initial: T | (() => T)) {
     const i = fixture.cursor++;

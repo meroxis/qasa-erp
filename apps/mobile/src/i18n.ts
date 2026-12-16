@@ -306,6 +306,7 @@ const BASE = {
 
   // ——— refusals ———
   forbidden: ['ليس لديك صلاحية لهذا. اطلبها من مدير قاصة.', 'You don\'t have permission for this. Ask the Qasa admin.', 'دەسەڵاتی ئەمەت نییە. لە بەڕێوەبەری قاسە داوای بکە.'],
+  gone: ['لم يعد موجوداً. حدّث الشاشة.', 'It is no longer there. Refresh the screen.', 'چیتر نەماوە. شاشەکە نوێ بکەرەوە.'],
   planLimit: ['تطبيق الهاتف من مزايا Starter وPro وBusiness.', 'The phone app is part of Starter, Pro and Business.', 'ئەپی مۆبایل بەشێکە لە Starter، Pro و Business.'],
   phoneLimit: [
     'وصل الحاسوب إلى عدد الهواتف المسموح به. احذف هاتفاً من الإعدادات ← شبكة المكتب ← الهواتف (تطبيق قاصة).',

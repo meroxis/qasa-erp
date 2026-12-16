@@ -134,7 +134,7 @@ function Board({ available, sales }: { available: boolean; sales: boolean }) {
                           {o.phone && <button type="button" className="btn small" onClick={() => whatsapp(o, status)} aria-label={t('mx_whatsapp')}><Icon name="mail" size={14} />{t('mx_whatsapp')}</button>}
                           <PrintPartButton id={`dl-${o.id}`} label={t('ux_deliverySlip')} />
                           <PrintPart id={`dl-${o.id}`}>
-                            <Paper company={settings ? i18n.name(settings.companyName) : ''} title={`${t('ux_deliverySlip')} ${o.number}`} sub={o.driverName ?? ''}>
+                            <Paper title={`${t('ux_deliverySlip')} ${o.number}`} sub={o.driverName ?? ''}>
                               <p><strong>{o.customerName}</strong> · <span className="ltr">{o.phone}</span></p>
                               <p>{[o.area, o.address].filter(Boolean).join(' — ')}</p>
                               <p>{t('ux_toCollect')}: <strong>{o.payment === 'cod' ? i18n.money(o.total, 'IQD') : t('mx_pay_account')}</strong></p>

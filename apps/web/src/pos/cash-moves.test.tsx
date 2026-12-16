@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { DataContext } from '../components.tsx';
 import { I18nContext, makeI18n } from '../i18n.ts';
 import type { CashMoves, ShiftReport, ShiftView } from '../industry/pos-api.ts';
 import type { DayCloseView } from '../industry/brief-api.ts';
@@ -14,7 +15,7 @@ import { tillPart } from '../till-source.ts';
 // on the close dialog, the X/Z report and the day close, in the three languages; nothing of it on a blind close.
 
 const i18nOf = (lang: 'ar' | 'en' | 'ku') => makeI18n(lang, 'western', () => {}, () => {});
-const wrap = (node: ReactNode, lang: 'ar' | 'en' | 'ku' = 'en') => renderToStaticMarkup(<I18nContext.Provider value={i18nOf(lang)}>{node}</I18nContext.Provider>);
+const wrap = (node: ReactNode, lang: 'ar' | 'en' | 'ku' = 'en') => renderToStaticMarkup(<I18nContext.Provider value={i18nOf(lang)}><DataContext.Provider value={{ settings: null } as never}>{node}</DataContext.Provider></I18nContext.Provider>);
 
 const moves: CashMoves = {
   in: { IQD: 12_000, USD: 0 }, out: { IQD: 35_000, USD: 2_000 }, count: 4,
@@ -72,15 +73,15 @@ describe('the other cash on a till’s safe', () => {
   });
 
   it('is on the X/Z report: the two sums above the expected cash and the documents below', () => {
-    const html = wrap(<ShiftPaper r={report} company="Mer Store" />);
+    const html = wrap(<ShiftPaper r={report} />);
     expect(html.indexOf('Other cash out')).toBeGreaterThan(-1);
     expect(html.indexOf('Other cash out')).toBeLessThan(html.indexOf('Expected'));
     expect(html).toContain('PV-2026-0012');
     // an older server, or none: the report as before
     const { cashMoves: _none, ...old } = report;
-    const plain = wrap(<ShiftPaper r={old} company="Mer Store" />);
+    const plain = wrap(<ShiftPaper r={old} />);
     expect(plain).not.toContain('Other cash');
-    expect(wrap(<ShiftPaper r={{ ...report, cashMoves: none }} company="Mer Store" />)).not.toContain('Other cash');
+    expect(wrap(<ShiftPaper r={{ ...report, cashMoves: none }} />)).not.toContain('Other cash');
   });
 
   it('is on the close dialog, and not on a blind close', () => {

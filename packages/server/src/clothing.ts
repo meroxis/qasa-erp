@@ -16,6 +16,7 @@ import { createReturn } from './returns.ts';
 import { getShift, requireRunnable, sell, type SaleInput } from './pos.ts';
 import { assertRefundApproved } from './till-settings.ts';
 import { getInvoice } from './invoices.ts';
+import { assertSaleInReach } from './till-returns.ts';
 import type { Actor } from './auth.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 
@@ -491,6 +492,7 @@ export function exchange(db: Db, shiftId: string, input: ExchangeInput, actor: A
   // the cashier's own open shift (or one an admin runs), as for a sale: a refund out of another cashier's drawer is refused
   requireRunnable(db, shiftId, actor);
   const shift = getShift(db, shiftId, actor);
+  assertSaleInReach(db, input.invoiceId, actor);
   const original = getInvoice(db, input.invoiceId);
   if (original.kind !== 'sale' || original.status !== 'posted') throw conflict('action_not_allowed', { status: original.status, action: 'exchange' });
   // a till sale of this company's till only: the drawer pays back what came into a drawer

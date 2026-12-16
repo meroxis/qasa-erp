@@ -104,6 +104,44 @@ describe('with sign-in', () => {
     expect(locked.json()).toMatchObject({ error: 'too_many_attempts', details: { retryAfterSeconds: 60 } });
   });
 
+  it('counts a try before its slow check: a burst sent at once gets no more than five through (2.0.1)', async () => {
+    await officeWithSignIn();
+    const burst = await Promise.all(Array.from({ length: 20 }, () => req('POST', '/api/auth/login', { username: 'admin', password: 'wrong-password' })));
+    const codes = burst.map((r) => r.statusCode).sort();
+    expect(codes).toEqual([...Array<number>(5).fill(401), ...Array<number>(15).fill(429)]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'login_failed'").get()).toEqual({ n: 5 });
+  });
+
+  it('takes a right password\'s try back: sign-ins never add up to a lock, here or for other places (2.0.1)', async () => {
+    await officeWithSignIn();
+    for (let i = 0; i < 29; i++) await expect(login(db, 'admin', 'wrong-password', undefined, `net:10.9.0.${i}`)).rejects.toMatchObject({ code: 'invalid_login' });
+    // one more wrong one anywhere would make every new place wait: forty right ones don't
+    for (let i = 0; i < 40; i++) await expect(login(db, 'admin', 'owner-pass-1', undefined, i % 2 ? 'net:10.0.0.7' : `net:10.8.0.${i}`)).resolves.toBeTruthy();
+    await expect(login(db, 'admin', 'owner-pass-1', undefined, 'net:10.7.0.1')).resolves.toBeTruthy();
+    // a wrong one counted while a right one is being checked stays counted
+    const [wrong, right] = await Promise.allSettled([login(db, 'admin', 'wrong-password', undefined, 'net:10.6.0.1'), login(db, 'admin', 'owner-pass-1', undefined, 'net:10.0.0.7')]);
+    expect([wrong.status, right.status]).toEqual(['rejected', 'fulfilled']);
+    await expect(login(db, 'admin', 'owner-pass-1', undefined, 'net:10.5.0.1')).rejects.toMatchObject({ code: 'too_many_attempts' });
+  });
+
+  it('limits wrong current passwords when a password is changed, and that never holds up signing in (2.0.1)', async () => {
+    await officeWithSignIn();
+    const me = await signIn('admin', 'owner-pass-1');
+    const change = (current: string) => req('POST', '/api/auth/password', { current, password: 'owner-pass-2' }, me);
+    const burst = await Promise.all(Array.from({ length: 12 }, () => change('wrong-password')));
+    expect(burst.filter((r) => r.statusCode === 400)).toHaveLength(5);
+    expect(burst.filter((r) => r.statusCode === 429)).toHaveLength(7);
+    expect((await change('owner-pass-1')).json()).toMatchObject({ error: 'too_many_attempts', details: { retryAfterSeconds: 60 } });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'password_failed'").get()).toEqual({ n: 5 });
+    await signIn('admin', 'owner-pass-1');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 });
+    try {
+      expect((await change('owner-pass-1')).statusCode).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('locks only the place the wrong passwords come from: the admin still signs in on this PC and from other PCs', async () => {
     await officeWithSignIn();
     const from = (remoteAddress: string, password: string) =>

@@ -6,6 +6,7 @@ import { isKey, useI18n, type I18n, type Key } from '../i18n.ts';
 import { href } from '../router.ts';
 import { PeriodPicker, yearStart } from './Reports.tsx';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { Amount, DualRateHint } from '../Amount.tsx';
 
 /** Financial-statement style: losses and deductions in parentheses. */
@@ -78,9 +79,10 @@ export function FinalAccounts() {
 
       {data && (
         <div className={'paper final-accounts' + (canExport ? '' : ' no-print-content')}>
+          {canExport && <PaperLetterhead />}
           <div className="paper-head">
             <div style={{ flex: 1 }}>
-              <div className="company-line">{company}</div>
+              <CompanyLine />
               <div className="paper-title">{t('finalAccounts')}</div>
             </div>
             <div className="paper-meta">
@@ -143,6 +145,7 @@ export function FinalAccounts() {
               />
             </div>
           </section>
+          {canExport && <CompanyPrintFooter />}
           {!canExport && <div className="print-only muted small">{t('exportNeedsPro')}</div>}
         </div>
       )}

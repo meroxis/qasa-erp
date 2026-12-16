@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { isIsoDate, todayIso, type Names } from '@qasa/core';
+import { isIsoDate, localDay, todayIso, type Names } from '@qasa/core';
 import type { Db } from './db.ts';
 import { audit } from './audit.ts';
 import { conflict, invalid, notFound } from './errors.ts';
@@ -198,7 +198,7 @@ export function giveBackToVoucher(db: Db, input: { returnId: string; entryId: st
       const id = randomUUID();
       let code = newVoucherCode();
       while (db.prepare('SELECT 1 FROM gift_vouchers WHERE code = ?').get(code)) code = newVoucherCode();
-      const life = v.expires_on ? Math.round((Date.parse(`${v.expires_on}T00:00:00.000Z`) - Date.parse(`${v.created_at.slice(0, 10)}T00:00:00.000Z`)) / 86_400_000) : 0;
+      const life = v.expires_on ? Math.round((Date.parse(`${v.expires_on}T00:00:00.000Z`) - Date.parse(`${localDay(v.created_at)}T00:00:00.000Z`)) / 86_400_000) : 0;
       const expiresOn = v.expires_on ? addDays(today, Math.max(REFUND_VOUCHER_DAYS, life)) : null;
       // it has no entry of its own: what it holds is in the return's entry, which stays the return's alone (cancelling
       // this voucher never reverses a return: cancelGiftVoucher)
