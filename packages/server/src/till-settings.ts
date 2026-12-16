@@ -292,7 +292,7 @@ export function blindShift<T extends { expected: unknown; difference: unknown; s
 
 /**
  * What else tells a cashier who closes blind the day's takings (review 2.0): the sales figures of the Daily Brief and
- * the dashboard, the sales reports, and the totals in the list of invoices. Sent without those sums (the router calls
+ * the dashboard, the sales reports (clothing's by model, size and colour too), and the totals in the list of invoices. Sent without those sums (the router calls
  * this for every answer, as it does for cost: routes.ts). One invoice opened by itself keeps its total: its receipt
  * prints it anyway.
  */
@@ -301,14 +301,17 @@ export function blindAnswer(db: Db, actor: Pick<Actor, 'permissions' | 'roles'> 
   const brief = path === '/api/brief' || path === '/api/brief/dashboard';
   const reports = path.startsWith('/api/brief/reports/sales-');
   const list = path === '/api/invoices';
-  if (!brief && !reports && !list) return result;
+  const clothing = path === '/api/clothing/reports';
+  if (!brief && !reports && !list && !clothing) return result;
   if (!closesBlind(db, actor)) return result;
   if (list && Array.isArray(result)) {
     return result.map((r) => (r && typeof r === 'object' && ((r as { kind?: string }).kind === 'sale' || (r as { kind?: string }).kind === 'sale_return')
       ? { ...r, total: 0, subtotal: 0, discount: 0, baseTotal: 0, blind: true } : r));
   }
   const o = result as Record<string, unknown>;
-  if (reports) return { ...o, rows: [], blind: true };
+  // (a report's total line says as much as its rows)
+  if (reports) return { ...o, rows: [], ...(o.total && typeof o.total === 'object' ? { total: Object.fromEntries(Object.keys(o.total).map((k) => [k, 0])) } : {}), blind: true };
+  if (clothing) return { ...o, models: [], sizes: [], colors: [], blind: true };
   if (brief) {
     const out: Record<string, unknown> = { ...o, blind: true };
     if (o.sales && typeof o.sales === 'object') out.sales = Object.fromEntries(Object.keys(o.sales as object).map((k) => [k, 0]));
