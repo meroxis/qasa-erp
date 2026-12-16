@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatQty, parseQty, RS_STATIONS, type RsStation, type RsTicketMode, type UnitCode } from '@qasa/core';
 import { api } from '../api.ts';
-import { EmptyState, ErrorBox, Icon, Modal, SearchCombo, useLoad, useToast, type PickOption } from '../components.tsx';
+import { EmptyState, ErrorBox, errorMessages, Icon, Modal, SearchCombo, useLoad, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { categoriesApi } from '../industry/categories-api.ts';
+import { keepPrintsPhones, kitchenPc } from '../industry/kitchen-pc.ts';
 import { unitLabel } from '../industry/units.ts';
 import { restaurantApi, type KitchenSettings, type KitchenTicketView, type RecipeView } from '../industry/restaurant-api.ts';
 import type { RestaurantPeople } from './Restaurant.tsx';
@@ -72,7 +73,8 @@ export function KitchenScreen({ who }: { who: RestaurantPeople }) {
   useEffect(() => {
     const cooking = view.data?.cooking;
     if (!cooking) return;
-    const keys = new Set(cooking.map(ticketKey));
+    // (a ticket cancelled whole beeps too: the cook looks up and stops)
+    const keys = new Set(cooking.map((tk) => ticketKey(tk) + (tk.cancelledAt ? '|x' : '')));
     if (seen.current && [...keys].some((k) => !seen.current!.has(k))) beep();
     seen.current = keys;
   }, [view.data]);
@@ -87,10 +89,11 @@ export function KitchenScreen({ who }: { who: RestaurantPeople }) {
     try {
       await restaurantApi.ready(tk.orderId, tk.ticket, tk.station, ready);
       view.reload();
-    } catch (e) { toast(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
+    } catch (e) { toast(errorMessages(e, i18n).join(' ')); } finally { setBusy(null); }
   };
 
   const data = view.data;
+  const cooking = data?.cooking.filter((tk) => !tk.cancelledAt).length ?? 0;
   return (
     <div className="stack rs-kitchen">
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -100,7 +103,7 @@ export function KitchenScreen({ who }: { who: RestaurantPeople }) {
           ))}
         </div>
         <span className="spacer" />
-        {data && <span className="chip info">{t('rs_cookingN', { n: i18n.int(data.cooking.length) })}</span>}
+        {data && <span className="chip info">{t('rs_cookingN', { n: i18n.int(cooking) })}</span>}
       </div>
       {view.error && !data ? <ErrorBox error={view.error} /> : !data ? null : data.cooking.length === 0 ? (
         <EmptyState icon="chef" title={t('rs_kitchenEmpty')} text={t('rs_kitchenEmptyText')} />
@@ -109,9 +112,10 @@ export function KitchenScreen({ who }: { who: RestaurantPeople }) {
           {data.cooking.map((tk) => {
             const minutes = minutesAgo(tk.sentAt, now);
             return (
-              <article key={ticketKey(tk)} className={'card rs-kticket ' + lateness(minutes)} aria-label={`${whereOf(i18n, tk)} · ${t('rs_ticketN', { n: i18n.int(tk.ticket) })}`}>
+              <article key={ticketKey(tk)} className={'card rs-kticket ' + (tk.cancelledAt ? 'cancelled' : lateness(minutes))} aria-label={`${whereOf(i18n, tk)} · ${t('rs_ticketN', { n: i18n.int(tk.ticket) })}`}>
                 <header className="rs-kticket-head">
                   <strong>{whereOf(i18n, tk)}</strong>
+                  {tk.cancelledAt && <span className="chip bad">✕ {t('rs_kitchenCancel')}</span>}
                   <span className="num">{t('rs_minutes', { n: i18n.int(minutes) })}</span>
                 </header>
                 <div className="muted small">#{tk.number} · {t('rs_ticketN', { n: i18n.int(tk.ticket) })}{station === 'all' ? ` · ${t(stationKey(tk.station))}` : ''} · {tk.by}</div>
@@ -125,7 +129,7 @@ export function KitchenScreen({ who }: { who: RestaurantPeople }) {
                   ))}
                 </ul>
                 {tk.notes && <div className="small muted">{tk.notes}</div>}
-                {who.waiter && (
+                {who.waiter && !tk.cancelledAt && (
                   <button type="button" className="btn primary pos-touch" disabled={busy !== null} onClick={() => void mark(tk, true)}>
                     <Icon name="check" size={18} />{t('rs_markReady')}
                   </button>
@@ -169,6 +173,10 @@ export function KitchenSetup({ onClose }: { onClose(): void }) {
   const info = useLoad(() => restaurantApi.info(), []);
   const cats = useLoad(() => categoriesApi.list({ active: 'true' }), []);
   const [draft, setDraft] = useState<KitchenSettings | null>(null);
+  // whether this PC prints what the waiters' phones send (kept for this PC; another may do it)
+  const mine = useLoad(() => restaurantApi.printPc(kitchenPc()), []);
+  const [phones, setPhones] = useState<boolean | null>(null);
+  const phonesOn = phones ?? mine.data?.on ?? false;
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (info.data && !draft) setDraft(info.data.kitchen); }, [info.data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -182,6 +190,8 @@ export function KitchenSetup({ onClose }: { onClose(): void }) {
     setError(null);
     try {
       await restaurantApi.saveKitchen(draft);
+      if (mine.data && phonesOn !== mine.data.on) await restaurantApi.setPrintPc(kitchenPc(), phonesOn);
+      if (mine.data) keepPrintsPhones(phonesOn);
       toast(t('rs_kitchenSaved'));
       onClose();
     } catch (e) { setError(e); } finally { setBusy(false); }
@@ -198,6 +208,12 @@ export function KitchenSetup({ onClose }: { onClose(): void }) {
                 <span><strong>{t(`rs_tickets_${m}` as Key)}</strong><br /><span className="muted small">{t(`rs_tickets_${m}_help` as Key)}</span></span>
               </label>
             ))}
+            {draft.tickets === 'print' && (
+              <label className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+                <input type="checkbox" checked={phonesOn} disabled={!mine.data} onChange={(e) => setPhones(e.target.checked)} />
+                <span><strong>{t('rs_phonesHere')}</strong><br /><span className="muted small">{t('rs_phonesHereHelp')}{mine.data && mine.data.others > 0 ? ` ${t('rs_phonesOthers', { n: i18n.int(mine.data.others) })}` : ''}</span></span>
+              </label>
+            )}
           </fieldset>
           <fieldset className="stack" style={{ gap: 6 }}>
             <legend>{t('rs_stationsTitle')}</legend>

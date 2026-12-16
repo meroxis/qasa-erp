@@ -1,7 +1,8 @@
 import type { Names, RsOrderKind, RsStation, RsTicketMode } from '@qasa/core';
-import { qs, request, type InvoiceView } from '../api.ts';
+import { qs, request, requestQuietly, type InvoiceView } from '../api.ts';
 import type { ShiftView } from './pos-api.ts';
 import { sendOnce } from './send-once.ts';
+import { kitchenPc } from './kitchen-pc.ts';
 
 /** Restaurants and cafés (2.1, Starter, Pro and Business): server side in packages/server/src/restaurant.ts. */
 
@@ -18,6 +19,8 @@ export interface OrderSummary {
   guests: number | null; partyId: string | null; partyName: string | null; phone: string | null; address: string | null; notes: string | null;
   status: 'open' | 'closed' | 'cancelled'; warehouseId: string; openedBy: string; openedAt: string; closedAt: string | null; closedBy: string | null;
   billPrintedAt: string | null; tickets: number; cancelReason: string | null; total: number; paid: number; unpaid: number; unsent: number; ready: number; lineCount?: number;
+  /** a cashier who closes blind: a closed order's sums are left out (zero) */
+  blind?: true;
 }
 export interface OrderView extends OrderSummary {
   lines: OrderLineView[];
@@ -33,17 +36,27 @@ export interface TicketView {
   /** printed on that station's printer (print kind of the same name) */
   station: RsStation;
   by: string; at: string; notes: string | null; type: 'order' | 'cancel';
-  lines: { itemId: string; code: string; name: Names; qtyMilli: number; note: string | null; reason?: string }[];
+  lines: { itemId: string; code: string; name: Names; qtyMilli: number; note: string | null; reason?: string; cancelled?: true }[];
+  /** it waits on the server until this PC says it printed it (none: a ticket printed again, or a kitchen that works from its screen) */
+  printId?: string;
 }
+/** What paying these lines now comes to, as the sale will be booked: the offers on now, the discount, the dinar rounding of the cash. */
+export interface PayPreview { gross: number; offerTotal: number; offers: { offerId: string; names: Names; discount: number }[]; discount: number; total: number; cash: number }
 export interface PayInput {
-  shiftId: string; lines?: { lineId: string; qtyMilli: number }[]; discount?: number; partyId?: string;
-  payments?: { method: 'cash' | 'account'; amount: number }[]; tendered?: number;
+  shiftId: string;
+  /** always the lines and quantities shown: a dish added meanwhile stays unpaid */
+  lines: { lineId: string; qtyMilli: number }[];
+  /** the sum the customer is asked for: refused (rs_total_changed) when the sale would book another */
+  expected: number;
+  discount?: number; partyId?: string; payments?: { method: 'cash' | 'account'; amount: number }[]; tendered?: number; approvals?: string[];
 }
 export interface PayResult { order: OrderView; invoice: InvoiceView; shift: ShiftView; rounding: number; tickets: TicketView[] }
 export interface KitchenSettings { tickets: RsTicketMode; stations: { categoryId: string; station: RsStation }[] }
 export interface KitchenTicketView {
   orderId: string; number: string; kind: RsOrderKind; tableName: string | null; areaName: Names | null; guests: number | null; notes: string | null;
   ticket: number; station: RsStation; sentAt: string; by: string; readyAt: string | null;
+  /** all of it was cancelled: shown crossed out for a few minutes */
+  cancelledAt?: string | null;
   lines: { id: string; code: string; name: Names; qtyMilli: number; note: string | null; voided: boolean; served: boolean }[];
 }
 export interface KitchenView { cooking: KitchenTicketView[]; done: KitchenTicketView[]; tickets: RsTicketMode }
@@ -79,14 +92,20 @@ export const restaurantApi = {
   changeLine: (id: string, lineId: string, body: { qtyMilli?: number; note?: string | null }) => request<OrderView>('PUT', `${o(id)}/lines/${encodeURIComponent(lineId)}`, body),
   removeLine: (id: string, lineId: string) => request<OrderView>('DELETE', `${o(id)}/lines/${encodeURIComponent(lineId)}`),
   voidLine: (id: string, lineId: string, body: { reason: string; qtyMilli?: number }) =>
-    request<{ order: OrderView; ticket: TicketView }>('POST', `${o(id)}/lines/${encodeURIComponent(lineId)}/void`, body),
-  send: (id: string) => request<{ order: OrderView; tickets: TicketView[] }>('POST', `${o(id)}/send`, {}),
+    request<{ order: OrderView; ticket: TicketView }>('POST', `${o(id)}/lines/${encodeURIComponent(lineId)}/void`, { ...body, pc: kitchenPc() }),
+  send: (id: string) => request<{ order: OrderView; tickets: TicketView[] }>('POST', `${o(id)}/send`, { pc: kitchenPc() }),
   ticket: (id: string, ticket: number) => request<{ tickets: TicketView[] }>('GET', `${o(id)}/ticket` + qs({ n: String(ticket) })),
   bill: (id: string) => request<OrderView>('POST', `${o(id)}/bill`, {}),
   move: (id: string, tableId: string) => request<OrderView>('POST', `${o(id)}/move`, { tableId }),
   merge: (id: string, intoId: string) => request<OrderView>('POST', `${o(id)}/merge`, { intoId }),
-  cancel: (id: string, reason: string) => request<OrderView>('POST', `${o(id)}/cancel`, { reason }),
+  cancel: (id: string, reason: string) => request<{ order: OrderView; tickets: TicketView[] }>('POST', `${o(id)}/cancel`, { reason, pc: kitchenPc() }),
   reopen: (id: string) => request<OrderView>('POST', `${o(id)}/reopen`, {}),
+  preview: (id: string, body: { shiftId?: string; lines?: { lineId: string; qtyMilli: number }[]; discount?: number } = {}) => request<PayPreview>('POST', `${o(id)}/preview`, body),
   /** money: sent once with a key, so a lost answer sent again is the same sale, never a second one */
-  pay: (id: string, body: PayInput) => sendOnce<PayResult>('POST', `${o(id)}/pay`, body)
+  pay: (id: string, body: PayInput) => sendOnce<PayResult>('POST', `${o(id)}/pay`, { ...body, pc: kitchenPc() }),
+  /** the tickets this PC may print now (kitchen-queue.ts says which are which) */
+  claimPrints: (pc: string, what: 'phones' | 'own' | 'lost') => requestQuietly<{ on: boolean; busy: boolean; tickets: TicketView[] }>('POST', '/api/restaurant/prints/claim', { pc, what }),
+  reportPrint: (printId: string, pc: string, state: 'printed' | 'hold' | 'long') => requestQuietly<{ mine: boolean }>('POST', `/api/restaurant/prints/${encodeURIComponent(printId)}`, { pc, state }),
+  printPc: (pc: string) => request<{ on: boolean; others: number }>('GET', '/api/restaurant/print-pc' + qs({ pc })),
+  setPrintPc: (pc: string, on: boolean) => request<{ on: boolean; others: number }>('PUT', '/api/restaurant/print-pc', { pc, on })
 };

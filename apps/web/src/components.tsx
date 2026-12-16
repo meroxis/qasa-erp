@@ -153,7 +153,14 @@ export function errorMessages(error: unknown, i18n: I18n): string[] {
     const key = limit && isKey(`err_plan_limit_${limit}`) ? `err_plan_limit_${limit}` : 'err_' + error.code;
     // a sign-in refused for the plan's number of users says how many the plan allows
     const max = error.code === 'plan_user_limit' ? (error.details as { max?: unknown } | null)?.max : undefined;
-    const message = isKey(key) ? (typeof max === 'number' ? t(key, { n: i18n.int(max) }) : t(key)) : t('err_internal');
+    // 2.1: a stock count says which items to count again; a restaurant's payment, the sum shown and the sum now
+    const told = error.code === 'count_again' ? error.details as { items?: number; codes?: string } | null : null;
+    const sums = error.code === 'rs_total_changed' ? error.details as { shown?: number; now?: number } | null : null;
+    const message = !isKey(key) ? t('err_internal')
+      : typeof max === 'number' ? t(key, { n: i18n.int(max) })
+        : told ? t(key, { n: i18n.int(told.items ?? 0), c: told.codes ?? '' })
+          : sums ? t(key, { a: i18n.money(sums.shown ?? 0, 'IQD'), b: i18n.money(sums.now ?? 0, 'IQD') })
+            : t(key);
     // a refusal that names the open documents holding it back (a unit or a base unit in use) lists them, so they can be found
     const drafts = (error.details as { drafts?: unknown } | null)?.drafts;
     if (Array.isArray(drafts) && drafts.length) {

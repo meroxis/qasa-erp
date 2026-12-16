@@ -1516,6 +1516,7 @@ a.fx-chip:focus-visible { outline: 2px solid var(--focus-outer); outline-offset:
 .rs-kticket { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-top: 6px solid var(--accent); }
 .rs-kticket.late { border-top-color: var(--orange); }
 .rs-kticket.very-late { border-top-color: var(--bad); }
+.rs-kticket.cancelled { border-top-color: var(--bad); background: var(--fill); }
 .rs-kticket-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 1.25rem; }
 .rs-kticket-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 1.15rem; }
 .rs-kticket-lines li.voided > span:not(.chip) { text-decoration: line-through; opacity: 0.6; }

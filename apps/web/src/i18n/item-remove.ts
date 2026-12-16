@@ -33,9 +33,9 @@ export const ITEM_REMOVE_TEXT = {
   err_item_removed: ['أُزيلت هذه المادة؛ يجب أن يرجعها المدير أولاً.', 'This item was removed; an admin must restore it first.', 'ئەم کاڵایە لابراوە؛ سەرەتا دەبێت بەڕێوەبەر بیگەڕێنێتەوە.'],
   err_item_not_removed: ['المادة ليست مزالة.', 'The item isn’t removed.', 'کاڵاکە لانەبراوە.'],
   err_item_on_open_document: [
-    'المادة في مستندات مفتوحة؛ أكملها أو احذفها قبل إزالة المادة.',
-    'The item is on open documents; finish or delete them before removing it.',
-    'کاڵاکە لە بەڵگەی کراوەدایە؛ پێش لابردنی تەواویان بکە یان بیانسڕەوە.'
+    'المادة في مستندات مفتوحة أو في وصفة طبق؛ أكمل المستندات أو احذفها، وأخرج المادة من الوصفة، قبل إزالتها.',
+    'The item is on open documents or in a dish’s recipe; finish or delete the documents, and take it out of the recipe, before removing it.',
+    'کاڵاکە لە بەڵگەی کراوە یان لە ڕەچەتەی خواردنێکدایە؛ پێش لابردنی بەڵگەکان تەواو بکە یان بیانسڕەوە، و لە ڕەچەتەکە دەریبهێنە.'
   ],
   a_reinstate: ['إرجاع', 'Restored', 'گەڕێندرایەوە']
 } as const;

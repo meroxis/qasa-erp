@@ -112,6 +112,8 @@ const Clothing = lazyPage(() => import('./pages/Clothing.tsx'), 'Clothing');
 const ClothingModel = lazyPage(() => import('./pages/Clothing.tsx'), 'ClothingModel');
 const Restaurant = lazyPage(() => import('./pages/Restaurant.tsx'), 'Restaurant');
 const RestaurantOrder = lazyPage(() => import('./pages/Restaurant.tsx'), 'RestaurantOrder');
+// (the kitchen's tickets on this PC, printed whatever page is open: industry/kitchen-queue.ts)
+const KitchenQueue = lazyPage(() => import('./industry/KitchenQueue.tsx'), 'KitchenQueue');
 const KitchenScreen = lazyPage(() => import('./pages/Kitchen.tsx'), 'KitchenScreen');
 const Recipes = lazyPage(() => import('./pages/Kitchen.tsx'), 'Recipes');
 const Offers = lazyPage(() => import('./pages/Offers.tsx'), 'Offers');
@@ -381,6 +383,10 @@ export function App() {
   routeRef.current = routeKey;
   const setPageNav = useCallback((nav: PageNav | null) => setPageNavState(nav ? { ...nav, route: routeRef.current } : null), []);
   const pageNav = pageNavState && pageNavState.route === routeKey ? pageNavState : null;
+
+  // 2.1: a restaurant's kitchen tickets print from here, whatever page is open (and go on until the last one is out)
+  const kitchenOn = useRef(false);
+  if (settings?.businessTypes?.includes('restaurant') || page === 'restaurant' || page === 'restaurant-order') kitchenOn.current = true;
 
   let title: string = t('home');
   let content: ReactNode;
@@ -1022,6 +1028,7 @@ export function App() {
               <RemoteSupportFromMenu />
               <PrintNotices />
               <main className="content">
+                {kitchenOn.current && <Suspense fallback={null}><KitchenQueue /></Suspense>}
                 {import.meta.env.MODE === 'demo' && narrow && <div className="alert info demo-phone no-print" role="note" style={{ marginBottom: 14 }}>{t('demoPhoneNote')}</div>}
                 {plan?.license?.state === 'grace' && plan.license.expires && plan.graceEnds && page !== 'plans' && (
                   <div className="alert warn plan-banner no-print" style={{ marginBottom: 14 }}>

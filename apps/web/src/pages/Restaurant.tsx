@@ -1,17 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { formatQty, normalizeForSearch, rsEvenShares, rsLineAmount, toWesternDigits, type Names } from '@qasa/core';
-import { api, ApiError, type InvoiceView, type ItemView } from '../api.ts';
+import { formatQty, normalizeForSearch, rsEvenShares, rsLineAmount, todayIso, toWesternDigits, type Names } from '@qasa/core';
+import { api, ApiError, type InvoiceView, type ItemView, type PartyView } from '../api.ts';
 import { EmptyState, ErrorBox, errorMessages, Icon, Modal, useData, useLoad, useToast } from '../components.tsx';
 import { useI18n, type I18n } from '../i18n.ts';
 import { go } from '../router.ts';
 import { categoriesApi } from '../industry/categories-api.ts';
+import { clock } from '../industry/KitchenQueue.tsx';
+import { askAfterLost, queueAgain, queueTickets } from '../industry/kitchen-queue.ts';
+import { LockedFeature } from '../industry/LockedFeature.tsx';
+import { partyOption, PartyPicker } from '../industry/PartyPicker.tsx';
 import { posApi, type ShiftView } from '../industry/pos-api.ts';
-import { printAlone } from '../industry/printing.ts';
+import { logoUrl, usePrintSetup } from '../industry/print-api.ts';
+import { printAlone, type PrintResult } from '../industry/printing.ts';
 import { inWindowsTill, kickDrawer, thisTill } from '../industry/till.ts';
+import { approvalNeeds, covers, dropDead, type HeldApproval } from '../pos/approvals.ts';
 import { printReceipt, Receipt } from '../pos/Receipt.tsx';
+import { NO_RULES, tillRulesApi } from '../pos/rules-api.ts';
+import { useSupervisor } from '../pos/Supervisor.tsx';
 import {
-  restaurantApi, type AreaView, type FloorView, type OrderLineView, type OrderSummary, type OrderView, type PayResult, type TableView, type TicketView
+  restaurantApi, type AreaView, type FloorView, type OrderLineView, type OrderSummary, type OrderView, type PayPreview, type PayResult, type TableView
 } from '../industry/restaurant-api.ts';
 import { KitchenSetup } from './Kitchen.tsx';
 import '../pos.css';
@@ -42,12 +50,70 @@ const REFRESH_MS = 10_000;
 export const wholeDinars = (text: string): number => Math.round(Number(toWesternDigits(text).replace(/[^\d]/g, '')) || 0);
 const minutesSince = (at: string, now: number) => Math.max(0, Math.round((now - Date.parse(at)) / 60_000));
 const qtyText = (milli: number) => formatQty(milli);
-/** The time on a ticket or a bill, 24-hour, in the digits the app shows. */
-const clock = (i18n: I18n, at: Date) => i18n.digitsOf(`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`);
+/** A bill is marked printed once it went to the printer, or its print window opened: never when printing failed. */
+export const billWasPrinted = (r: PrintResult): boolean => r === 'printed' || r === 'dialog';
 
 /* ---------------- the room ---------------- */
 
+/** Without the plan: what the page does and how to get it; a company whose licence ended still finds its open orders below. */
 export function Restaurant({ who }: { who: RestaurantPeople }) {
+  const { plan } = useData();
+  if (plan && !plan.features.includes('restaurant')) return <><LockedFeature feature="restaurant" icon="cup" /><OpenOrders /></>;
+  return <Room who={who} />;
+}
+
+/** The orders still open, to read (no plan is needed for that). */
+function OpenOrders() {
+  const { t } = useI18n();
+  const open = useLoad(() => restaurantApi.orders({ status: 'open' }), []);
+  const list = open.data?.orders ?? [];
+  if (!list.length) return null;
+  return <section className="card stack rs-side" style={{ maxWidth: 640, margin: '16px auto 0' }} aria-label={t('rs_openOrders')}><h3 style={{ margin: 0 }}>{t('rs_openOrders')}</h3>{list.map((o) => <OtherOrder key={o.id} order={o} now={Date.now()} />)}</section>;
+}
+
+function OtherOrder({ order: o, now }: { order: OrderSummary; now: number }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  return (
+    <button type="button" className="rs-other" onClick={() => go(`restaurant-order/${o.id}`)}>
+      <span><Icon name={o.kind === 'delivery' ? 'truck' : 'cup'} size={16} /> <strong>#{o.number}</strong> {orderPlace(t, o)}</span>
+      <span className="muted small">{[o.partyName ?? o.phone ?? '', t('rs_minutes', { n: i18n.int(minutesSince(o.openedAt, now)) })].filter(Boolean).join(' · ')}</span>
+      <strong className="num">{i18n.money(o.total, 'IQD')}</strong>
+    </button>
+  );
+}
+
+const orderPlace = (t: I18n['t'], o: Pick<OrderSummary, 'tableName' | 'kind'>): string => (o.tableName ? t('rs_table', { t: o.tableName }) : o.kind === 'delivery' ? t('rs_delivery') : t('rs_takeaway'));
+
+/**
+ * The orders closed today (the shop's own day), to open one again: one whose payment was cancelled says what is left of
+ * it to pay. Read when opened. A cashier who closes blind gets them without their sums.
+ */
+export function ClosedToday() {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const [shown, setShown] = useState(false);
+  const today = todayIso();
+  const closed = useLoad(() => (shown ? restaurantApi.orders({ status: 'closed', from: today, to: today }) : Promise.resolve(null)), [shown, today]);
+  const list = closed.data?.orders ?? [];
+  return (
+    <aside className="card stack rs-side" aria-label={t('rs_closedToday')}>
+      <button type="button" className="btn ghost" aria-expanded={shown} onClick={() => setShown(!shown)}><Icon name="receipt" size={16} />{t('rs_closedToday')}</button>
+      {shown && closed.error !== null && <ErrorBox error={closed.error} />}
+      {shown && closed.data && list.length === 0 && <p className="muted small" style={{ margin: 0 }}>{t('rs_noneClosed')}</p>}
+      {shown && list.map((o) => (
+        <button key={o.id} type="button" className="rs-other" onClick={() => go(`restaurant-order/${o.id}`)}>
+          <span><strong>#{o.number}</strong> {orderPlace(t, o)}</span>
+          <span className="muted small">{[o.closedAt ? clock(i18n, new Date(o.closedAt)) : '', o.closedBy ?? ''].filter(Boolean).join(' · ')}</span>
+          {!o.blind && <strong className="num">{i18n.money(o.total, 'IQD')}</strong>}
+          {!o.blind && o.unpaid > 0 && <span className="chip warn small">{t('rs_left')} {i18n.money(o.unpaid, 'IQD')}</span>}
+        </button>
+      ))}
+    </aside>
+  );
+}
+
+function Room({ who }: { who: RestaurantPeople }) {
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
@@ -98,11 +164,10 @@ export function Restaurant({ who }: { who: RestaurantPeople }) {
         {who.admin && data.available && areas.length > 0 && <button type="button" className="btn ghost" onClick={() => setSetup(true)}><Icon name="sliders" size={16} />{t('rs_setup')}</button>}
       </div>
 
-      {areas.length === 0 ? (
-        who.admin && data.available ? <QuickRoom onDone={() => floor.reload()} /> : <EmptyState icon="cup" title={t('rs_noRoom')} text={t('rs_noRoomAsk')} />
-      ) : (
+      {/* a café that only sells to take away has no tables: its orders show all the same */}
         <div className="rs-floor-body">
           <div className="stack" style={{ gap: 16 }}>
+            {areas.length === 0 && (who.admin && data.available ? <QuickRoom onDone={() => floor.reload()} /> : <EmptyState icon="cup" title={t('rs_noRoom')} text={t('rs_noRoomAsk')} />)}
             {shown.map((a) => (
               <section key={a.id} className="stack" style={{ gap: 8 }} aria-label={i18n.name(a.name)}>
                 {areas.length > 1 && area === 'all' && <h3 style={{ margin: 0 }}>{i18n.name(a.name)}{a.family && <span className="chip info small" style={{ marginInlineStart: 8 }}>{t('rs_family')}</span>}</h3>}
@@ -115,18 +180,14 @@ export function Restaurant({ who }: { who: RestaurantPeople }) {
               </section>
             ))}
           </div>
-          <aside className="card stack rs-side" aria-label={t('rs_otherOrders')}>
-            <h3 style={{ margin: 0 }}>{t('rs_otherOrders')}</h3>
-            {data.orders.length === 0 ? <p className="muted small" style={{ margin: 0 }}>{t('rs_noOtherOrders')}</p> : data.orders.map((o) => (
-              <button key={o.id} type="button" className="rs-other" onClick={() => go(`restaurant-order/${o.id}`)}>
-                <span><Icon name={o.kind === 'delivery' ? 'truck' : 'cup'} size={16} /> <strong>#{o.number}</strong> {o.kind === 'delivery' ? t('rs_delivery') : t('rs_takeaway')}</span>
-                <span className="muted small">{[o.partyName ?? o.phone ?? '', t('rs_minutes', { n: i18n.int(minutesSince(o.openedAt, now)) })].filter(Boolean).join(' · ')}</span>
-                <strong className="num">{i18n.money(o.total, 'IQD')}</strong>
-              </button>
-            ))}
-          </aside>
+          <div className="stack" style={{ gap: 12 }}>
+            <aside className="card stack rs-side" aria-label={t('rs_otherOrders')}>
+              <h3 style={{ margin: 0 }}>{t('rs_otherOrders')}</h3>
+              {data.orders.length === 0 ? <p className="muted small" style={{ margin: 0 }}>{t('rs_noOtherOrders')}</p> : data.orders.map((o) => <OtherOrder key={o.id} order={o} now={now} />)}
+            </aside>
+            <ClosedToday />
+          </div>
         </div>
-      )}
 
       {opening && <OpenTable table={opening} onClose={() => setOpening(null)} onBusy={() => { setOpening(null); floor.reload(); }} />}
       {delivery && <NewDelivery onClose={() => setDelivery(false)} />}
@@ -355,10 +416,7 @@ export function RestaurantOrder({ id, who }: { id: string; who: RestaurantPeople
   const [draft, setDraft] = useState<DraftLine[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  // 2.1: the tickets to print, one per station, one after the other (none when the kitchen works from its screen only)
-  const [queue, setQueue] = useState<TicketView[]>([]);
-  const info = useLoad(() => restaurantApi.info(), []);
-  const onPaper = (info.data?.kitchen.tickets ?? 'print') === 'print';
+
   const [dialog, setDialog] = useState<null | 'bill' | 'pay' | 'part' | 'details' | 'move' | 'merge' | 'cancel' | { void: OrderLineView }>(null);
   const keyRef = useRef(0);
   const draftRef = useRef(draft);
@@ -404,19 +462,25 @@ export function RestaurantOrder({ id, who }: { id: string; who: RestaurantPeople
     setError(null);
     try { await work(); } catch (e) { setError(e); order.reload(); } finally { setBusy(false); }
   };
+  /**
+   * Something for the kitchen: its tickets go to this PC's queue (kitchen-queue.ts), which prints them whatever page is
+   * open. No answer: it may have been done all the same, and its tickets are asked for until the server answers.
+   */
+  const toKitchen = async <T,>(work: () => Promise<T>): Promise<T> => {
+    try { return await work(); } catch (e) { void askAfterLost(e); throw e; }
+  };
   const send = () => run(async () => {
     await saveDraft();
-    const sent = await restaurantApi.send(o.id);
+    const sent = await toKitchen(() => restaurantApi.send(o.id));
+    queueTickets(sent.tickets);
     order.reload();
-    if (sent.tickets.length) {
-      if (onPaper) setQueue(sent.tickets);
-      toast(t('rs_sent', { n: i18n.int(sent.tickets[0]!.ticket) }));
-    }
+    const last = sent.tickets.at(-1);
+    if (last) toast(t('rs_sent', { n: i18n.int(last.ticket) }));
   });
   const back = () => run(async () => { await saveDraft(); go('restaurant'); });
   const lineCall = (work: () => Promise<OrderView>) => run(async () => { await work(); order.reload(); });
 
-  const title = o.tableName ? t('rs_table', { t: o.tableName }) : o.kind === 'delivery' ? t('rs_delivery') : t('rs_takeaway');
+  const title = orderPlace(t, o);
   return (
     <div className="rs-order">
       <section className="card stack rs-menu" aria-label={t('rs_menu')}>
@@ -520,7 +584,7 @@ export function RestaurantOrder({ id, who }: { id: string; who: RestaurantPeople
                 {o.kind === 'table' && <button type="button" className="btn ghost small" onClick={() => setDialog('move')}>{t('rs_move')}</button>}
                 {o.kind === 'table' && o.paid === 0 && <button type="button" className="btn ghost small" onClick={() => setDialog('merge')}>{t('rs_merge')}</button>}
                 {o.paid === 0 && <button type="button" className="btn ghost small" onClick={() => setDialog('cancel')}>{t('rs_cancelOrder')}</button>}
-                {o.tickets > 0 && <button type="button" className="btn ghost small" onClick={() => void run(async () => setQueue((await restaurantApi.ticket(o.id, o.tickets)).tickets))}>{t('rs_ticketAgain')}</button>}
+                {o.tickets > 0 && <button type="button" className="btn ghost small" onClick={() => void run(async () => queueAgain((await restaurantApi.ticket(o.id, o.tickets)).tickets))}>{t('rs_ticketAgain')}</button>}
               </div>
             )}
           </div>
@@ -530,21 +594,20 @@ export function RestaurantOrder({ id, who }: { id: string; who: RestaurantPeople
         )}
       </section>
 
-      {queue[0] && <KitchenTicket key={`${queue[0].ticket}-${queue[0].station}-${queue.length}`} ticket={queue[0]} onPrinted={() => setQueue((q) => q.slice(1))} />}
       {dialog === 'bill' && <BillDialog order={o} onClose={() => { setDialog(null); order.reload(); }} />}
       {(dialog === 'pay' || dialog === 'part') && (
-        <PayDialog order={o} part={dialog === 'part'} onPaper={onPaper} onClose={(closed) => { setDialog(null); if (closed) go('restaurant'); else order.reload(); }} />
+        <PayDialog order={o} part={dialog === 'part'} onClose={(closed) => { setDialog(null); if (closed) go('restaurant'); else order.reload(); }} />
       )}
       {dialog === 'details' && <DetailsDialog order={o} onClose={() => { setDialog(null); order.reload(); }} />}
-      {(dialog === 'move' || dialog === 'merge') && <TablePick order={o} merge={dialog === 'merge'} onClose={() => setDialog(null)} />}
-      {dialog === 'cancel' && <ReasonDialog title={t('rs_cancelOrder')} onClose={() => setDialog(null)} onDone={async (reason) => { await restaurantApi.cancel(o.id, reason); go('restaurant'); }} />}
+      {(dialog === 'move' || dialog === 'merge') && <TablePick order={o} merge={dialog === 'merge'} onClose={() => setDialog(null)} onMoved={() => { setDialog(null); order.reload(); }} />}
+      {dialog === 'cancel' && <ReasonDialog title={t('rs_cancelOrder')} onClose={() => setDialog(null)} onDone={async (reason) => { queueTickets((await toKitchen(() => restaurantApi.cancel(o.id, reason))).tickets); go('restaurant'); }} />}
       {typeof dialog === 'object' && dialog !== null && 'void' in dialog && (
         <ReasonDialog title={`${t('rs_voidLine')}: ${i18n.name(dialog.void.name)}`} maxQty={dialog.void.unpaidMilli} onClose={() => setDialog(null)}
           onDone={async (reason, qtyMilli) => {
-            const r = await restaurantApi.voidLine(o.id, dialog.void.id, { reason, ...(qtyMilli ? { qtyMilli } : {}) });
+            const r = await toKitchen(() => restaurantApi.voidLine(o.id, dialog.void.id, { reason, ...(qtyMilli ? { qtyMilli } : {}) }));
+            queueTickets([r.ticket]);
             setDialog(null);
             order.reload();
-            if (onPaper) setQueue([r.ticket]);
           }} />
       )}
     </div>
@@ -581,11 +644,17 @@ function DetailsDialog({ order, onClose }: { order: OrderView; onClose(): void }
   const [phone, setPhone] = useState(order.phone ?? '');
   const [address, setAddress] = useState(order.address ?? '');
   const [notes, setNotes] = useState(order.notes ?? '');
+  // whose account it may be paid on (a regular customer, a company that pays at the end of the month)
+  const [partyId, setPartyId] = useState(order.partyId ?? '');
+  const customers = useLoad(() => api.parties({ type: 'customer', active: 'true' }), []);
+  const [added, setAdded] = useState<PartyView[]>([]);
+  const options = [...(customers.data ?? []), ...added.filter((p) => !(customers.data ?? []).some((c) => c.id === p.id))].map(partyOption);
+  if (order.partyId && !options.some((x) => x.id === order.partyId)) options.push({ id: order.partyId, code: '', label: order.partyName ?? '' });
   const [error, setError] = useState<unknown>(null);
   const save = async () => {
     try {
       const n = Math.round(Number(guests));
-      await restaurantApi.update(order.id, { guests: n >= 1 && n <= 99 ? n : null, phone: phone.trim() || null, address: address.trim() || null, notes: notes.trim() || null });
+      await restaurantApi.update(order.id, { guests: n >= 1 && n <= 99 ? n : null, partyId: partyId || null, phone: phone.trim() || null, address: address.trim() || null, notes: notes.trim() || null });
       onClose();
     } catch (e) { setError(e); }
   };
@@ -593,6 +662,10 @@ function DetailsDialog({ order, onClose }: { order: OrderView; onClose(): void }
     <Modal title={t('rs_details')} onClose={onClose}>
       <div className="stack">
         <label className="field"><span>{t('rs_howMany')}</span><input className="input num" type="number" min={1} max={99} value={guests} onChange={(e) => setGuests(e.target.value)} /></label>
+        <div className="field"><span>{t('rs_customer')}</span>
+          <PartyPicker type="customer" value={partyId} options={options} priceList={false} placeholder={t('pos_walkIn')} emptyLabel={t('pos_walkIn')} ariaLabel={t('rs_customer')}
+            onChange={(id, p) => { setPartyId(id); if (p) setAdded((l) => [...l, p]); }} onCreated={(p) => setAdded((l) => [...l, p])} />
+        </div>
         <label className="field"><span>{t('rs_phone')}</span><input className="input ltr" inputMode="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
         <label className="field"><span>{t('rs_address')}</span><input className="input" maxLength={300} value={address} onChange={(e) => setAddress(e.target.value)} /></label>
         <label className="field"><span>{t('rs_notes')}</span><input className="input" maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
@@ -607,7 +680,7 @@ function DetailsDialog({ order, onClose }: { order: OrderView; onClose(): void }
 }
 
 /** Another table: a free one to move to, or one with an order to join. */
-function TablePick({ order, merge, onClose }: { order: OrderView; merge: boolean; onClose(): void }) {
+function TablePick({ order, merge, onClose, onMoved }: { order: OrderView; merge: boolean; onClose(): void; onMoved(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
   const floor = useLoad(() => restaurantApi.floor(), []);
@@ -616,8 +689,8 @@ function TablePick({ order, merge, onClose }: { order: OrderView; merge: boolean
     try {
       if (merge && table.order) { await restaurantApi.merge(order.id, table.order.id); go(`restaurant-order/${table.order.id}`); return; }
       await restaurantApi.move(order.id, table.id);
-      onClose();
-      go(`restaurant-order/${order.id}`);
+      // the order is the same page: read again now, so its title says the new table at once
+      onMoved();
     } catch (e) { setError(e); }
   };
   return (
@@ -646,11 +719,15 @@ function BillDialog({ order, onClose }: { order: OrderView; onClose(): void }) {
   const { t } = i18n;
   const [people, setPeople] = useState(order.guests && order.guests > 1 ? order.guests : 1);
   const [printing, setPrinting] = useState(false);
-  const shares = rsEvenShares(order.unpaid, people);
+  // what paying it now comes to, as the till will book it: the offers on now, and the cash rounded
+  const sums = useLoad(() => restaurantApi.preview(order.id), [order.id, order.unpaid]);
+  const p = sums.data;
+  const shares = p ? rsEvenShares(p.cash, people) : [];
   const print = async () => {
     setPrinting(true);
     try {
-      await printAlone('receipt', 'rs-printing-bill');
+      // not printed (the page says why): the table never shows a bill nobody has, and the window stays to try again
+      if (!billWasPrinted(await printAlone('receipt', 'rs-printing-bill'))) return;
       await restaurantApi.bill(order.id).catch(() => undefined);
       onClose();
     } finally { setPrinting(false); }
@@ -658,35 +735,100 @@ function BillDialog({ order, onClose }: { order: OrderView; onClose(): void }) {
   return (
     <Modal title={t('rs_printBill')} onClose={onClose}>
       <div className="stack">
-        <div className="pos-total"><span>{t('rs_left')}</span><strong className="num">{i18n.money(order.unpaid, 'IQD')}</strong></div>
+        {p && <Sums sums={p} />}
+        <div className="pos-total"><span>{t('rs_left')}</span><strong className="num">{p ? i18n.money(p.cash, 'IQD') : '…'}</strong></div>
+        {sums.error !== null && <ErrorBox error={sums.error} />}
         <label className="field"><span>{t('rs_splitEvenly')}</span>
           <input className="input num" type="number" min={1} max={99} value={people} onChange={(e) => setPeople(Math.max(1, Math.min(99, Math.round(Number(e.target.value)) || 1)))} />
         </label>
         {people > 1 && shares.length > 0 && <strong>{t('rs_eachPays', { a: i18n.money(shares[0]!, 'IQD') })}</strong>}
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
-          <button type="button" className="btn primary" disabled={printing} onClick={() => void print()}><Icon name="printer" size={16} />{t('rs_printBill')}</button>
+          <button type="button" className="btn primary" disabled={printing || !p} onClick={() => void print()}><Icon name="printer" size={16} />{t('rs_printBill')}</button>
         </div>
       </div>
-      <Bill order={order} people={people} />
+      {p && <Bill order={order} people={people} sums={p} />}
     </Modal>
   );
 }
 
-/** The bill as it prints: hidden on screen, on the receipt printer's roll. */
-export function Bill({ order, people }: { order: OrderView; people: number }) {
+/** What stands between the dishes and the sum to pay: the offers, the discount, the dinar rounding (nothing when there is none). */
+function Sums({ sums }: { sums: PayPreview }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const rounding = sums.cash - sums.total;
+  if (!sums.offerTotal && !rounding) return null;
+  return (
+    <div className="stack small" style={{ gap: 2 }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}><span>{t('rs_total')}</span><span className="num">{i18n.money(sums.gross, 'IQD')}</span></div>
+      {sums.offers.map((o) => <div key={o.offerId} className="row" style={{ justifyContent: 'space-between' }}><span>{i18n.name(o.names)}</span><span className="num">−{i18n.money(o.discount, 'IQD')}</span></div>)}
+      {rounding !== 0 && <div className="row" style={{ justifyContent: 'space-between' }}><span>{t('tu_rounding')}</span><span className="num">{rounding > 0 ? '+' : '−'}{i18n.money(Math.abs(rounding), 'IQD')}</span></div>}
+    </div>
+  );
+}
+
+/**
+ * The company's lines on top of the bill, as the till's receipt prints them (pos/Receipt.tsx): the logo, the name, the
+ * address, the phone and the tax number from Settings → Print design.
+ */
+function RollHead() {
   const i18n = useI18n();
   const { t } = i18n;
   const { settings } = useData();
-  const lines = order.lines.filter((l) => !l.voided && l.unpaidMilli > 0);
-  const shares = rsEvenShares(order.unpaid, people);
+  const { profile } = usePrintSetup();
+  const logo = profile?.showLogo ? logoUrl(profile.logo) : null;
+  return (
+    <>
+      {logo && <div className="pos-r-center"><img className="pos-r-logo" src={logo} alt="" /></div>}
+      <div className="pos-r-center"><strong className="pos-r-company">{settings ? i18n.name(settings.companyName) : ''}</strong></div>
+      {profile?.address && <div className="pos-r-center small">{profile.address}</div>}
+      {(profile?.phone || profile?.taxNumber) && (
+        <div className="pos-r-center small">
+          {profile.phone && <span className="ltr">{profile.phone}</span>}
+          {profile.phone && profile.taxNumber ? ' · ' : ''}
+          {profile.taxNumber && <>{t('pp_taxShort')}: <span className="ltr">{profile.taxNumber}</span></>}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The lines under it: the company's own footer, and the app's name on a plan that prints it. */
+function RollFoot() {
+  const { t } = useI18n();
+  const { plan } = useData();
+  const { profile } = usePrintSetup();
+  return (
+    <>
+      {profile?.footer && <div className="pos-r-center small pos-r-foot">{profile.footer}</div>}
+      {!plan?.features.includes('noBranding') && <div className="pos-r-center small">{t('madeWith')} · <span className="ltr">qasaerp.com</span></div>}
+    </>
+  );
+}
+
+/** The bill as it prints: hidden on screen, on the receipt printer's roll. */
+function Bill({ order, people, sums }: { order: OrderView; people: number; sums: PayPreview }) {
+  const i18n = useI18n();
   return createPortal(
-    <div className="rs-bill-host" dir={i18n.dir} lang={i18n.lang === 'ku' ? 'ckb' : i18n.lang}>
+    <div className="rs-bill-host" dir={i18n.dir} lang={i18n.lang === 'ku' ? 'ckb' : i18n.lang}><BillContent order={order} people={people} sums={sums} /></div>,
+    document.body
+  );
+}
+
+/** What the bill says: the dishes left to pay, what the offers take off, and the same sum the till will ask for. */
+export function BillContent({ order, people, sums, at = new Date() }: { order: OrderView; people: number; sums: PayPreview; at?: Date }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const lines = order.lines.filter((l) => !l.voided && l.unpaidMilli > 0);
+  const shares = rsEvenShares(sums.cash, people);
+  const rounding = sums.cash - sums.total;
+  return (
       <div className="pos-receipt">
-        <div className="pos-r-center pos-r-company"><strong>{settings ? i18n.name(settings.companyName) : ''}</strong></div>
+        <RollHead />
         <div className="pos-r-center"><strong>{t('rs_bill')}</strong></div>
-        <div className="pos-r-row small"><span>{order.tableName ? t('rs_table', { t: order.tableName }) : order.kind === 'delivery' ? t('rs_delivery') : t('rs_takeaway')}</span><span>#{order.number}</span></div>
-        <div className="pos-r-row small"><span>{i18n.date(new Date().toISOString().slice(0, 10))}</span><span>{clock(i18n, new Date())}</span></div>
+        <div className="pos-r-row small"><span>{orderPlace(t, order)}</span><span>#{order.number}</span></div>
+        {order.partyName && <div className="pos-r-row small"><span>{t('rs_customer')}</span><span>{order.partyName}</span></div>}
+        <div className="pos-r-row small"><span>{i18n.date(todayIso(at))}</span><span>{clock(i18n, at)}</span></div>
         <div className="pos-r-sep" />
         {lines.map((l) => (
           <div key={l.id} className="pos-r-line">
@@ -694,113 +836,131 @@ export function Bill({ order, people }: { order: OrderView; people: number }) {
           </div>
         ))}
         <div className="pos-r-sep" />
-        <div className="pos-r-row pos-r-total"><span>{t('rs_total')}</span><span className="num">{i18n.money(order.unpaid, 'IQD')}</span></div>
+        {sums.offers.map((o) => (
+          <div key={o.offerId} className="pos-r-row"><span>{i18n.name(o.names)}</span><span className="num">−{i18n.money(o.discount, 'IQD')}</span></div>
+        ))}
+        {rounding !== 0 && <div className="pos-r-row small"><span>{t('tu_rounding')}</span><span className="num">{rounding > 0 ? '+' : '−'}{i18n.money(Math.abs(rounding), 'IQD')}</span></div>}
+        <div className="pos-r-row pos-r-total"><span>{t('rs_total')}</span><span className="num">{i18n.money(sums.cash, 'IQD')}</span></div>
         {people > 1 && shares.length > 0 && <div className="pos-r-row"><span>{t('rs_splitEvenly')} {i18n.int(people)}</span><span className="num">{i18n.money(shares[0]!, 'IQD')}</span></div>}
         <div className="pos-r-sep" />
         <div className="pos-r-center small">{t('rs_billNotReceipt')}</div>
+        <RollFoot />
       </div>
-    </div>,
-    document.body
   );
 }
 
 /* ---------------- the kitchen ticket ---------------- */
 
-/** A kitchen ticket: drawn, printed on its station's printer (the kitchen's, the grill's or the bar's), then gone. */
-function KitchenTicket({ ticket, onPrinted }: { ticket: TicketView; onPrinted(): void }) {
-  const done = useRef(onPrinted);
-  done.current = onPrinted;
-  useEffect(() => {
-    const timer = window.setTimeout(() => { void printAlone(ticket.station, 'rs-printing-ticket').finally(() => done.current()); }, 60);
-    return () => window.clearTimeout(timer);
-  }, [ticket]);
-  return <TicketPaper ticket={ticket} />;
-}
-
-function TicketPaper({ ticket }: { ticket: TicketView }) {
-  const i18n = useI18n();
-  return createPortal(
-    <div className="rs-ticket-host" dir={i18n.dir} lang={i18n.lang === 'ku' ? 'ckb' : i18n.lang}><TicketContent ticket={ticket} /></div>,
-    document.body
-  );
-}
-
-/** The station's name on top of its ticket. */
-const stationTitle = (t: I18n['t'], station: TicketView['station']): string => t(station === 'grill' ? 'rs_ticket_grill' : station === 'bar' ? 'rs_ticket_bar' : 'rs_kitchen');
-
-/** What a kitchen ticket says: where, which order and ticket, when and by whom, each dish with its note. */
-export function TicketContent({ ticket }: { ticket: TicketView }) {
-  const i18n = useI18n();
-  const { t } = i18n;
-  const where = ticket.tableName ? t('rs_table', { t: ticket.tableName }) : ticket.kind === 'delivery' ? t('rs_delivery') : t('rs_takeaway');
-  return (
-    <div className="pos-receipt rs-ticket-paper">
-      {/* the station it is for (2.1): the kitchen, the grill or the drinks bar, on its own printer */}
-      <div className="pos-r-center rs-ticket-head">{ticket.type === 'cancel' ? `✕ ${t('rs_kitchenCancel')} · ${stationTitle(t, ticket.station)}` : stationTitle(t, ticket.station)}</div>
-      <div className="pos-r-center rs-ticket-where">{where}</div>
-      <div className="pos-r-row small"><span>#{ticket.number} · {t('rs_ticketN', { n: i18n.int(ticket.ticket) })}</span><span>{clock(i18n, new Date(ticket.at))}</span></div>
-      <div className="pos-r-row small"><span>{ticket.by}</span><span>{ticket.guests ? t('rs_guests', { n: i18n.int(ticket.guests) }) : ''}</span></div>
-      <div className="pos-r-sep" />
-      {ticket.lines.map((l, i) => (
-        <div key={i} className="rs-ticket-line">
-          <div><strong className="num">{qtyText(l.qtyMilli)}</strong> × <strong>{i18n.name(l.name)}</strong></div>
-          {l.note && <div className="rs-ticket-note">» {l.note}</div>}
-          {l.reason && <div className="rs-ticket-note">{t('rs_voided', { r: l.reason })}</div>}
-        </div>
-      ))}
-      {ticket.notes && <><div className="pos-r-sep" /><div className="small">{ticket.notes}</div></>}
-    </div>
-  );
-}
+/** (drawn and printed by industry/KitchenQueue.tsx, which stays on the page whatever page is open) */
+export { TicketContent } from '../industry/KitchenQueue.tsx';
 
 /* ---------------- paying at the till ---------------- */
 
-function PayDialog({ order, part, onPaper, onClose }: { order: OrderView; part: boolean; onPaper: boolean; onClose(closed: boolean): void }) {
+/** The sum the customer is asked for: the cash as the till rounds it, or the exact total on their account. */
+export const askedFor = (sums: Pick<PayPreview, 'total' | 'cash'>, method: 'cash' | 'account'): number => (method === 'cash' ? sums.cash : sums.total);
+
+/** What is sent to pay: exactly what the window shows, so nothing added meanwhile is charged and no other sum is booked. */
+export function payBody(shiftId: string, selected: readonly { line: Pick<OrderLineView, 'id'>; qtyMilli: number }[], sums: PayPreview, method: 'cash' | 'account', handed: number, approvals: readonly string[] = []) {
+  const due = askedFor(sums, method);
+  return {
+    shiftId, lines: selected.map((c) => ({ lineId: c.line.id, qtyMilli: c.qtyMilli })), expected: due,
+    ...(sums.discount ? { discount: sums.discount } : {}),
+    ...(method === 'account' ? { payments: [{ method: 'account' as const, amount: due }] } : {}),
+    ...(method === 'cash' && handed >= due && due > 0 ? { tendered: handed } : {}),
+    ...(approvals.length ? { approvals: [...approvals] } : {})
+  };
+}
+
+function PayDialog({ order, part, onClose }: { order: OrderView; part: boolean; onClose(closed: boolean): void }) {
   const i18n = useI18n();
   const { t } = i18n;
+  const toast = useToast();
   const current = useLoad(() => posApi.current(thisTill() || null), []);
+  const rules = useLoad(() => tillRulesApi.rules(), []);
   const [chosen, setChosen] = useState<Record<string, number>>({});
   const [method, setMethod] = useState<'cash' | 'account'>('cash');
   const [discountText, setDiscountText] = useState('');
   const [handedText, setHandedText] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [approvals, setApprovals] = useState<HeldApproval[]>([]);
   // what was paid, as it was at that moment (the order is read again meanwhile: what is left changes)
-  const [paid, setPaid] = useState<(PayResult & { due: number; change: number | null }) | null>(null);
-  const [queue, setQueue] = useState<TicketView[]>([]);
+  const [paid, setPaid] = useState<PayResult | null>(null);
   const open = order.lines.filter((l) => !l.voided && l.unpaidMilli > 0);
   const selected = part ? open.filter((l) => (chosen[l.id] ?? 0) > 0).map((l) => ({ line: l, qtyMilli: chosen[l.id]! })) : open.map((l) => ({ line: l, qtyMilli: l.unpaidMilli }));
-  const gross = selected.reduce((s, c) => s + rsLineAmount(c.qtyMilli, c.line.unitPrice), 0);
-  const discount = Math.max(0, Math.min(gross, wholeDinars(discountText)));
-  const due = gross - discount;
-  const handed = wholeDinars(handedText);
   const shift: ShiftView | null = current.data?.shift ?? null;
+  const supervisor = useSupervisor(shift?.id ?? '', true, () => {});
+  const debt = useLoad(() => (order.partyId ? tillRulesApi.customer(order.partyId) : Promise.resolve(null)), [order.partyId]);
 
-  const pay = async () => {
-    if (!shift || due < 0 || !selected.length) return;
+  // what these lines come to now, as the till will book them (the server's own figure: offers, discount, rounding)
+  const typedDiscount = wholeDinars(discountText);
+  const asked = selected.length ? JSON.stringify([shift?.id ?? null, selected.map((c) => [c.line.id, c.qtyMilli]), typedDiscount]) : '';
+  const [answer, setAnswer] = useState<{ asked: string; sums: PayPreview } | null>(null);
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (!asked) { setAnswer(null); return; }
+    let live = true;
+    const timer = window.setTimeout(() => {
+      restaurantApi.preview(order.id, {
+        ...(shift ? { shiftId: shift.id } : {}), lines: selected.map((c) => ({ lineId: c.line.id, qtyMilli: c.qtyMilli })), ...(typedDiscount ? { discount: typedDiscount } : {})
+      }).then((sums) => { if (live) setAnswer({ asked, sums }); }, (e: unknown) => { if (live) setError(e); });
+    }, answer ? 250 : 0);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [asked, turn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sums = answer && answer.asked === asked ? answer.sums : null;
+  const due = sums ? askedFor(sums, method) : 0;
+  const handed = wholeDinars(handedText);
+
+  /** A discount over the company's limit, or a customer over theirs: a supervisor's PIN, as at the till. Null: not given. */
+  const approve = async (s: PayPreview, have: readonly HeldApproval[]): Promise<HeldApproval[] | null> => {
+    const d = debt.data;
+    const overLimit = method === 'account' && !!d && d.creditLimit !== null && d.balance + s.total > d.creditLimit;
+    const needs = approvalNeeds({
+      rules: (rules.data ?? NO_RULES).supervisor, miscItemId: null, lines: [], discount: s.discount, subtotal: s.gross, overLimit, partyId: order.partyId ?? '', onAccount: s.total, currency: 'IQD'
+    });
+    let list = have.filter((a) => needs.some((n) => covers(a, n)));
+    for (const need of needs) {
+      if (list.some((a) => covers(a, need))) continue;
+      const given = await supervisor.ask(need.action, i18n.money(need.amount, 'IQD'), need.what);
+      if (!given) return null;
+      toast(t('tu_approvedBy', { n: given.approver }));
+      list = [...list, { action: need.action, token: given.token, subject: need.subject, amount: need.amount, currency: need.currency, gross: need.gross }];
+    }
+    setApprovals(list);
+    return list;
+  };
+
+  const pay = async (have?: readonly HeldApproval[]): Promise<void> => {
+    if (!shift || !sums || due <= 0 || !selected.length) return;
+    const held = await approve(sums, have ?? approvals);
+    if (!held) return;
+    let again: HeldApproval[] | null = null;
     setBusy(true);
     setError(null);
     try {
-      const result = await restaurantApi.pay(order.id, {
-        shiftId: shift.id,
-        ...(part ? { lines: selected.map((c) => ({ lineId: c.line.id, qtyMilli: c.qtyMilli })) } : {}),
-        ...(discount ? { discount } : {}),
-        ...(method === 'account' ? { payments: [{ method: 'account' as const, amount: due }] } : {}),
-        ...(method === 'cash' && handed >= due && due > 0 ? { tendered: handed } : {})
-      });
-      setPaid({ ...result, due, change: method === 'cash' && handed > due ? handed - due : null });
-      if (onPaper && result.tickets.length) setQueue(result.tickets);
-      if (method === 'cash' && due > 0 && inWindowsTill()) void kickDrawer();
-    } catch (e) { setError(e); } finally { setBusy(false); }
+      const result = await restaurantApi.pay(order.id, payBody(shift.id, selected, sums, method, handed, held.map((a) => a.token)));
+      queueTickets(result.tickets);
+      setPaid(result);
+      if (method === 'cash' && inWindowsTill()) void kickDrawer();
+    } catch (e) {
+      void askAfterLost(e);
+      // the sum is no longer the one shown (an offer began or ended meanwhile): the new one shows, to ask the customer again
+      if (e instanceof ApiError && e.code === 'rs_total_changed') { setAnswer(null); setTurn((n) => n + 1); }
+      // an approval that ran out, or was used: asked for again, once
+      again = have ? null : dropDead(held, e);
+      if (again) setApprovals(again); else setError(e);
+    } finally { setBusy(false); }
+    if (again) await pay(again);
   };
 
   if (paid) {
+    const change = paid.invoice.tender?.change ?? null;
     return (
       <Modal title={t('rs_pay')} onClose={() => onClose(paid.order.status !== 'open')}>
         <div className="stack">
           <div className="pos-done" role="status">
             <div className="pos-done-head"><Icon name="check" size={22} /><strong>{t('rs_paidDone', { n: paid.invoice.number ?? '' })}</strong></div>
-            {paid.change !== null && <div className="pos-giveback"><span>{t('rs_change')}</span><strong className="num">{i18n.money(paid.change, 'IQD')}</strong></div>}
+            {change !== null && <div className="pos-giveback"><span>{t('rs_change')}</span><strong className="num">{i18n.money(change, 'IQD')}</strong></div>}
           </div>
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" className="btn" onClick={() => void printReceipt()}><Icon name="printer" size={16} />{t('rs_printReceipt')}</button>
@@ -808,7 +968,6 @@ function PayDialog({ order, part, onPaper, onClose }: { order: OrderView; part: 
           </div>
         </div>
         <Receipt invoice={paid.invoice as InvoiceView} shift={paid.shift} rounding={paid.rounding} />
-        {queue[0] && <KitchenTicket key={`${queue[0].ticket}-${queue[0].station}-${queue.length}`} ticket={queue[0]} onPrinted={() => setQueue((q) => q.slice(1))} />}
       </Modal>
     );
   }
@@ -838,22 +997,25 @@ function PayDialog({ order, part, onPaper, onClose }: { order: OrderView; part: 
             })}
           </div>
         )}
-        <div className="pos-total"><span>{t('rs_payNow')}</span><strong className="num">{i18n.money(due, 'IQD')}</strong></div>
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }} role="radiogroup" aria-label={t('rs_pay')}>
+        {sums && <Sums sums={method === 'cash' ? sums : { ...sums, cash: sums.total }} />}
+        <div className="pos-total"><span>{t('rs_payNow')}</span><strong className="num">{sums || !asked ? i18n.money(due, 'IQD') : '…'}</strong></div>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }} role="radiogroup" aria-label={t('rs_pay')}>
           <button type="button" role="radio" aria-checked={method === 'cash'} className={'btn' + (method === 'cash' ? ' primary' : '')} onClick={() => setMethod('cash')}>{t('rs_cash')}</button>
-          {order.partyId && <button type="button" role="radio" aria-checked={method === 'account'} className={'btn' + (method === 'account' ? ' primary' : '')} onClick={() => setMethod('account')}>{t('rs_onAccount')}</button>}
+          <button type="button" role="radio" aria-checked={method === 'account'} disabled={!order.partyId} className={'btn' + (method === 'account' ? ' primary' : '')} onClick={() => setMethod('account')}>{t('rs_onAccount')}</button>
+          <span className="muted small">{order.partyId ? order.partyName : t('rs_accountNeeds')}</span>
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <label className="field" style={{ flex: 1 }}><span>{t('rs_discount')}</span><input className="input num" inputMode="numeric" value={discountText} onChange={(e) => setDiscountText(e.target.value)} /></label>
           {method === 'cash' && <label className="field" style={{ flex: 1 }}><span>{t('rs_handed')}</span><input className="input num" inputMode="numeric" value={handedText} onChange={(e) => setHandedText(e.target.value)} /></label>}
         </div>
-        {method === 'cash' && handed > due && <div className="pos-giveback"><span>{t('rs_change')}</span><strong className="num">{i18n.money(handed - due, 'IQD')}</strong></div>}
+        {method === 'cash' && sums && handed > due && <div className="pos-giveback"><span>{t('rs_change')}</span><strong className="num">{i18n.money(handed - due, 'IQD')}</strong></div>}
         {error !== null && <ErrorBox error={error} />}
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="btn" onClick={() => onClose(false)}>{t('cancel')}</button>
-          <button type="button" className="btn primary pos-touch" disabled={busy || !shift || !selected.length} onClick={() => void pay()}><Icon name="wallet" size={18} />{t('rs_pay')} {i18n.money(due, 'IQD')}</button>
+          <button type="button" className="btn primary pos-touch" disabled={busy || !shift || !sums || due <= 0} onClick={() => void pay()}><Icon name="wallet" size={18} />{t('rs_pay')} {sums ? i18n.money(due, 'IQD') : ''}</button>
         </div>
       </div>
+      {supervisor.dialog}
     </Modal>
   );
 }
