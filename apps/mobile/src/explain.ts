@@ -21,6 +21,8 @@ export type ErrorText = Key | { key: Key; vars?: ((details: Record<string, unkno
 
 export const BASE_ERRORS: Record<string, ErrorText> = {
   plan_limit: 'planLimit',
+  // an entry, an invoice or an order someone else deleted or finished meanwhile
+  not_found: 'gone',
   // an answer too big for one message (phone link 1.1): the office says so instead of dropping the link
   answer_too_large: 'tooLarge'
 };
