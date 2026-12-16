@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import type { Item } from '../../api';
 import { money, nameIn, qty } from '../../i18n';
@@ -7,7 +7,8 @@ import { radius, space } from '../../theme';
 import { Banner, Button, Card, EmptyState, ErrorState, Field, Group, ListItem, Screen, Section, Skeleton, Stepper, Txt, useApp, useLook } from '../../ui';
 import { useLoad } from '../../use-load';
 import { uuidV4 } from '../../uuid';
-import { addDish, lineState, minutesSince, RS_MAX_GUESTS, setDishCount, type DishDraft, type LineState, type RsTable } from '../../staff/waiter';
+import { OfficeError } from '../../answers';
+import { addDish, keepPicks, lineState, minutesSince, picksOf, putPicks, RS_MAX_GUESTS, setDishCount, type DishDraft, type LineState, type RsTable } from '../../staff/waiter';
 
 /**
  * A restaurant's waiter (phone app 1.3): the room, each area's tables, free or with their order (what it comes to, how
@@ -32,13 +33,20 @@ export function TablesScreen() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const back = () => nav({ type: 'back' });
 
+  // an order's key, until the office answers: a lost answer followed by the same tap opens one order, not two
+  const openKey = useRef<{ what: string; key: string } | null>(null);
   async function open(kind: 'table' | 'takeaway', table?: RsTable) {
     setBusy(true);
+    const body = kind === 'table' ? { kind, tableId: table!.id, guests } : { kind };
+    const what = JSON.stringify(body);
+    if (openKey.current?.what !== what) openKey.current = { what, key: uuidV4() };
     try {
-      const order = await api.rsOpen(kind === 'table' ? { kind, tableId: table!.id, guests } : { kind }, uuidV4());
+      const order = await api.rsOpen(body, openKey.current.key);
+      openKey.current = null;
       setOpening(null);
       go({ name: 'tableOrder', id: order.id });
     } catch (e) {
+      if (e instanceof OfficeError) openKey.current = null;
       toast(explain(e), 'bad');
       load.reload();
     } finally {
@@ -122,13 +130,23 @@ export function TableOrderScreen({ id }: { id: string }) {
   const { t, lang } = useLook();
   const { api, nav, explain, toast } = useApp();
   const load = useLoad(() => api.rsOrder(id), [id]);
-  const [draft, setDraft] = useState<DishDraft[]>([]);
+  // what is picked, kept while the app is open (staff/waiter.ts): leaving the screen never throws it away
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const { draft, sent: waiting } = picksOf(id);
+  const setDraft = (change: (list: DishDraft[]) => DishDraft[]) => { const p = picksOf(id); keepPicks(id, { ...p, draft: change(p.draft) }); redraw(); };
+  const shown = useRef(true);
+  const put = () => putPicks(id, (dishes, key) => api.rsAdd(id, dishes, key), uuidV4, () => { if (shown.current) redraw(); });
+  const [noPrinter, setNoPrinter] = useState(false);
   const [search, setSearch] = useState('');
   const [found, setFound] = useState<Item[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // a dish's key, made once for what is picked now: a lost answer sent again adds the dishes once
-  const [addKey, setAddKey] = useState(uuidV4);
+  // left by any way (Back, the phone's own back key): the picked dishes go onto the order, not sent to the kitchen, as
+  // on the PC; without the link they stay here for when the table is opened again
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; void put().catch(() => {}); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const timer = setInterval(() => { if (!busy) load.reload(); }, REFRESH_MS);
     return () => clearInterval(timer);
@@ -148,7 +166,7 @@ export function TableOrderScreen({ id }: { id: string }) {
   if (load.error || !load.data) return <Screen title={t('rsOrder')} onBack={back}><ErrorState text={explain(load.error)} onRetry={load.reload} /></Screen>;
   const o = load.data;
   const open = o.status === 'open';
-  const toSend = o.unsent + draft.length;
+  const toSend = o.unsent + draft.length + (waiting?.dishes.length ?? 0);
   const title = o.tableName ? t('rsTable', { t: o.tableName }) : t('rsTakeawayN', { n: o.number });
 
   async function run(work: () => Promise<unknown>, done?: string) {
@@ -165,19 +183,19 @@ export function TableOrderScreen({ id }: { id: string }) {
     }
   }
   const send = () => run(async () => {
-    if (draft.length) {
-      await api.rsAdd(o.id, draft, addKey);
-      setDraft([]);
-      setAddKey(uuidV4());
-    }
-    await api.rsSend(o.id);
-  }, t('rsSent'));
+    await put();
+    const { printing } = await api.rsSend(o.id);
+    // the kitchen works on paper and nobody prints it: said until the next sending, never only for a moment
+    setNoPrinter(printing === 'none');
+    if (printing !== 'none') toast(t('rsSent'), 'ok');
+  });
 
   return (
     <Screen title={title} subtitle={`#${o.number}${o.guests ? ` · ${t('rsGuestsN', { n: o.guests })}` : ''}`} onBack={back} onRefresh={load.reload} refreshing={load.refreshing}
       footer={open && toSend > 0 ? <Button icon="send" label={t('rsSend', { n: toSend })} onPress={() => void send()} busy={busy} /> : undefined}>
       {!open && <Banner kind="info" text={t('rsClosed')} />}
       {error && <Banner kind="bad" text={error} />}
+      {noPrinter && <Banner kind="warn" text={t('rsSentNoPrinter')} />}
       {o.ready > 0 && open && (
         <Card>
           <Txt v="bodyStrong" tone="ok">{t('rsReadyN', { n: o.ready })}</Txt>
@@ -213,6 +231,14 @@ export function TableOrderScreen({ id }: { id: string }) {
               ))}
             </Group>
           ))}
+          {waiting && (
+            <Section title={t('rsPicked', { n: waiting.dishes.length })}>
+              <Txt v="caption" tone="warn">{t('rsWaiting')}</Txt>
+              <Group>
+                {waiting.dishes.map((d, i) => <ListItem key={`${d.itemId}-${i}`} title={`${qty(d.qtyMilli)} × ${nameIn(lang, d.name)}`} subtitle={d.note.trim() || undefined} />)}
+              </Group>
+            </Section>
+          )}
           {draft.length > 0 && (
             <Section title={t('rsPicked', { n: draft.length })}>
               <Group>
