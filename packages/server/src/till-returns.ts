@@ -23,6 +23,17 @@ import type { ApiExtension } from './routes.ts';
  * paid, separate duties) all apply.
  */
 
+/**
+ * Someone limited to branches finds, and takes back, only the sales of their own warehouses: another branch's is answered
+ * as one that does not exist, so the answer says nothing of it.
+ */
+export function assertSaleInReach(db: Db, invoiceId: string, actor: Actor): void {
+  const lists = userBranchLists(db, actor);
+  if (!lists) return;
+  const sale = db.prepare('SELECT warehouse_id FROM invoices WHERE id = ?').get(invoiceId) as { warehouse_id: string } | undefined;
+  if (sale && !lists.warehouses.includes(sale.warehouse_id)) throw new AppError(404, 'pos_return_sale_not_found');
+}
+
 /** The till sale a receipt number (or invoice id) names, for the return dialog: its lines and what each has had back. */
 export function findTillSale(db: Db, shiftId: string, q: string, actor: Actor): InvoiceView {
   // reading only: anyone who may see this shift may look a till sale up from it (the return itself needs the open shift)
@@ -32,6 +43,7 @@ export function findTillSale(db: Db, shiftId: string, q: string, actor: Actor): 
   const row = db.prepare(`SELECT i.id FROM invoices i JOIN pos_sales s ON s.invoice_id = i.id
                           WHERE i.kind = 'sale' AND (i.id = ? OR UPPER(i.number) = UPPER(?)) LIMIT 1`).get(key, key) as { id: string } | undefined;
   if (!row) throw new AppError(404, 'pos_return_sale_not_found');
+  assertSaleInReach(db, row.id, actor);
   return getInvoice(db, row.id, userBranchLists(db, actor));
 }
 
@@ -41,6 +53,7 @@ export function tillReturn(db: Db, shiftId: string, input: TillReturnInput, acto
   const shift = getShift(db, shiftId, actor);
   if (shift.status !== 'open') throw conflict('pos_shift_closed');
   if (!shift.actions.includes('sell')) throw new AppError(403, 'forbidden', { need: 'shift_owner' });
+  assertSaleInReach(db, input.invoiceId, actor);
   if (!db.prepare('SELECT 1 FROM pos_sales WHERE invoice_id = ?').get(input.invoiceId)) throw conflict('pos_return_not_till_sale');
   if (!input.lines.some((l) => l.qtyMilli > 0)) throw invalid([{ code: 'pos_return_nothing' }]);
   const lines = input.lines.filter((l) => l.qtyMilli > 0);
