@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { localDay } from '@qasa/core';
 import { ErrorBox, useLoad, useToast } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { usageApi, type UsageView } from './usage-api.ts';
@@ -53,7 +54,7 @@ export function UsageCard({ admin }: { admin: boolean }) {
             {t('us_switch')}
           </label>
           <p className="muted small" style={{ margin: 0 }}>
-            {shown.lastSent ? t('us_lastSent', { d: i18n.date(shown.lastSent.slice(0, 10)) }) : t('us_neverSent')}
+            {shown.lastSent ? t('us_lastSent', { d: i18n.date(localDay(shown.lastSent)) }) : t('us_neverSent')}
           </p>
           <details>
             <summary>{t('us_whatSent')}</summary>

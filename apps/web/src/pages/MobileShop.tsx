@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { rateFromX100, todayIso, toWesternDigits, type CurrencyCode } from '@qasa/core';
+import { localDay, rateFromX100, todayIso, toWesternDigits, type CurrencyCode } from '@qasa/core';
 import { api, ApiError } from '../api.ts';
 import { EmptyState, AccountCombo, AmountInput, ErrorBox, Icon, Modal, SearchCombo, useData, useLoad, useMay, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
@@ -698,7 +698,7 @@ export function RepairDetail({ id }: { id: string }) {
           {r.technician && <><span className="muted">{t('mob_technician')}</span><span>{r.technician}</span></>}
           <span className="muted">{t('mob_estimate')}</span><span className="num">{r.estimate ? i18n.money(r.estimate, r.currency) : '—'}</span>
           {r.invoice && <><span className="muted">{t('mob_charged')}</span><span className="num"><a className="ltr" href={href(`invoice/${r.invoice.id}`)}>{r.invoice.number}</a> · {i18n.money(r.invoice.total, r.currency)}</span></>}
-          {r.deliveredAt && <><span className="muted">{t('mob_deliveredOn')}</span><span className="num">{i18n.date(r.deliveredAt.slice(0, 10))}</span></>}
+          {r.deliveredAt && <><span className="muted">{t('mob_deliveredOn')}</span><span className="num">{i18n.date(localDay(r.deliveredAt))}</span></>}
         </div>
         {r.notes && <p className="small"><span className="muted">{t('notes')}: </span>{r.notes}</p>}
         <p className="small" style={{ marginBottom: 6 }}>{t('mob_ticketTerms')}</p>

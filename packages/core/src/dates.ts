@@ -50,6 +50,15 @@ export function todayIso(now: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+/** The day on this computer's calendar of a moment kept as an ISO timestamp: 22:30 UTC is the next day in Iraq. */
+export const localDay = (iso: string): string => todayIso(new Date(iso));
+
+/** The moment a day of this computer's calendar starts, as timestamps are kept (UTC): "2026-12-16" → "2026-12-15T21:00:00.000Z" in Iraq. */
+export function dayStart(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number) as [number, number, number];
+  return new Date(y, m - 1, d).toISOString();
+}
+
 /** "2026-09-26" + 5 → "2026-10-01" (negative days go back). */
 export function addDays(isoDate: string, days: number): string {
   const [y, m, d] = isoDate.split('-').map(Number) as [number, number, number];

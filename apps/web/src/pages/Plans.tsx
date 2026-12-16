@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { daysBetween, PLAN_IDS, PLAN_PRICE_IQD, PLANS, TRIAL_DAYS, todayIso, type Feature } from '@qasa/core';
+import { daysBetween, localDay, PLAN_IDS, PLAN_PRICE_IQD, PLANS, TRIAL_DAYS, todayIso, type Feature } from '@qasa/core';
 import { api, request, type PlanStatus } from '../api.ts';
 import { ErrorBox, Icon, useBuildHas, useData, useToast } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
@@ -96,7 +96,7 @@ function ActivationNote({ plan, busy, act }: { plan: PlanStatus; busy: boolean; 
       <div className="row" style={{ gap: 8 }}>
         <span className="chip ok">{t('ac_active')}</span>
         {a.offlineUntil && <span className="muted small">{t('ac_activeHelp', { d: i18n.date(a.offlineUntil) })}</span>}
-        {a.lastChecked && <span className="muted small">{t('ac_lastChecked')}: <span className="num">{i18n.date(a.lastChecked.slice(0, 10))}</span></span>}
+        {a.lastChecked && <span className="muted small">{t('ac_lastChecked')}: <span className="num">{i18n.date(localDay(a.lastChecked))}</span></span>}
       </div>
     );
   }
