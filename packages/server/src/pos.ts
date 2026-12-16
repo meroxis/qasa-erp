@@ -897,6 +897,14 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor): {
   void voucherCheck;
   // 1.7: the offers are those on when it was sold (an offline sale: the moment on its receipt, never in the future)
   const offersAt = offline && Date.parse(offline.soldAt) <= now.getTime() ? new Date(offline.soldAt) : now;
+  // an item removed after a cut-off till sold it: the goods and the money have changed hands, so the sale is taken (an
+  // item only switched off keeps no moment to judge by, and stays refused as before)
+  const keptAt = offline && Date.parse(offline.soldAt) <= now.getTime() && Date.parse(offline.soldAt) >= Date.parse(row.opened_at) ? new Date(offline.soldAt).toISOString() : null;
+  const removedAt = db.prepare('SELECT removed_at FROM items WHERE id = ?');
+  const goneItems = new Set(keptAt ? input.lines.map((l) => l.itemId).filter((id) => {
+    const at = (removedAt.get(id) as { removed_at: string | null } | undefined)?.removed_at;
+    return !!at && at > keptAt;
+  }) : []);
   const { invoiceId, rounding: rounded } = transaction(db, () => {
     const draft = createInvoice(db, {
       kind: 'sale', date, ...(input.partyId ? { partyId: input.partyId } : {}), warehouseId: row.warehouse_id,
@@ -908,7 +916,7 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor): {
         itemId: l.itemId, qtyMilli: l.qtyMilli, unitPrice: l.unitPrice, ...(l.unit ? { unit: l.unit, unitQtyMilli: l.unitQtyMilli ?? l.qtyMilli } : {}),
         ...(l.batchId ? { batchId: l.batchId } : {})
       }))
-    }, actor.name, { offersAt });
+    }, actor.name, { offersAt, goneItems });
     // each approval is for this shift, this cashier and this very thing: the discount (as the server reckons it, offers
     // and all) not above the one approved, each lowered item at a price not below the one approved for it
     if (needs.length && offline) {
@@ -975,7 +983,7 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor): {
     // (a credit invoice posts to the customer's account by itself, with its credit limit checked: no parts are passed,
     // but for gift vouchers that pay part of it)
     const posted = postInvoice(db, draft.id, actor.name, {
-      allowExpired: input.allowExpired === true, ...(split && (!onCredit || gifts.length) ? { split } : {}), ...(input.loyaltyPoints ? { loyaltyPoints: input.loyaltyPoints } : {}), offersAt,
+      allowExpired: input.allowExpired === true, ...(split && (!onCredit || gifts.length) ? { split } : {}), ...(input.loyaltyPoints ? { loyaltyPoints: input.loyaltyPoints } : {}), offersAt, goneItems,
       ...(overLimit ? { overLimit: true } : {})
     });
     if (gifts.length) takeGiftParts(db, posted.id, gifts, actor.name);

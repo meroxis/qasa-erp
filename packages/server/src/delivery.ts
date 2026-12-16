@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { onceOnly } from './idempotency.ts';
 import { z } from 'zod';
-import { invoiceTotals, isLang, todayIso, UNIT_CODES, type Lang, type Names, type UnitCode } from '@qasa/core';
+import { addDays, dayStart, invoiceTotals, isLang, todayIso, UNIT_CODES, type Lang, type Names, type UnitCode } from '@qasa/core';
 import type { Db } from './db.ts';
 import { nextSequence, transaction } from './db.ts';
 import { audit } from './audit.ts';
@@ -224,8 +224,9 @@ export function listDeliveryOrders(db: Db, f: DeliveryFilters = {}, warehouses: 
   const params: string[] = [];
   if (f.status === 'open') where.push("o.status IN ('new', 'preparing', 'out')");
   else if (f.status) { where.push('o.status = ?'); params.push(f.status); }
-  if (f.from) { where.push('substr(o.created_at, 1, 10) >= ?'); params.push(f.from); }
-  if (f.to) { where.push('substr(o.created_at, 1, 10) <= ?'); params.push(f.to); }
+  // the days are this PC's: from the moment the first one starts to the moment the last one ends
+  if (f.from) { where.push('o.created_at >= ?'); params.push(dayStart(f.from)); }
+  if (f.to) { where.push('o.created_at < ?'); params.push(dayStart(addDays(f.to, 1))); }
   if (f.driverId) { where.push('o.driver_id = ?'); params.push(f.driverId); }
   if (warehouses) { where.push(`o.warehouse_id IN (${warehouses.length ? warehouses.map(() => '?').join(', ') : 'NULL'})`); params.push(...warehouses); }
   const ids = db.prepare(`SELECT o.id FROM delivery_orders o ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY o.created_at DESC LIMIT 500`).all(...params) as { id: string }[];
@@ -279,7 +280,8 @@ export function createDeliveryOrder(db: Db, input: DeliveryOrderInput, actor: Ac
   const id = randomUUID();
   transaction(db, () => {
     const now = nowIso();
-    const number = `DLV-${now.slice(0, 4)}-${String(nextSequence(db, `delivery:${now.slice(0, 4)}`)).padStart(4, '0')}`;
+    const year = todayIso().slice(0, 4);
+    const number = `DLV-${year}-${String(nextSequence(db, `delivery:${year}`)).padStart(4, '0')}`;
     db.prepare(`INSERT INTO delivery_orders (id, number, status, party_id, customer_name, phone, address, area, notes, lang, warehouse_id, payment, fee, driver_id,
                 created_by, created_at, updated_at) VALUES (?, ?, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, number, input.partyId || null, input.customerName.trim(), input.phone?.trim() || null, input.address.trim(), input.area?.trim() || null,
@@ -317,11 +319,19 @@ export function updateDeliveryOrder(db: Db, id: string, input: DeliveryOrderInpu
   return getDeliveryOrder(db, id);
 }
 
+/** (switched off, or removed by an admin: the fee's own service item comes back, as it is needed here) */
+function switchedOn(db: Db, item: { id: string; active: number }): string {
+  if (Number(item.active) !== 1) db.prepare('UPDATE items SET active = 1, removed_at = NULL, removed_by = NULL WHERE id = ?').run(item.id);
+  return item.id;
+}
+
 /** The "Delivery fee" service the fee is sold as: the one chosen, or made the first time it is needed. */
 export function deliveryFeeItem(db: Db, user: string): string {
-  const chosen = readSetting(db, 'delivery_fee_item');
-  if (chosen && db.prepare('SELECT 1 FROM items WHERE id = ?').get(chosen)) return chosen;
-  const existing = db.prepare("SELECT id FROM items WHERE code = 'DELIVERY-FEE'").get() as { id: string } | undefined;
+  const chosenId = readSetting(db, 'delivery_fee_item');
+  const chosen = chosenId ? db.prepare('SELECT id, active FROM items WHERE id = ?').get(chosenId) as { id: string; active: number } | undefined : undefined;
+  if (chosen) return switchedOn(db, chosen);
+  const existing = db.prepare("SELECT id, active FROM items WHERE code = 'DELIVERY-FEE'").get() as { id: string; active: number } | undefined;
+  if (existing) switchedOn(db, existing);
   const itemId = existing?.id ?? createItem(db, {
     code: 'DELIVERY-FEE', name: { ar: 'أجور التوصيل', en: 'Delivery fee', ku: 'کرێی گەیاندن' }, unit: 'service', salePrice: 0, saleCurrency: 'IQD', trackStock: false
   }, user).id;
@@ -362,6 +372,8 @@ function deliver(db: Db, row: OrderRow, actor: Actor): DeliveryOrderView {
   const taken = new Date(row.created_at);
   const offersAt = taken.getTime() <= Date.now() ? taken : new Date();
   const offersOn = todayIso(offersAt);
+  // an item switched off (or removed) since the order left the shop: the goods are with the customer, so the sale is made
+  const goneItems = new Set(lines.map((l) => l.item_id));
   transaction(db, () => {
     const feeLines = row.fee > 0 ? [{ itemId: deliveryFeeItem(db, actor.name), qtyMilli: 1000, unitPrice: Number(row.fee) }] : [];
     const draft = createInvoice(db, {
@@ -372,8 +384,8 @@ function deliver(db: Db, row: OrderRow, actor: Actor): DeliveryOrderView {
         ...lines.map((l) => ({ itemId: l.item_id, qtyMilli: Number(l.qty_milli), unitPrice: Number(l.unit_price), ...(l.unit ? { unit: l.unit, unitQtyMilli: Number(l.unit_qty_milli ?? l.qty_milli) } : {}) })),
         ...feeLines
       ]
-    }, actor.name, { offersAt, offersOn });
-    const posted: InvoiceView = postInvoice(db, draft.id, actor.name, { offersAt, offersOn });
+    }, actor.name, { offersAt, offersOn, goneItems });
+    const posted: InvoiceView = postInvoice(db, draft.id, actor.name, { offersAt, offersOn, goneItems });
     const now = nowIso();
     db.prepare("UPDATE delivery_orders SET status = 'delivered', invoice_id = ?, delivered_at = ?, updated_at = ? WHERE id = ?").run(posted.id, now, now, row.id);
     audit(db, actor.name, 'deliver', 'delivery_order', row.id, { number: row.number, invoice: posted.number });
