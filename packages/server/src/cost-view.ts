@@ -53,7 +53,10 @@ const COST_FIELDS: readonly (readonly [string, readonly string[]])[] = [
   // purchase and returns came to
   ['/api/daily-suppliers', ['unitCost', 'received', 'returned', 'total']],
   // clothing (clothing.ts): what a model and its variants are bought for
-  ['/api/clothing', ['purchasePrice', 'purchaseCurrency']]
+  ['/api/clothing', ['purchasePrice', 'purchaseCurrency']],
+  // 2.1, restaurants (restaurant.ts): the sale in a payment's answer, its lines with what each plate took; and a
+  // recipe's cost (recipes.ts leaves it out already)
+  ['/api/restaurant', ['cost']]
 ];
 
 /** Answers under these paths lose these fields for someone who may not read the books. */

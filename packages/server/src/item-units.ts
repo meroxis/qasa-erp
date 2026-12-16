@@ -1,4 +1,4 @@
-import { isUnit, toBaseQty, validateItemUnits, type ItemUnit, type UnitCode } from '@qasa/core';
+import { isUnit, toBaseQty, todayIso, validateItemUnits, type ItemUnit, type UnitCode } from '@qasa/core';
 import type { Db } from './db.ts';
 import { conflict, invalid } from './errors.ts';
 
@@ -98,7 +98,9 @@ export function assertItemUnits(db: Db, input: UnitsInput, id: string | null): v
 /** An open document, as named in a refusal: its kind, its number (none yet on most drafts) and its date. */
 export interface OpenDocument { type: string; id: string; number: string | null; date: string }
 
-const openRows = (rows: OpenDocument[]): OpenDocument[] => rows.slice(0, 20).map((r) => ({ type: r.type, id: r.id, number: r.number ?? null, date: r.date }));
+// (a restaurant's order and a recipe are kept with the moment, not the day: shown as the day here)
+const openRows = (rows: OpenDocument[]): OpenDocument[] =>
+  rows.slice(0, 20).map((r) => ({ type: r.type, id: r.id, number: r.number ?? null, date: r.date.length > 10 ? todayIso(new Date(r.date)) : r.date }));
 
 /** Open documents (drafts, purchase orders not received) with lines in one of `units` of an item (the first 20). */
 export function draftsUsing(db: Db, itemId: string, units: readonly string[]): OpenDocument[] {
@@ -140,9 +142,20 @@ export function openDocumentsWithItem(db: Db, itemId: string): OpenDocument[] {
         AND EXISTS (SELECT 1 FROM quote_lines l WHERE l.quote_id = q.id AND l.item_id = ?)
     UNION SELECT 'count' AS type, c.id, NULL AS number, c.date FROM stock_counts c
       WHERE c.status = 'open' AND EXISTS (SELECT 1 FROM stock_count_lines l WHERE l.count_id = c.id AND l.item_id = ?)
+    UNION SELECT 'rs_order' AS type, r.id, r.number, r.opened_at AS date FROM rs_orders r
+      WHERE r.status = 'open' AND EXISTS (SELECT 1 FROM rs_order_lines l WHERE l.order_id = r.id AND l.item_id = ? AND l.voided_at IS NULL)
     ORDER BY date, type, id`)
-    .all(itemId, itemId, itemId, itemId, itemId, itemId) as unknown as OpenDocument[];
+    .all(itemId, itemId, itemId, itemId, itemId, itemId, itemId) as unknown as OpenDocument[];
   return openRows(rows);
+}
+
+/**
+ * The dishes whose recipe takes this item (2.1), named by the dish's code (the first 20): a recipe's quantities are in
+ * the ingredient's base unit. `sold`: only dishes still sold.
+ */
+export function recipesTaking(db: Db, itemId: string, sold = false): OpenDocument[] {
+  return openRows(db.prepare(`SELECT 'recipe' AS type, d.id, d.code AS number, r.updated_at AS date FROM item_recipes r JOIN items d ON d.id = r.item_id
+                              WHERE r.ingredient_id = ?${sold ? ' AND d.active = 1' : ''} ORDER BY d.code`).all(itemId) as unknown as OpenDocument[]);
 }
 
 /** Puts an item's units in place of what it had (inside the item's transaction). An empty barcode is kept as NULL. */

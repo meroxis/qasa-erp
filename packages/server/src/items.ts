@@ -8,7 +8,7 @@ import { conflict, invalid, notFound } from './errors.ts';
 import { assertWithinLimit } from './license.ts';
 import { dropShelfFlags, notePriceChanges, shelfPrices } from './shelf-labels.ts';
 import { dropPriceHistory, listPrices, notePriceHistory } from './price-history.ts';
-import { assertItemUnits, itemUnits, openDocumentsWithItem, replaceItemUnits, unitsByItem, type ItemUnitView } from './item-units.ts';
+import { assertItemUnits, itemUnits, openDocumentsWithItem, recipesTaking, replaceItemUnits, unitsByItem, type ItemUnitView } from './item-units.ts';
 import { startTracking } from './batches.ts';
 import { assertItemCategory, IN_CATEGORY_SQL } from './categories.ts';
 import { assertItemBrand } from './brands.ts';
@@ -398,12 +398,17 @@ export function updateItem(db: Db, id: string, input: ItemInput, user: string): 
   if (input.unit !== current.unit && current.hasMoves) throw conflict('item_has_moves');
   // nor while an open document names the item: its quantities, typed in the old base unit, would be read in the new one
   if (input.unit !== current.unit) {
-    const drafts = openDocumentsWithItem(db, id);
+    const drafts = [...openDocumentsWithItem(db, id), ...recipesTaking(db, id)].slice(0, 20);
     if (drafts.length) throw conflict('base_unit_in_use', { drafts });
   }
   const trackStock = input.unit === 'service' || input.trackStock === false ? false : true;
   // Switching stock tracking on or off would leave the stock and the books telling different stories.
   if (trackStock !== current.trackStock && current.hasMoves) throw conflict('item_has_moves');
+  // a dish (2.1) is made when it is ordered: its recipe takes the ingredients, and a sale's line carries their cost. Kept
+  // in stock from now on, cancelling or returning that sale would bring back a plate that never was in stock, at that
+  // cost. (An item sold with no cost on its line, as any service, may still start its stock.)
+  if (trackStock && !current.trackStock && db.prepare(`SELECT 1 FROM item_recipes WHERE item_id = ?
+      UNION ALL SELECT 1 FROM invoice_lines WHERE item_id = ? AND cost IS NOT NULL LIMIT 1`).get(id, id)) throw conflict('item_has_recipe');
   const trackExpiry = trackStock && (input.trackExpiry ?? current.trackExpiry);
   const trackBatches = trackStock && (trackExpiry || (input.trackBatches ?? current.trackBatches));
   const name = itemNames(input.name);
@@ -473,7 +478,8 @@ export function deleteItem(db: Db, id: string, user: string): void {
 export function removeItem(db: Db, id: string, user: string): ItemView {
   const current = getItem(db, id);
   if (current.removed) throw conflict('item_removed');
-  const drafts = openDocumentsWithItem(db, id);
+  // (2.1: nor an ingredient of a dish still sold: its dishes would go on taking it, with nobody able to buy or count it)
+  const drafts = [...openDocumentsWithItem(db, id), ...recipesTaking(db, id, true)].slice(0, 20);
   if (drafts.length) throw conflict('item_on_open_document', { drafts });
   transaction(db, () => {
     const now = new Date().toISOString();
