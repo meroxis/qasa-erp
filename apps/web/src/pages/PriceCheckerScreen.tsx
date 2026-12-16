@@ -97,7 +97,7 @@ export function PriceCheckerScreen({ fetcher = fetch, hash }: { fetcher?: typeof
 
   const page: React.CSSProperties = {
     minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 24, padding: 32,
-    background: 'var(--bg, #f7f7f5)', color: 'var(--ink, #111)', textAlign: 'center', fontSize: 22
+    background: 'var(--mica-base)', color: 'var(--ink)', textAlign: 'center', fontSize: 22
   };
   if (!token) {
     return (
