@@ -7,7 +7,9 @@ import { holdRoute } from '../router.ts';
  * moment. The server freezes each item's book quantity the first time it is counted.
  */
 
-export interface CountSessionLine { itemId: string; countedMilli: number; bookMilli: number; unitCost?: number | null; countedAt: string }
+export interface CountSessionLine { itemId: string; countedMilli: number; bookMilli: number; unitCost?: number | null; countedAt: string;
+  /** 2.1: its stock changed between two of its shelves: counted again, whole, before the count is finished */
+  recount?: boolean }
 export interface CountSessionView {
   id: string; warehouseId: string; date: string; notes: string; full: boolean; status: 'open' | 'done' | 'discarded';
   adjustmentId: string | null; createdBy: string; updatedBy: string; updatedAt: string; lines: CountSessionLine[];
@@ -222,6 +224,9 @@ export function leaveGuard(dirty: () => boolean, question: string, deps: GuardDe
     hold(null);
   };
 }
+
+/** The items of a count that wait to be counted again (a sale between two of their shelves). */
+export const toRecount = (session: CountSessionView | null): ReadonlySet<string> => new Set((session?.lines ?? []).filter((l) => l.recount).map((l) => l.itemId));
 
 /** The counts and costs of a saved session, as the page keeps them. */
 export function fromSession(session: CountSessionView): { counted: Map<string, number>; costs: Map<string, number>; frozen: Map<string, number> } {

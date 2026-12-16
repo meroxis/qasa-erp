@@ -14,7 +14,7 @@ import {
 import { worksApi, type JobSummaryView } from '../industry/works-api.ts';
 import { reverseDefaultDate } from '../industry/ReverseModal.tsx';
 import { printDocument } from '../industry/printing.ts';
-import { CountSaver, costFor, fromSession, mergeCounted, nothingToCount, useLeaveGuard, type CountSessionView, type SaveState } from '../industry/count-session.ts';
+import { CountSaver, costFor, fromSession, toRecount, mergeCounted, nothingToCount, useLeaveGuard, type CountSessionView, type SaveState } from '../industry/count-session.ts';
 
 /** How often an open count is read again while phones may count into it (2.1). */
 const COUNT_REFRESH_MS = 15_000;
@@ -646,6 +646,8 @@ export function StockCount() {
   const [costs, setCosts] = useState<Map<string, number>>(new Map());
   // the book quantity the server froze when each item was first counted
   const [frozen, setFrozen] = useState<Map<string, number>>(new Map());
+  // 2.1: items whose stock changed between two of their shelves (phones add a shelf at a time): counted again
+  const [recount, setRecount] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'all' | 'counted' | 'diff'>('all');
   const [full, setFull] = useState(false);
@@ -682,6 +684,7 @@ export function StockCount() {
     setCounted(f.counted);
     setCosts(f.costs);
     setFrozen(f.frozen);
+    setRecount(toRecount(session));
     setResumed(session && session.lines.length ? session : null);
     setSessionScope(session?.scope ?? null);
     const meta = session ? { date: session.date, notes: session.notes, full: session.full } : { date, notes, full };
@@ -698,6 +701,7 @@ export function StockCount() {
         saved: (s) => {
           if (saverRef.current !== saver) return;
           setFrozen(fromSession(s).frozen);
+          setRecount(toRecount(s));
           setSessionScope(s.scope ?? null);
           // what phones added meanwhile shows here too (what is typed here and not sent yet stays as typed)
           setCounted((prev) => mergeCounted(prev, s, (id) => saver.isPending(id)));
@@ -741,6 +745,7 @@ export function StockCount() {
         if (!live || saverRef.current !== saver || !s || s.id !== saver.sessionId || saver.dirty) return;
         setCounted((prev) => mergeCounted(prev, s, (id) => saver.isPending(id)));
         setFrozen(fromSession(s).frozen);
+        setRecount(toRecount(s));
         saver.frozen = fromSession(s).frozen;
       }, () => { /* the next one */ });
     }, COUNT_REFRESH_MS);
@@ -776,7 +781,8 @@ export function StockCount() {
   const countedOf = (r: CountSheetRow) => counted.get(r.itemId) ?? (full ? 0 : null);
   const diffOf = (r: CountSheetRow) => {
     const c = countedOf(r);
-    return c === null ? null : c - bookOf(r);
+    // (what is added up of an item sold meanwhile says nothing yet)
+    return c === null || recount.has(r.itemId) ? null : c - bookOf(r);
   };
   const q = query.trim().toLowerCase();
   const shown = rows.filter((r) => {
@@ -978,6 +984,7 @@ export function StockCount() {
         <button type="button" className="btn" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('adj_printSheet')}</button>
       </div>
       {message && <div className="alert info">{message}</div>}
+      {recount.size > 0 && <div className="alert warn" role="status">{t('adj_recountN', { n: i18n.int(recount.size) })}</div>}
       <ErrorBox error={sheet.error ?? error} />
 
       <div className="card">
@@ -997,7 +1004,10 @@ export function StockCount() {
               return (
                 <tr key={r.itemId}>
                   <td><span className="ltr">{r.code}</span></td>
-                  <td>{i18n.name(r.name)} <span className="muted small">{unitName(i18n, r.unit)}</span></td>
+                  <td>{i18n.name(r.name)} <span className="muted small">{unitName(i18n, r.unit)}</span>
+                    {/* takes what was counted off: the next quantity, typed here or sent by a phone, starts it anew */}
+                    {recount.has(r.itemId) && <> <button type="button" className="chip warn small no-print" onClick={() => setOne(r.itemId, null)}>{t('adj_recount')}</button></>}
+                  </td>
                   <td className="amount" title={moved ? t('adj_frozenNow', { n: qtyText(i18n, r.stockMilli) }) : undefined}>
                     {qtyText(i18n, book)}{moved && <span className="muted small"> *</span>}
                     {(r.units?.length ?? 0) > 0 && book > 0 && <div className="muted small">{inUnits(i18n, { unit: r.unit, units: r.units ?? [] }, book)}</div>}

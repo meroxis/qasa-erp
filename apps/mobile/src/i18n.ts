@@ -205,6 +205,12 @@ const BASE = {
     'A count is open for this warehouse on the PC: your quantities add to what it already has, so an item can be counted a shelf at a time, and on more than one phone.',
     'جەردێکی کراوە بۆ ئەم کۆگایە لەسەر کۆمپیوتەر هەیە: بڕەکانت دەخرێنە سەر ئەوەی تێیدا ژمێردراوە، بۆیە کاڵا دەتوانرێت ڕەفە بە ڕەفە و لە زیاتر لە مۆبایلێکەوە بژمێردرێت.'
   ],
+  countAgain: ['بيعت أثناء الجرد: أعِد عدّها كلها', 'Sold during the count: count all of it again', 'لە کاتی جەرددا فرۆشرا: هەمووی دووبارە بژمێرە'],
+  countAgainN: [
+    'تغيّر مخزون هذه المواد بين رف وآخر؛ أعِد عدّ كل منها كاملة: {c}',
+    'The stock of these changed between one shelf and the next; count all of each again: {c}',
+    'بڕی ئەمانە لە نێوان ڕەفێک و ڕەفێکی تردا گۆڕا؛ هەر یەکەیان بە تەواوی دووبارە بژمێرە: {c}'
+  ],
   countedSoFar: ['عُدّ حتى الآن: {n}', 'Counted so far: {n}', 'تا ئێستا ژمێردراوە: {n}'],
   inYourList: ['في قائمتك: {n} (تُضاف الكمية الجديدة إليها)', 'In your list: {n} (the new quantity adds to it)', 'لە لیستەکەتدا: {n} (بڕە نوێیەکە دەخرێتە سەری)'],
 

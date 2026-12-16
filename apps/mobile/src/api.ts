@@ -70,7 +70,8 @@ export interface Brief {
 
 export interface CountSession {
   id: string; warehouseId: string; date: string; status: 'open' | 'done' | 'discarded';
-  lines: { itemId: string; countedMilli: number; bookMilli: number }[];
+  /** `recount` (an office of 2.1): it sold between two of its shelves, so all of it is counted again */
+  lines: { itemId: string; countedMilli: number; bookMilli: number; recount?: boolean }[];
 }
 
 // (a refusal, reading an answer, ids in paths: answers.ts, shared with the calls of phone app 1.1)

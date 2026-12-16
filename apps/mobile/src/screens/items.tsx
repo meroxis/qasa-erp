@@ -309,7 +309,10 @@ export function CountScreen() {
   const warehouse = lists.warehouses.find((w) => w.id === warehouseId);
   // an office that offers it: what is sent adds to the open count (a shelf at a time, several phones)
   const adds = !!session && can('countAdd');
-  const soFar = new Map((session?.lines ?? []).map((l) => [l.itemId, l.countedMilli]));
+  // items that sold between two of their shelves: counted again, the first quantity sent for one starts it anew
+  const again = new Set(adds ? (session?.lines ?? []).filter((l) => l.recount).map((l) => l.itemId) : []);
+  const soFar = new Map((session?.lines ?? []).filter((l) => !again.has(l.itemId)).map((l) => [l.itemId, l.countedMilli]));
+  const againNames = useLoad(async () => (await Promise.all([...again].slice(0, 20).map((id) => api.item(id).then((i) => nameIn(lang, i.name), () => '')))).filter(Boolean), [[...again].join()]);
 
   async function send() {
     if (!lists.count.length) return;
@@ -318,7 +321,7 @@ export function CountScreen() {
     try {
       const summary = { title: warehouse ? nameIn(lang, warehouse.name) : t('count'), lines: lists.count.length };
       const result = session
-        ? await queue('countSession', countSessionBody(lists.count, adds), summary, session.id)
+        ? await queue('countSession', countSessionBody(lists.count, adds, again), summary, session.id)
         : await queue('count', countListBody(warehouseId, lists.count, (i) => nameIn(lang, i.name)), summary);
       lists.setCount([]);
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : session ? t('countSessionSent') : t('countSent') });
@@ -340,6 +343,7 @@ export function CountScreen() {
         </View>
       )}
       {session && <Banner kind="info" icon="clipboard" text={t(adds ? 'openCountAddNote' : 'openCountNote')} />}
+      {again.size > 0 && <Banner kind="warn" text={t('countAgainN', { c: (againNames.data ?? []).join(lang === 'en' ? ', ' : '، ') || String(again.size) })} />}
       {message && <Banner kind={message.kind} text={message.text} />}
       <Button icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'count' })} />
       {!lists.count.length ? <EmptyState icon="clipboard" title={t('count')} text={t('countEmpty')} /> : (
@@ -347,7 +351,7 @@ export function CountScreen() {
           <Group>
             {lists.count.map((l) => (
               <ListItem key={l.item.id} title={nameIn(lang, l.item.name)}
-                subtitle={soFar.has(l.item.id) ? `${l.item.code} · ${t('countedSoFar', { n: qtyText(soFar.get(l.item.id)!) })}` : l.item.code}
+                subtitle={again.has(l.item.id) ? `${l.item.code} · ${t('countAgain')}` : soFar.has(l.item.id) ? `${l.item.code} · ${t('countedSoFar', { n: qtyText(soFar.get(l.item.id)!) })}` : l.item.code}
                 value={qtyText(Math.round(l.qty * 1000))}
                 right={<IconButton icon="trash" label={`${t('remove')} ${nameIn(lang, l.item.name)}`} tone="bad" onPress={() => lists.setCount(lists.count.filter((x) => x !== l))} />} />
             ))}
