@@ -10,6 +10,7 @@ import {
 } from '../industry/works-api.ts';
 import { go, href } from '../router.ts';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 
 /**
  * الأعمال الهندسية (Pro): job orders for welding, steelwork, aluminium, MDF, doors and windows — the measured quote, the
@@ -303,7 +304,6 @@ export function JobDetail({ id }: { id: string }) {
   if (error) return isAbsent(error) ? <NotAvailable /> : <ErrorBox error={error} />;
   if (!data) return null;
   const j = data;
-  const company = settings ? i18n.name(settings.companyName) : '';
   const costLines = j.costLines;
   const rate = settings?.defaultRateX100 ?? 142000;
   // costs, profit and the documents behind them: left out by the server for someone who may not read the books
@@ -387,7 +387,7 @@ export function JobDetail({ id }: { id: string }) {
         </div>}
       </div>
 
-      <Quotation job={j} company={company} validDays={validDays} terms={terms} onSaved={() => void done(t('saved'))} />
+      <Quotation job={j} validDays={validDays} terms={terms} onSaved={() => void done(t('saved'))} />
 
       <div className="card pad no-print grid-2">
         <label className="field"><span>{t('ew_validDays')}</span><input className="input num" type="number" min={1} max={365} value={validDays} onChange={(e) => setValidDays(Math.max(1, Number(e.target.value) || 1))} /></label>
@@ -484,7 +484,7 @@ let rowKey = 0;
 const toRows = (lines: JobLineInput[]): Row[] => lines.map((l) => ({ ...l, key: ++rowKey }));
 const emptyRow = (): Row => ({ key: ++rowKey, description: '', unit: 'm2', qtyMilli: 0, unitPrice: 0 });
 
-function Quotation({ job: j, company, validDays, terms, onSaved }: { job: JobView; company: string; validDays: number; terms: string; onSaved(): void }) {
+function Quotation({ job: j, validDays, terms, onSaved }: { job: JobView; validDays: number; terms: string; onSaved(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
   const editable = j.actions.includes('editLines');
@@ -516,9 +516,10 @@ function Quotation({ job: j, company, validDays, terms, onSaved }: { job: JobVie
 
   return (
     <div className="paper">
+      <PaperLetterhead />
       <div className="paper-head">
         <div style={{ flex: 1 }}>
-          <div className="company-line">{company}</div>
+          <CompanyLine />
           <div className="paper-title">{t('ew_quotation')}</div>
           {/* the stage, under the title; at the first stage the title says it already ("Quotation"): not twice in a row */}
           {jobStageShown(j.status) && <div className="no-print" style={{ marginTop: 4 }}><JobChip status={j.status} /></div>}
@@ -627,6 +628,7 @@ function Quotation({ job: j, company, validDays, terms, onSaved }: { job: JobVie
         <div className="sig"><div className="muted small">{t('ew_sigCustomer')}</div><div className="who">{j.party.name}</div></div>
         <div className="sig done"><div className="muted small">{t('ew_sigCompany')}</div><div className="who">{j.createdBy}</div></div>
       </div>
+      <CompanyPrintFooter />
     </div>
   );
 }

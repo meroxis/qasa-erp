@@ -5,6 +5,8 @@ import { TrialBalance } from './Reports.tsx';
 // Like React, the first render after a date change still sees what the last load returned: the report for the old
 // dates. That report must not show, nor be exported, under the new dates.
 const fixture = vi.hoisted(() => ({ states: [] as unknown[], cursor: 0, last: null as unknown, pending: [] as Promise<unknown>[] }));
+// the print header has its own test (print-header.test.tsx)
+vi.mock('../industry/PrintDocument.tsx', () => ({ PaperLetterhead: () => null, CompanyPrintFooter: () => null, CompanyLine: () => null }));
 vi.mock('react', () => ({
   useState<T>(initial: T | (() => T)) {
     const i = fixture.cursor++;

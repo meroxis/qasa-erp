@@ -6,6 +6,7 @@ import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { go, href } from '../router.ts';
 import { batchesApi, type BatchReportRow, type ExpiryState } from '../industry/batches-api.ts';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { unitName } from './Items.tsx';
 
 type Tab = 'near' | 'expired' | 'all';
@@ -84,6 +85,7 @@ export function Expiry() {
         <button type="button" className="btn" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('print')}</button>
         {tab === 'expired' && mayWriteOff && <button type="button" className="btn danger" disabled={busy || !rows.length} onClick={() => void writeOff()}><Icon name="x" size={16} />{t('ex_writeOff')}</button>}
       </div>
+      <PaperLetterhead />
       <ErrorBox error={report.error ?? error} />
       <div className="card">
         {report.data && rows.length === 0 && <EmptyState compact icon="clock" title={t('ex_none')} text="" />}
@@ -112,6 +114,7 @@ export function Expiry() {
           </table>
         )}
       </div>
+      <CompanyPrintFooter />
     </div>
   );
 }

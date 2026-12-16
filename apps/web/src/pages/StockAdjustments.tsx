@@ -14,6 +14,7 @@ import {
 import { worksApi, type JobSummaryView } from '../industry/works-api.ts';
 import { reverseDefaultDate } from '../industry/ReverseModal.tsx';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { CountSaver, costFor, fromSession, nothingToCount, useLeaveGuard, type CountSessionView, type SaveState } from '../industry/count-session.ts';
 import { brandLabel, brandsApi, categoriesApi, categoryLabel, inCategory } from '../industry/categories-api.ts';
 import { CategoryOptions } from '../industry/CatalogPickers.tsx';
@@ -458,7 +459,7 @@ export function StockAdjustmentDetail({ id }: { id: string }) {
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
-  const { settings, reloadAccounts, seesCost } = useData();
+  const { reloadAccounts, seesCost } = useData();
   // 1.4: the value of each line is not sent to someone who may not see cost: no such column, no totals
   const cost = seesCost !== false;
   const mayChange = useMay()('adjustment');
@@ -471,7 +472,6 @@ export function StockAdjustmentDetail({ id }: { id: string }) {
   if (error) return <ErrorBox error={error} />;
   if (!data) return null;
   const d = data;
-  const company = settings ? i18n.name(settings.companyName) : '';
   const hasIn = d.lines.some((l) => l.qtyMilli > 0);
 
   async function act(fn: () => Promise<unknown>, message: string) {
@@ -522,9 +522,10 @@ export function StockAdjustmentDetail({ id }: { id: string }) {
       {d.status === 'posted' && <div className="alert info no-print">{t('adj_postedNote')}</div>}
 
       <div className="paper">
+        <PaperLetterhead />
         <div className="paper-head">
           <div style={{ flex: 1 }}>
-            <div className="company-line">{company}</div>
+            <CompanyLine />
             <div className="paper-title">{t('adj_one')} — {t(reasonKey(d.reason))}</div>
             <div style={{ marginTop: 4 }} className="no-print"><InvoiceStatusChip status={d.status} /></div>
             {d.status === 'cancelled' && <div className="print-only" style={{ color: 'var(--bad)', fontWeight: 700 }}>{t('cancelled')}</div>}
@@ -590,6 +591,7 @@ export function StockAdjustmentDetail({ id }: { id: string }) {
           <div className="sig done"><div className="muted small">{t('preparedBy')}</div><div className="who">{d.createdBy}</div></div>
           <div className="sig"><div className="muted small">{t('warehouse')}</div><div className="who">&nbsp;</div></div>
         </div>
+        <CompanyPrintFooter />
       </div>
 
       {(d.entry || d.reversal) && (
@@ -884,6 +886,7 @@ export function StockCount() {
 
   return (
     <div className="stack" style={{ maxWidth: 1100 }}>
+      <PaperLetterhead />
       <div className="card pad stack">
         <h2 style={{ fontSize: 18 }}>{t('adj_count')}</h2>
         <p className="muted" style={{ margin: 0 }}>{t('adj_countHelp')} {t('adj_countKept')}</p>
@@ -999,6 +1002,7 @@ export function StockCount() {
         <button type="button" className="btn" onClick={() => history.back()}>{t('back')}</button>
       </div>
 
+      <CompanyPrintFooter />
       {pasting && <PasteCounts onApply={applyText} onClose={() => setPasting(false)} />}
     </div>
   );

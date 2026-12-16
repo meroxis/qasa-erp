@@ -8,6 +8,7 @@ import { href } from '../router.ts';
 import { copyText, openWhatsApp, whatsappNumber, whatsappUrl } from '../share.ts';
 import { chequeBriefLines, ChequesBriefSection } from '../industry/ChequesAhead.tsx';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyPrintFooter, PaperLetterhead, useLetterhead } from '../industry/PrintDocument.tsx';
 
 /**
  * The Daily Brief: the whole business on one page for a day — sales against the same day last week, the cash in
@@ -127,6 +128,7 @@ export function Brief() {
     openWhatsApp(b.ownerPhone, briefText(i18n, b, amountText));
   }
 
+  const letterhead = useLetterhead();
   const pct = b ? change(b.sales.today, b.sales.sameDayLastWeek) : null;
   const waiting = b ? b.approvals.waitingCheck + b.approvals.waitingApproval : 0;
 
@@ -149,9 +151,10 @@ export function Brief() {
       <ErrorBox error={error} />
       {b && (
         <>
+          <PaperLetterhead />
           <header style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
             <h1 style={{ margin: 0, fontSize: 26 }}>{t('br_title')}</h1>
-            <span className="muted">{i18n.name(b.company)}{i18n.name(b.company) ? ' · ' : ''}{i18n.date(b.date)}</span>
+            <span className="muted">{i18n.name(b.company) && <span className={letterhead ? 'no-print' : undefined}>{i18n.name(b.company)} · </span>}{i18n.date(b.date)}</span>
           </header>
 
           <div className="grid-4">
@@ -282,6 +285,7 @@ export function Brief() {
           </div>
           <p className="small muted">{t('br_onlyPosted')}</p>
           <DualNote date={b.date} />
+          <CompanyPrintFooter />
         </>
       )}
       {phoneModal && canSetPhone && (

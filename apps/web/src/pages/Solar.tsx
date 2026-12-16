@@ -21,6 +21,7 @@ import { go, href } from '../router.ts';
 
 import { SOLAR_TABS, type SolarTab } from './tabs.ts';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 export { isSolarTab, type SolarTab } from './tabs.ts';
 const TABS = SOLAR_TABS;
 const NAV = { key: 'sl_title' as Key, group: 'gIndustry' as Key };
@@ -517,7 +518,6 @@ export function SolarSystem({ id }: { id: string }) {
   if (error) return isAbsent(error) ? <NotAvailable /> : <ErrorBox error={error} />;
   if (!data) return null;
   const { job: j, design, installed } = data;
-  const company = settings ? i18n.name(settings.companyName) : '';
   const done = (msg: string) => { setModal(null); toast(msg); reload(); };
 
   return (
@@ -539,9 +539,10 @@ export function SolarSystem({ id }: { id: string }) {
       )}
 
       <div className="paper">
+        <PaperLetterhead />
         <div className="paper-head">
           <div style={{ flex: 1 }}>
-            <div className="company-line">{company}</div>
+            <CompanyLine />
             <div className="paper-title">{t(design?.kind === 'electrical' ? 'sl_quoteElectrical' : 'sl_quoteSolar')}</div>
           </div>
           <div className="paper-meta">
@@ -579,6 +580,7 @@ export function SolarSystem({ id }: { id: string }) {
           </tfoot>
         </table>
         <p className="small muted" style={{ marginTop: 12 }}>{t('sl_quoteTerms')}</p>
+        <CompanyPrintFooter />
       </div>
 
       <div className="grid-2 no-print" style={{ alignItems: 'start' }}>

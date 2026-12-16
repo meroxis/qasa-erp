@@ -7,6 +7,7 @@ import { href } from '../router.ts';
 import { copyText } from '../share.ts';
 import { WhatsAppSendButton } from '../industry/WhatsAppSend.tsx';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyPrintFooter, PaperLetterhead, useLetterhead } from '../industry/PrintDocument.tsx';
 import { CashMoveList, cashMoveSums, cashMoveType, hasCashMoves } from '../pos/CashMoves.tsx';
 import { itemStyle, listStyle, moneyBoth, Section, Stat } from './Brief.tsx';
 import { Amount, amountTextOf, DINAR_ONLY, DualNote, DualRateHint, useDual, type AmountText } from '../Amount.tsx';
@@ -150,6 +151,7 @@ export function DayClose() {
   };
   const exportCsv = () => { if (c) downloadCsv(`end-of-day-${c.date}.csv`, dayCloseRows(i18n, c)); };
 
+  const letterhead = useLetterhead();
   const methodTotal = c ? c.methods.reduce((s, m) => s + m.amount, 0) : 0;
   const drawerDiff = c?.drawers ? differenceOf(c.drawers.difference) : null;
 
@@ -171,9 +173,10 @@ export function DayClose() {
       <ErrorBox error={error} />
       {c && (
         <>
+          <PaperLetterhead />
           <header style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
             <h1 style={{ margin: 0, fontSize: 26 }}>{t('dc_title')}</h1>
-            <span className="muted">{i18n.name(c.company)}{i18n.name(c.company) ? ' · ' : ''}{i18n.date(c.date)}</span>
+            <span className="muted">{i18n.name(c.company) && <span className={letterhead ? 'no-print' : undefined}>{i18n.name(c.company)} · </span>}{i18n.date(c.date)}</span>
           </header>
           {ownOnly && <p className="muted small" style={{ margin: 0 }}>{t('dc_ownShifts')}</p>}
 
@@ -312,6 +315,7 @@ export function DayClose() {
           </div>
           <p className="small muted">{t('dc_notes')}</p>
           <DualNote date={c.date} />
+          <CompanyPrintFooter />
         </>
       )}
     </div>

@@ -115,7 +115,7 @@ function StatementModal({ supplierId, onClose }: { supplierId: string; onClose()
       {data && <StatementBody st={data} />}
       {data && (
         <PrintPart id="cg-statement">
-          <Paper company={company} title={`${t('ux_consStatement')} — ${data.supplierName}`} sub={`${data.from ? i18n.date(data.from) + ' — ' : ''}${i18n.date(data.to)}`}>
+          <Paper title={`${t('ux_consStatement')} — ${data.supplierName}`} sub={`${data.from ? i18n.date(data.from) + ' — ' : ''}${i18n.date(data.to)}`}>
             <StatementBody st={data} />
           </Paper>
         </PrintPart>

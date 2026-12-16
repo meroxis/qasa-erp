@@ -5,6 +5,7 @@ import { EmptyState, ErrorBox, Icon, downloadCsv, useLoad } from '../components.
 import { useI18n } from '../i18n.ts';
 import { go, href } from '../router.ts';
 import { brandLabel, brandsApi, categoriesApi, categoryLabel } from './categories-api.ts';
+import { CompanyPrintFooter, PaperLetterhead } from './PrintDocument.tsx';
 import { printDocument } from './printing.ts';
 
 /** Low stock (1.1): items at or below their minimum quantity, their own or their category's. */
@@ -57,6 +58,7 @@ export function ReorderList() {
   ]);
   return (
     <div className="stack">
+      <PaperLetterhead />
       <p className="muted" style={{ margin: 0 }}>{t('ro_help')}</p>
       <div className="row no-print">
         {(warehouses.data?.length ?? 0) > 1 && (
@@ -93,6 +95,7 @@ export function ReorderList() {
           </table>
         )}
       </div>
+      <CompanyPrintFooter />
     </div>
   );
 }

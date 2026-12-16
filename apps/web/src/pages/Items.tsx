@@ -17,6 +17,7 @@ import { FindItemPicture, FindPicturesButton, ProductLookupPanel } from '../indu
 import { NameField } from '../industry/NameField.tsx';
 import { WholesalePriceField } from '../industry/WholesalePriceField.tsx';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { StockCorrection, StockCorrectionFor } from '../industry/StockCorrection.tsx';
 
 /**
@@ -889,6 +890,7 @@ export function ItemDetail({ id }: { id: string }) {
         <button type="button" className="btn" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('print')}</button>
       </div>
 
+      <PaperLetterhead />
       {removed && <div className="alert warn" role="status">{t('ir_removedBanner')}</div>}
       <div className="no-print"><ErrorBox error={actionError} /></div>
 
@@ -983,6 +985,7 @@ export function ItemDetail({ id }: { id: string }) {
         )}
       </div>
 
+      <CompanyPrintFooter />
       {editing && <ItemForm item={it} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); reload(); }} />}
       {correcting && <StockCorrection item={it} onClose={() => setCorrecting(false)} onDone={(r) => { setCorrecting(false); setCorrected(r); reload(); }} />}
       {removing && <RemoveItem item={it} onClose={() => setRemoving(false)} onRemoved={() => { setRemoving(false); toast(t('ir_removed')); reload(); }} />}

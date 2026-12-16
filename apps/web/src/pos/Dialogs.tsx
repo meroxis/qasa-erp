@@ -6,6 +6,7 @@ import { useI18n, type Key } from '../i18n.ts';
 import { barcodeFor, barsPath } from '../industry/barcode.ts';
 import { encodeQr, qrSvgPath } from '../industry/qr.ts';
 import { printAlone } from '../industry/printing.ts';
+import { RollFooter, RollHeader } from './RollPaper.tsx';
 import { tillRulesApi, type GiftVoucherView } from './rules-api.ts';
 import { KEYPAD, padPress, type PadKey } from './feedback.ts';
 
@@ -134,7 +135,7 @@ export function VoucherSellDialog({ shiftId, onSold, onClose }: { shiftId: strin
             <button type="button" className="btn primary pos-touch" onClick={() => void printAlone('receipt', 'pos-printing-voucher')}><Icon name="printer" size={18} />{t('tu_gvPrint')}</button>
             <button type="button" className="btn pos-touch" onClick={onClose}>{t('pos_done')}</button>
           </div>
-          {createPortal(<div className="pos-voucher-host"><VoucherCard voucher={sold} /></div>, document.body)}
+          {createPortal(<div className="pos-voucher-host"><VoucherCard voucher={sold} printed /></div>, document.body)}
         </div>
       </Modal>
     );
@@ -151,8 +152,11 @@ export function VoucherSellDialog({ shiftId, onSold, onClose }: { shiftId: strin
   );
 }
 
-/** The voucher as it prints on the receipt roll: the company, the value, the code as a QR and as a barcode. */
-export function VoucherCard({ voucher }: { voucher: GiftVoucherView }) {
+/**
+ * The voucher as it prints on the receipt roll: the company, the value, the code as a QR and as a barcode. `printed`:
+ * the paper itself, with the company's print header and footer line; the screen shows the name alone.
+ */
+export function VoucherCard({ voucher, printed = false }: { voucher: GiftVoucherView; printed?: boolean }) {
   const i18n = useI18n();
   const { t } = i18n;
   const { settings } = useData();
@@ -160,7 +164,7 @@ export function VoucherCard({ voucher }: { voucher: GiftVoucherView }) {
   const bars = useMemo(() => barcodeFor(voucher.code), [voucher.code]);
   return (
     <div className="pos-voucher pos-receipt">
-      <div className="pos-r-center"><strong className="pos-r-company">{settings ? i18n.name(settings.companyName) : ''}</strong></div>
+      {printed ? <RollHeader /> : <div className="pos-r-center"><strong className="pos-r-company">{settings ? i18n.name(settings.companyName) : ''}</strong></div>}
       <div className="pos-r-center">{t('tu_gv')}</div>
       <div className="pos-r-center pos-voucher-value num">{i18n.money(voucher.amount, 'IQD')}</div>
       <div className="pos-r-center">
@@ -178,6 +182,7 @@ export function VoucherCard({ voucher }: { voucher: GiftVoucherView }) {
       )}
       {voucher.expiresOn && <div className="pos-r-center small">{t('tu_gvValidUntil', { d: i18n.date(voucher.expiresOn) })}</div>}
       <div className="pos-r-center small">{t('tu_gvKeep')}</div>
+      {printed && <RollFooter />}
     </div>
   );
 }

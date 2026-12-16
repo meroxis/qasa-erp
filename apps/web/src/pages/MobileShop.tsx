@@ -9,6 +9,7 @@ import {
 } from '../industry/mobile-api.ts';
 import { go, href } from '../router.ts';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 
 /**
  * Mobile shop (Pro): phones by IMEI or serial number — registered when they come in, named on the sale that took them,
@@ -614,14 +615,13 @@ export function RepairDetail({ id }: { id: string }) {
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
-  const { settings, reloadAccounts } = useData();
+  const { reloadAccounts } = useData();
   const { data, error, reload } = useLoad(() => mobileApi.repair(id), [id]);
   const [modal, setModal] = useState<'edit' | 'deliver' | 'cancel' | null>(null);
 
   if (error) return isAbsent(error) ? <NotAvailable /> : <ErrorBox error={error} />;
   if (!data) return null;
   const r = data;
-  const company = settings ? i18n.name(settings.companyName) : '';
 
   const done = async (message: string) => {
     setModal(null);
@@ -660,9 +660,10 @@ export function RepairDetail({ id }: { id: string }) {
       )}
 
       <div className="paper">
+        <PaperLetterhead />
         <div className="paper-head">
           <div style={{ flex: 1 }}>
-            <div className="company-line">{company}</div>
+            <CompanyLine />
             <div className="paper-title">{t('mob_ticketTitle')}</div>
             <div style={{ marginTop: 4 }}><RepairChip status={r.status} /></div>
           </div>
@@ -706,6 +707,7 @@ export function RepairDetail({ id }: { id: string }) {
           <div className="sig"><div className="muted small">{t('customer')}</div><div className="who">{r.party.name}</div></div>
           <div className="sig done"><div className="muted small">{t('sigCompany')}</div><div className="who">{r.createdBy}</div></div>
         </div>
+        <CompanyPrintFooter />
       </div>
 
       {modal === 'edit' && <RepairModal repair={r} onClose={() => setModal(null)} onDone={() => void done(t('saved'))} />}

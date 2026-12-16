@@ -1,8 +1,9 @@
-import { ErrorBox, Icon, useData, useLoad, usePageNav } from '../components.tsx';
+import { ErrorBox, Icon, useLoad, usePageNav } from '../components.tsx';
 import { useI18n, type Key } from '../i18n.ts';
 import { href } from '../router.ts';
 import { posApi, type Money2, type ShiftReport } from '../industry/pos-api.ts';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { money2, shiftTime } from './shared.ts';
 import { CashMoveList, cashMoveSums } from './CashMoves.tsx';
 import { DiffText } from './OpenShift.tsx';
@@ -12,7 +13,6 @@ import { DiffText } from './OpenShift.tsx';
 export function PosShiftReport({ id }: { id: string }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings } = useData();
   usePageNav({ key: 'pos_title', group: 'gSales', title: 'pos_shiftReport' });
   const { data: r, error } = useLoad<ShiftReport>(() => posApi.shift(id), [id]);
   if (error) return <ErrorBox error={error} />;
@@ -23,7 +23,7 @@ export function PosShiftReport({ id }: { id: string }) {
         <a className="btn" href={href('pos')}>{t('pos_backToRegister')}</a>
         <button type="button" className="btn primary" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('pos_print')}</button>
       </div>
-      <ShiftPaper r={r} company={settings ? i18n.name(settings.companyName) : ''} />
+      <ShiftPaper r={r} />
     </div>
   );
 }
@@ -35,32 +35,31 @@ export function PosShiftReport({ id }: { id: string }) {
 export function PosShiftReports({ ids }: { ids: string[] }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings } = useData();
   usePageNav({ key: 'pos_title', group: 'gSales', title: 'pos_shiftReport' });
   const { data, error } = useLoad<ShiftReport[]>(() => Promise.all(ids.map((id) => posApi.shift(id))), [ids.join(',')]);
   if (error) return <ErrorBox error={error} />;
   if (!data) return null;
-  const company = settings ? i18n.name(settings.companyName) : '';
   return (
     <div className="stack">
       <div className="row no-print">
         <a className="btn" href={href('day-close')}>{t('ux_backToDayClose')}</a>
         <button type="button" className="btn primary" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('ux_printAllZ', { n: i18n.int(data.length) })}</button>
       </div>
-      {data.map((r) => <div key={r.id} className="page-break-after"><ShiftPaper r={r} company={company} /></div>)}
+      {data.map((r) => <div key={r.id} className="page-break-after"><ShiftPaper r={r} /></div>)}
     </div>
   );
 }
 
-export function ShiftPaper({ r, company }: { r: ShiftReport; company: string }) {
+export function ShiftPaper({ r }: { r: ShiftReport }) {
   const i18n = useI18n();
   const { t } = i18n;
   const time = (iso: string | null) => shiftTime(i18n, iso);
   return (
       <div className="card pad stack paper">
+        <PaperLetterhead />
         <div className="paper-head">
           <div>
-            <div className="small muted">{company}</div>
+            <CompanyLine className="small muted" />
             <h2 style={{ margin: 0 }}>{r.status === 'open' ? t('pos_xReport') : t('pos_zReport')} — {r.number}</h2>
           </div>
           <span className={'chip ' + (r.status === 'open' ? 'info' : '')}>{r.status === 'open' ? t('pos_statusOpen') : t('pos_statusClosed')}</span>
@@ -124,6 +123,7 @@ export function ShiftPaper({ r, company }: { r: ShiftReport; company: string }) 
           </table>
         </div>
         <p className="small muted">{t('pos_returnsNote')}</p>
+        <CompanyPrintFooter />
       </div>
   );
 }

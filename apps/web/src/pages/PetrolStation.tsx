@@ -11,6 +11,7 @@ import {
   fuelApi, type DeliveryView, type DipView, type FuelSettings, type FuelSetupView, type FuelTypeView, type NozzleView, type PumpView, type ShiftSummary, type ShiftView, type TankView
 } from '../industry/fuel-api.ts';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 // the till's rows of expected and counted cash (.pos-r-row), shared by the shift's cash
 import '../pos.css';
 
@@ -420,6 +421,7 @@ export function FuelShiftSheet({ id }: { id: string }) {
           <button type="button" className="btn primary" onClick={() => setAgain(true)}>{t('ps_openAgain')}</button>
         )}
       </div>
+      <PaperLetterhead />
       <div className="card pad stack">
         <div className="row" style={{ alignItems: 'baseline', flexWrap: 'wrap' }}>
           <h2 style={{ margin: 0 }}>{t('ps_sheetTitle', { n: shift.number })}</h2>
@@ -521,6 +523,7 @@ export function FuelShiftSheet({ id }: { id: string }) {
       </div>
       <ErrorBox error={error} />
       {editable && <p className="muted small" style={{ margin: 0 }}>{t('ps_postingHelp')}</p>}
+      <CompanyPrintFooter />
       {reversing && (
         <ReverseModal title={t('ps_reverseTitle', { n: shift.number })} help={['ps_reverseHelp', 'ps_reverseShiftHelp']}
           onReverse={(reason) => fuelApi.reverseShift(shift.id, reason)} onClose={() => { setReversing(false); loaded.reload(); }} />
@@ -876,6 +879,7 @@ function Reports({ setup }: { setup: FuelSetupView }) {
         <span className="spacer" />
         <button type="button" className="btn" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('print')}</button>
       </div>
+      <PaperLetterhead />
       <ErrorBox error={report.error} />
       <div className="card pad stack">
         <h3 style={{ margin: 0 }}>{t('ps_reportFuels')} <span className="muted small num">{i18n.date(from)} — {i18n.date(to)}</span></h3>
@@ -938,6 +942,7 @@ function Reports({ setup }: { setup: FuelSetupView }) {
           </div>
         )}
       </div>
+      <CompanyPrintFooter />
     </div>
   );
 }
