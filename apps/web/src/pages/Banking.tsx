@@ -12,6 +12,7 @@ import { MAX_FILE_BYTES, parseCsv, readXlsx } from './Import.tsx';
 import { go, href } from '../router.ts';
 import { reverseDefaultDate } from '../industry/ReverseModal.tsx';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { Amount, dualText, useDual } from '../Amount.tsx';
 
 /**
@@ -546,13 +547,12 @@ export function ChequeDetail({ id }: { id: string }) {
   const i18n = useI18n();
   const { t } = i18n;
   usePageNav(NAV);
-  const { settings, plan } = useData();
+  const { plan } = useData();
   const mayBank = useMay()('banking');
   const cheque = useLoad(() => bankingApi.cheque(id), [id]);
   const [step, setStep] = useState<ChequeStep | null>(null);
   const c = cheque.data;
   if (!c) return <ErrorBox error={cheque.error} />;
-  const company = settings ? i18n.name(settings.companyName) : '';
   const waiting = c.entry && c.entry.status !== 'approved' && ['in_hand', 'pending'].includes(c.status);
 
   return (
@@ -570,9 +570,10 @@ export function ChequeDetail({ id }: { id: string }) {
       {waiting && <div className="alert info no-print">{t('bk_waitApproval')}</div>}
 
       <div className="paper">
+        <PaperLetterhead />
         <div className="paper-head">
           <div style={{ flex: 1 }}>
-            <div className="company-line">{company}</div>
+            <CompanyLine />
             <div className="paper-title">{t(c.direction === 'received' ? 'bk_receipt' : 'bk_issueVoucher')}</div>
             <div style={{ marginTop: 4 }}><span className={'chip ' + STATUS_CHIP[c.status]}>{t(statusKey(c.status))}</span></div>
           </div>
@@ -598,6 +599,7 @@ export function ChequeDetail({ id }: { id: string }) {
           <div style={{ minInlineSize: 200, borderBlockStart: '1px solid var(--line)', paddingBlockStart: 6, textAlign: 'center' }}>{t('bk_signReceiver')}</div>
           <div style={{ minInlineSize: 200, borderBlockStart: '1px solid var(--line)', paddingBlockStart: 6, textAlign: 'center' }}>{t('bk_signCompany')}</div>
         </div>
+        <CompanyPrintFooter />
         {!plan?.features.includes('noBranding') && <div className="made-with print-only">{t('madeWith')} · <span className="ltr">qasaerp.com</span></div>}
       </div>
 

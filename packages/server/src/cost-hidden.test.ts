@@ -257,7 +257,7 @@ beforeAll(async () => {
     '/api/consignment/settlements/preview': `supplierId=${supplierId}&currency=IQD&date=${today}`,
     '/api/clothing/reports': `from=${month}-01&to=${today}`,
     '/api/clothing/variants': `itemIds=${teaId}`,
-    '/api/restaurant/orders/:id/ticket': 'n=1'
+    '/api/restaurant/orders/:id/ticket': 'n=1', '/api/restaurant/print-pc': 'pc=pc-till-0001'
   });
   Object.assign(at, {
     scan: '/api/items?barcode=6260000000017', boxScan: '/api/items?barcode=6260000000024', search: `/api/items?q=tea&warehouseId=${warehouseId}`,

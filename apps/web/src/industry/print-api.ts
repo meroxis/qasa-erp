@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { PrintDesign, PrintDesigns, PrintDoc } from '@qasa/core';
 import { request } from '../api.ts';
+import { holdPrint } from './printing.ts';
 
 /** The print header (logo, address…) and the print designs: read once per visit and shared by every page that prints. */
 
@@ -36,6 +37,8 @@ function load(): void {
   loading = Promise.all([printApi.profile().catch(() => null), printApi.designs().catch(() => ({}))])
     .then(([profile, designs]) => { state = { profile, designs }; })
     .finally(() => notify());
+  // a paper printed the moment it is drawn (the payroll slips) waits for its header
+  holdPrint(loading);
 }
 
 /** After a change here (or to be sure of another person's change): asks again. */

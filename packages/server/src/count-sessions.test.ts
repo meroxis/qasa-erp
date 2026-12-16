@@ -57,7 +57,7 @@ const start = async () => {
   expect(res.statusCode, res.body).toBe(201);
   return res.json() as { id: string; lines: { itemId: string; countedMilli: number; bookMilli: number }[] };
 };
-const save = (id: string, counts: { itemId: string; countedMilli: number | null; unitCost?: number; add?: boolean }[], extra: object = {}) =>
+const save = (id: string, counts: { itemId: string; countedMilli: number | null; unitCost?: number; add?: boolean; again?: boolean }[], extra: object = {}) =>
   send('PUT', `/api/adjustments/counts/${id}`, { counts, ...extra });
 
 describe('stock count sessions', () => {
@@ -251,6 +251,43 @@ describe('a count limited to some categories and brands (1.1)', () => {
     const over = await save(session.id, [{ itemId: cableId, countedMilli: 1, add: true }]);
     expect(over.statusCode).toBe(400);
     expect((await send('GET', `/api/adjustments/counts/${session.id}`)).json().lines.find((l: { itemId: string }) => l.itemId === cableId).countedMilli).toBe(1e12);
+  });
+
+  it('2.1: an item sold between two shelves waits to be counted again: never a false shortage in the adjustment', async () => {
+    const session = await start();
+    const lineOf = async (itemId: string) => (await send('GET', `/api/adjustments/counts/${session.id}`)).json().lines.find((l: { itemId: string }) => l.itemId === itemId);
+    // shelf A has 12 of the 20 pipes; 3 of the others are sold; shelf B now has 5
+    await save(session.id, [{ itemId: pipeId, countedMilli: 12_000, add: true }, { itemId: cableId, countedMilli: 10_000, add: true }]);
+    expect((await lineOf(pipeId)).recount).toBe(false);
+    await sell(pipeId, 3_000);
+    await save(session.id, [{ itemId: pipeId, countedMilli: 5_000, add: true }]);
+    expect(await lineOf(pipeId)).toMatchObject({ countedMilli: 17_000, bookMilli: 20_000, recount: true });
+    // another shelf added does not clear it, and the count is not finished with it
+    await save(session.id, [{ itemId: pipeId, countedMilli: 0, add: true }]);
+    const refused = await send('POST', `/api/adjustments/counts/${session.id}/finish`, {});
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ error: 'count_again', details: { items: 1, codes: 'PIPE-1' } });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM stock_adjustments').get()).toEqual({ n: 0 });
+    // counted again, shelf by shelf: the first part starts it anew against today's books, the second adds to it
+    await save(session.id, [{ itemId: pipeId, countedMilli: 12_000, add: true, again: true }]);
+    expect(await lineOf(pipeId)).toMatchObject({ countedMilli: 12_000, bookMilli: 17_000, recount: false });
+    await save(session.id, [{ itemId: pipeId, countedMilli: 5_000, add: true, again: true }]);
+    expect(await lineOf(pipeId)).toMatchObject({ countedMilli: 17_000, bookMilli: 17_000, recount: false });
+    const done = (await send('POST', `/api/adjustments/counts/${session.id}/finish`, {})).json();
+    expect(done).toMatchObject({ adjustment: null, differences: 0 });
+  });
+
+  it('2.1: the whole quantity typed on the PC is the recount too; an item sold after its last shelf needs none', async () => {
+    const session = await start();
+    await save(session.id, [{ itemId: pipeId, countedMilli: 12_000, add: true }, { itemId: cableId, countedMilli: 10_000, add: true }]);
+    await sell(pipeId, 3_000);
+    await save(session.id, [{ itemId: pipeId, countedMilli: 4_000, add: true }]);
+    // all of it counted on the PC: 16 on the shelves, 17 in the books: one is missing
+    const typed = (await save(session.id, [{ itemId: pipeId, countedMilli: 16_000 }])).json();
+    expect(typed.lines.find((l: { itemId: string }) => l.itemId === pipeId)).toMatchObject({ bookMilli: 17_000, recount: false });
+    await sell(cableId, 2_000);
+    const done = (await send('POST', `/api/adjustments/counts/${session.id}/finish`, {})).json();
+    expect(done.adjustment.lines).toMatchObject([{ itemId: pipeId, qtyMilli: -1_000 }]);
   });
 
   it('2.1: an added part keeps the cost a surplus was given before', async () => {

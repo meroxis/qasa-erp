@@ -12,6 +12,7 @@ import { baseQty, factorOf, type LineUnit } from '../industry/units.ts';
 import { BatchInFields, BatchPick } from '../industry/BatchFields.tsx';
 import { reverseDefaultDate } from '../industry/ReverseModal.tsx';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { focusLineQty, ItemPicker, withAdded } from '../industry/QuickItemForm.tsx';
 
 import { transferOffer } from './transfer-offer.ts';
@@ -317,7 +318,7 @@ export function StockDocDetail({ id }: { id: string }) {
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
-  const { settings, reloadAccounts, seesCost } = useData();
+  const { reloadAccounts, seesCost } = useData();
   // 1.4: the unit cost and the value are not sent to someone who may not see cost: no such columns, no total
   const cost = seesCost !== false;
   const { data, error, reload } = useLoad(() => api.stockDoc(id), [id]);
@@ -329,7 +330,6 @@ export function StockDocDetail({ id }: { id: string }) {
   if (error) return <ErrorBox error={error} />;
   if (!data) return null;
   const d = data;
-  const company = settings ? i18n.name(settings.companyName) : '';
 
   async function act(fn: () => Promise<unknown>, message: string) {
     setBusy(true);
@@ -379,9 +379,10 @@ export function StockDocDetail({ id }: { id: string }) {
       {d.status === 'posted' && <div className="alert info no-print">{t('docPostedNote')}</div>}
 
       <div className="paper">
+        <PaperLetterhead />
         <div className="paper-head">
           <div style={{ flex: 1 }}>
-            <div className="company-line">{company}</div>
+            <CompanyLine />
             <div className="paper-title">{t(kindKey(d.kind))}</div>
             <div style={{ marginTop: 4 }} className="no-print"><InvoiceStatusChip status={d.status} /></div>
             {d.status === 'cancelled' && <div className="print-only" style={{ color: 'var(--bad)', fontWeight: 700 }}>{t('cancelled')}</div>}
@@ -437,6 +438,7 @@ export function StockDocDetail({ id }: { id: string }) {
           <div className="sig done"><div className="muted small">{t('preparedBy')}</div><div className="who">{d.createdBy}</div></div>
           <div className="sig"><div className="muted small">{t('warehouse')}</div><div className="who">&nbsp;</div></div>
         </div>
+        <CompanyPrintFooter />
       </div>
 
       {(d.entryId || d.cancelEntryId) && (

@@ -16,7 +16,7 @@ export const RESTAURANT_TEXT = {
     'چێشتخانە و کافێ پلانی Starter یان Pro یان Business پێویستە.'
   ],
   prn_kind_kitchen: ['بطاقات المطبخ (المطاعم)', 'Kitchen tickets (restaurants)', 'پسوولەی مەتبەخ (چێشتخانەکان)'],
-  prn_also_kitchen: ['ما يُرسَل إلى المطبخ من الطاولات والسفري.', 'What tables and takeaway send to the kitchen.', 'ئەوەی مێزەکان و بردنەوە دەینێرن بۆ مەتبەخ.'],
+  prn_also_kitchen: ['ما يُرسَل إلى المطبخ من الطاولات والسفري.', 'What tables and takeaway send to the kitchen.', 'ئەوەی مێزەکان و سەفەری دەینێرن بۆ مەتبەخ.'],
   prn_kind_grill: ['بطاقات المشويات (المطاعم)', 'Grill tickets (restaurants)', 'پسوولەی برژاندن (چێشتخانەکان)'],
   prn_also_grill: ['ما يُشوى، إن كان للمشويات مكانها.', 'What is grilled, where the grill is a station of its own.', 'ئەوەی دەبرژێنرێت، ئەگەر برژاندن شوێنی خۆی هەبێت.'],
   prn_kind_bar: ['بطاقات المشروبات (المطاعم)', 'Drinks tickets (restaurants)', 'پسوولەی خواردنەوە (چێشتخانەکان)'],
@@ -44,6 +44,30 @@ export const RESTAURANT_TEXT = {
   rs_tickets_print_help: ['تُطبع بطاقة لكل قسم على طابعته، وتظهر على شاشة المطبخ أيضاً.', 'Each station gets a ticket on its printer, and the kitchen screen shows it too.', 'هەر بەشێک پسوولەیەک لەسەر چاپکەرەکەی وەردەگرێت، و شاشەی مەتبەخش پیشانی دەدات.'],
   rs_tickets_screen: ['شاشة المطبخ فقط', 'Kitchen screen only', 'تەنها شاشەی مەتبەخ'],
   rs_tickets_screen_help: ['لا ورق: يرى الطباخ الطلبات على شاشة ويضغط «جاهز». «طباعة البطاقة مرة أخرى» تطبع حين تحتاجها.', 'No paper: the cook sees orders on a screen and presses Ready. “Print ticket again” still prints when you need it.', 'بێ کاغەز: چێشتلێنەر داواکارییەکان لەسەر شاشە دەبینێت و «ئامادەیە» دادەگرێت. «دووبارە چاپکردنی پسوولە» هێشتا چاپ دەکات کاتێک پێویستت بێت.'],
+  rs_phonesHere: ['هذا الحاسوب يطبع طلبات هواتف النُّدُل', 'This PC prints the orders waiters send by phone', 'ئەم کۆمپیوتەرە داواکارییەکانی مۆبایلی گارسۆنەکان چاپ دەکات'],
+  rs_phonesHereHelp: [
+    'اختر حاسوباً يبقى مفتوحاً وفيه طابعات المطبخ (الإعدادات ← الطابعات، بلا نافذة الطباعة). إن لم يكن هناك حاسوب يطبعها، يقول الهاتف ذلك للنادل.',
+    'Choose a PC that stays on and has the kitchen’s printers (Settings → Printers, without the print window). When no PC prints them, the phone tells the waiter so.',
+    'کۆمپیوتەرێک هەڵبژێرە کە کراوە بمێنێتەوە و چاپکەرەکانی مەتبەخی هەبێت (ڕێکخستنەکان ← چاپکەرەکان، بێ پەنجەرەی چاپکردن). ئەگەر هیچ کۆمپیوتەرێک چاپیان نەکات، مۆبایلەکە بە گارسۆنەکە دەڵێت.'
+  ],
+  rs_phonesOthers: ['يطبعها {n} حاسوب آخر.', 'Other PCs that print them: {n}.', 'کۆمپیوتەری تر کە چاپیان دەکەن: {n}.'],
+  rs_ticketFailed: ['لم تُطبع بطاقة {s} لـ{w} ({n}).', 'The {s} ticket for {w} ({n}) did not print.', 'پسوولەی {s} بۆ {w} ({n}) چاپ نەکرا.'],
+  rs_ticketAside: ['أخبرتُ المطبخ', 'I told the kitchen', 'بە مەتبەخم وت'],
+  rs_closedToday: ['أُغلقت اليوم', 'Closed today', 'ئەمڕۆ داخراون'],
+  rs_noneClosed: ['لم يُغلق أي طلب اليوم بعد.', 'No orders closed today yet.', 'ئەمڕۆ هێشتا هیچ داواکارییەک دانەخراوە.'],
+  rs_openOrders: ['الطلبات المفتوحة', 'Open orders', 'داواکارییە کراوەکان'],
+  rs_accountNeeds: ['على الحساب: اختر الزبون في تفاصيل الطلب أولاً.', 'On account: choose the customer in Order details first.', 'لەسەر حیساب: سەرەتا کڕیار لە وردەکاریی داواکاری هەڵبژێرە.'],
+  a_rs_print_pc: ['اختار حاسوباً يطبع طلبات الهواتف', 'Chose a PC to print the phones’ orders', 'کۆمپیوتەرێکی بۆ چاپکردنی داواکارییەکانی مۆبایل هەڵبژارد'],
+  err_rs_total_changed: [
+    'تغيّر المبلغ من {a} إلى {b} (بدأ عرض أو انتهى). لم يُسجل شيء: أخبر الزبون بالمبلغ الجديد ثم ادفع.',
+    'The sum changed from {a} to {b} (an offer began or ended). Nothing was booked: tell the customer the new sum, then pay.',
+    'بڕەکە لە {a} بوو بە {b} (ئۆفەرێک دەستی پێکرد یان کۆتایی هات). هیچ تۆمار نەکرا: بڕە نوێیەکە بە کڕیار بڵێ، پاشان پارە وەربگرە.'
+  ],
+  err_item_has_recipe: [
+    'هذا طبق له وصفة (أو بيع بكلفة مكوّناته): لا يُتابَع مخزونه. أضف مادة جديدة لما يُحفظ في المخزن.',
+    'This is a dish with a recipe (or sold at its ingredients’ cost): it keeps no stock of its own. Add a new item for what you keep in stock.',
+    'ئەمە خواردنێکە ڕەچەتەی هەیە (یان بە تێچووی پێکهاتەکانی فرۆشراوە): کۆگای خۆی نییە. بۆ ئەوەی لە کۆگا دەیهێڵیتەوە کاڵایەکی نوێ زیاد بکە.'
+  ],
   rs_stationsTitle: ['أي قسم يُحضِّر كل فئة', 'Which station makes each category', 'کام بەش هەر پۆلێک ئامادە دەکات'],
   rs_stationsHelp: ['كل فئة لم تُغيَّر تذهب إلى المطبخ. لكل قسم بطاقته وطابعته (الإعدادات ← الطابعات).', 'A category left as it is goes to the kitchen. Each station has its own ticket and printer (Settings → Printers).', 'هەر پۆلێک نەگۆڕدرابێت دەچێتە مەتبەخ. هەر بەشێک پسوولە و چاپکەری خۆی هەیە (ڕێکخستنەکان ← چاپکەرەکان).'],
   rs_noCategories: ['لا توجد فئات بعد: كل الأطباق تذهب إلى المطبخ.', 'No categories yet: every dish goes to the kitchen.', 'هێشتا هیچ پۆلێک نییە: هەموو خواردنەکان دەچنە مەتبەخ.'],

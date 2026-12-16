@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { localDay } from '@qasa/core';
 import { ErrorBox, Icon, Modal, useLoad, usePageNav, useToast } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { href } from '../router.ts';
@@ -79,7 +80,7 @@ export function Companies() {
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div style={{ minWidth: 0 }}>
                 <strong className="bidi">{c.name}</strong>
-                <div className="small muted">{t('co_since', { d: i18n.date(c.createdAt.slice(0, 10)) })}</div>
+                <div className="small muted">{t('co_since', { d: i18n.date(localDay(c.createdAt)) })}</div>
               </div>
               {c.current && <span className="chip ok">{t('co_current')}</span>}
               {c.waiting && <span className="chip warn" title={t('co_waitingHint')}>{t('co_waiting')}</span>}

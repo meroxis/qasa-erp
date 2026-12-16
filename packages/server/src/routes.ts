@@ -775,7 +775,7 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
   app.post('/api/auth/password', async (req) => {
     notInDemo();
     const body = parse(z.object({ current: z.string().max(200).optional(), password: z.string().max(200) }), req.body);
-    await changeOwnPassword(db, actorOf(req), body.current, body.password, cookie(req, SESSION_COOKIE));
+    await changeOwnPassword(db, actorOf(req), body.current, body.password, cookie(req, SESSION_COOKIE), req.source);
     return { ok: true };
   });
   app.put('/api/auth/signin', async (req) => {

@@ -6,6 +6,7 @@ import { useI18n, type Key } from '../i18n.ts';
 import { go, href } from '../router.ts';
 import { DOSAGE_FORMS, pharmacyApi, type ControlledLine, type DosageForm, type MedicineView, type PharmaDetails } from '../industry/pharmacy-api.ts';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { ExpiryChip } from './Expiry.tsx';
 import { unitName } from './Items.tsx';
 
@@ -203,6 +204,7 @@ export function NearExpiry() {
         <a className="btn" href={href('expiry')}><Icon name="clock" size={16} />{t('ex_title')}</a>
         <button type="button" className="btn" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('print')}</button>
       </div>
+      <PaperLetterhead />
       <ErrorBox error={list.error} />
       <div className="card">
         {list.data && rows.length === 0 && <EmptyState compact icon="clock" title={t('ex_none')} text="" />}
@@ -224,6 +226,7 @@ export function NearExpiry() {
           </table>
         )}
       </div>
+      <CompanyPrintFooter />
     </div>
   );
 }
@@ -251,6 +254,7 @@ function ControlledLog({ admin }: { admin: boolean }) {
         <button type="button" className="btn" disabled={!rows.length} onClick={exportCsv}><Icon name="download" size={16} />{t('exportExcel')}</button>
         <button type="button" className="btn" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('print')}</button>
       </div>
+      <PaperLetterhead />
       <ErrorBox error={list.error} />
       <div className="card">
         {list.data && rows.length === 0 && <EmptyState compact icon="pill" title={t('ph_controlledLog')} text="" />}
@@ -279,6 +283,7 @@ function ControlledLog({ admin }: { admin: boolean }) {
           </table>
         )}
       </div>
+      <CompanyPrintFooter />
       {editing && <ControlledRecord lines={[editing]} correcting={controlledAction(editing, admin) === 'correct'} onDone={() => { setEditing(null); list.reload(); }} />}
     </div>
   );

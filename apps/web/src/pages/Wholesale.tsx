@@ -31,13 +31,6 @@ const NAV = { key: 'ws_title' as Key, group: 'gIndustry' as Key };
 const WEEKDAYS: Key[] = ['ws_weekday0', 'ws_weekday1', 'ws_weekday2', 'ws_weekday3', 'ws_weekday4', 'ws_weekday5', 'ws_weekday6'];
 const OUTCOMES: WsOutcome[] = ['order', 'no_order', 'closed', 'collected'];
 
-/** the company's name in the reader's language, for the top of a printed paper */
-function useCompany(): string {
-  const i18n = useI18n();
-  const { settings } = useData();
-  return settings ? i18n.name(settings.companyName) : '';
-}
-
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="field"><span>{label}</span>{children}</label>;
 }
@@ -129,7 +122,6 @@ function WholesalePage({ tab: asked = 'day' }: { tab?: WholesaleTab }) {
 function Day({ reps }: { reps: RepView[] }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const company = useCompany();
   const [repId, setRepId] = useState(reps[0]!.id);
   const [date, setDate] = useState(todayIso());
   const day = useLoad(() => wholesaleApi.day(repId, date), [repId, date]);
@@ -183,7 +175,7 @@ function Day({ reps }: { reps: RepView[] }) {
       )}
       {day.data && day.data.stops.length > 0 && (
         <PrintPart id="ws-route">
-          <Paper company={company} title={t('ux_routeSheet')} sub={`${reps.find((r) => r.id === repId)?.name ?? ''} · ${i18n.date(date)} · ${t(WEEKDAYS[day.data.weekday]!)}`}>
+          <Paper title={t('ux_routeSheet')} sub={`${reps.find((r) => r.id === repId)?.name ?? ''} · ${i18n.date(date)} · ${t(WEEKDAYS[day.data.weekday]!)}`}>
             <table>
               <thead><tr><th>#</th><th>{t('ws_shop')}</th><th className="num">{t('ws_balance')}</th><th>{t('ux_orderNote')}</th><th>{t('ux_collectedNote')}</th></tr></thead>
               <tbody>
@@ -365,7 +357,6 @@ function OrderActions({ order, onDone }: { order: OrderView; onDone(): void }) {
 function Orders({ reps }: { reps: RepView[] }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const company = useCompany();
   const [status, setStatus] = useState<WsOrderStatus | ''>('');
   const list = useLoad(() => wholesaleApi.orders(status ? { status } : {}), [status]);
   const [editing, setEditing] = useState<OrderView | 'new' | null>(null);
@@ -405,7 +396,7 @@ function Orders({ reps }: { reps: RepView[] }) {
                   <td>
                     <div className="row" style={{ gap: 6 }}><OrderActions order={o} onDone={list.reload} /><PrintPartButton id={`ws-order-${o.id}`} /></div>
                     <PrintPart id={`ws-order-${o.id}`}>
-                      <Paper company={company} title={`${t('ux_salesOrder')} ${o.number}`} sub={`${o.partyName} · ${i18n.date(o.date)}${o.repName ? ` · ${o.repName}` : ''}`}>
+                      <Paper title={`${t('ux_salesOrder')} ${o.number}`} sub={`${o.partyName} · ${i18n.date(o.date)}${o.repName ? ` · ${o.repName}` : ''}`}>
                         <table>
                           <thead><tr><th>{t('item')}</th><th className="num">{t('qty')}</th><th className="num">{t('unitPrice')}</th><th className="num">{t('amount')}</th></tr></thead>
                           <tbody>
@@ -433,7 +424,6 @@ function Orders({ reps }: { reps: RepView[] }) {
 function Vans({ reps }: { reps: RepView[] }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const company = useCompany();
   const { permissions, seesBooks } = useData();
   const stock = !!permissions?.includes('admin') || !!permissions?.includes('stock');
   const [repId, setRepId] = useState(reps[0]!.id);
@@ -458,7 +448,7 @@ function Vans({ reps }: { reps: RepView[] }) {
       <div className="row" style={{ gap: 8 }}><h3 style={{ margin: 0 }}>{t('ws_vanDay')}</h3>{d && d.rows.length > 0 && <PrintPartButton id="ws-van" label={t('ux_printVan')} />}</div>
       {d && d.rows.length > 0 && (
         <PrintPart id="ws-van">
-          <Paper company={company} title={t('ux_vanSheet')} sub={`${reps.find((r) => r.id === repId)?.name ?? ''} · ${i18n.date(date)}`}>
+          <Paper title={t('ux_vanSheet')} sub={`${reps.find((r) => r.id === repId)?.name ?? ''} · ${i18n.date(date)}`}>
             <table>
               <thead><tr><th>{t('item')}</th><th className="num">{t('ux_vanOpening')}</th><th className="num">{t('ux_vanLoaded')}</th><th className="num">{t('ux_vanUnloaded')}</th><th className="num">{t('ux_vanSold')}</th><th className="num">{t('ux_vanExpected')}</th><th className="num">{t('ws_counted')}</th></tr></thead>
               <tbody>
@@ -644,7 +634,6 @@ function HandOverForm({ repId, settings, onClose }: { repId: string; settings: W
 function Money({ reps, settings }: { reps: RepView[]; settings: WsSettings | null }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const company = useCompany();
   const { seesBooks, permissions } = useData();
   const office = seesBooks !== false || !!permissions?.includes('admin');
   const [repId, setRepId] = useState(reps[0]!.id);
@@ -687,7 +676,7 @@ function Money({ reps, settings }: { reps: RepView[]; settings: WsSettings | nul
                     {c.mayCancel && <button type="button" className="btn small ghost no-print" onClick={() => void takeBack(() => wholesaleApi.cancelCollection(c.id))}>{t('ws_takeBack')}</button>}
                     <PrintPartButton id={`ws-col-${c.id}`} />
                     <PrintPart id={`ws-col-${c.id}`}>
-                      <Paper company={company} title={`${t('ux_collectionReceipt')} ${c.number}`} sub={i18n.date(c.date)}>
+                      <Paper title={`${t('ux_collectionReceipt')} ${c.number}`} sub={i18n.date(c.date)}>
                         <p>{t('ux_receivedFrom', { p: c.partyName, a: i18n.money(c.amount, c.currency) })}</p>
                         {c.notes && <p>{c.notes}</p>}
                         <p className="small">{t('ux_signRep')}: {c.repName} ____________</p>

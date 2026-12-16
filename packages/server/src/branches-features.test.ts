@@ -111,6 +111,30 @@ describe('branches and the 2.0 features', () => {
     expect((await get(`/api/consignment/docs/${mine.json().id}`, sam)).statusCode).toBe(200);
   });
 
+  it("till returns: another branch's till sale is not found, read back or paid back from this branch's drawer (2.0.1)", async () => {
+    for (const warehouseId of [hq, erbil]) {
+      const doc = await made(await post('/api/stock-docs', { kind: 'opening', date: '2026-01-01', warehouseId, counterAccountCode: '21', lines: [{ itemId: breadId, qtyMilli: 100_000, unitCost: 100 }] }, owner));
+      await made(await post(`/api/stock-docs/${doc.id}/post`, {}, owner));
+    }
+    const shiftAt = async (register: string, cashAccountCode: string, warehouseId: string, h: Headers) => (await made(await post('/api/pos/shifts', { register, cashAccountCode, warehouseId, openingCash: 0 }, h))).id as string;
+    const sale = async (shift: string, h: Headers) => (await made(await post(`/api/pos/shifts/${shift}/sales`, { currency: 'IQD', discount: 0, lines: [{ itemId: breadId, qtyMilli: 4_000, unitPrice: 250 }] }, h))).invoice as { id: string; number: string };
+    const atHq = await sale(await shiftAt('HQ', '1811', hq, owner), owner);
+    const mine = await shiftAt('ERB', '1812', erbil, sam);
+    const own = await sale(mine, sam);
+    const lines = [{ lineNo: 1, qtyMilli: 1_000 }];
+    for (const q of [atHq.number, atHq.id]) {
+      const r = await get(`/api/pos/shifts/${mine}/sale?q=${encodeURIComponent(q)}`, sam);
+      expect(r.statusCode, r.body).toBe(404);
+      expect(r.json()).toEqual({ error: 'pos_return_sale_not_found', details: null });
+    }
+    expect((await post(`/api/pos/shifts/${mine}/returns`, { invoiceId: atHq.id, lines }, sam)).json()).toMatchObject({ error: 'pos_return_sale_not_found' });
+    expect((await post(`/api/clothing/shifts/${mine}/exchange`, { invoiceId: atHq.id, back: lines }, sam)).json()).toMatchObject({ error: 'pos_return_sale_not_found' });
+    // their own branch's sale, and the whole company's for the owner, as before
+    expect((await get(`/api/pos/shifts/${mine}/sale?q=${own.number}`, sam)).json()).toMatchObject({ id: own.id });
+    expect((await post(`/api/pos/shifts/${mine}/returns`, { invoiceId: own.id, lines }, sam)).statusCode).toBe(201);
+    expect((await get(`/api/pos/shifts/${mine}/sale?q=${atHq.number}`, owner)).json()).toMatchObject({ id: atHq.id });
+  });
+
   it("gold: another branch's documents by id and in the list; the gold on hand and owed are the whole company's", async () => {
     const ring = (await made(await post('/api/items', { code: 'RING', name: { ar: 'خاتم', en: 'Ring', ku: 'ئەنگوستیلە' }, unit: 'piece', salePrice: 0, saleCurrency: 'IQD' }, owner))).id;
     await made(await put(`/api/gold/items/${ring}`, { weightMg: 5000, karat: 21, makingKind: 'gram', makingAmount: 5_000 }, owner));

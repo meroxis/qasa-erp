@@ -570,7 +570,7 @@ export function withUnits(db: Db, input: InvoiceRequest): InvoiceInput {
   return { ...input, lines: resolveLines(db, input.lines) } as InvoiceInput;
 }
 
-function assertInvoice(db: Db, input: InvoiceInput): void {
+function assertInvoice(db: Db, input: InvoiceInput, gone?: ReadonlySet<string>): void {
   const errors: { code: string; line?: number; period?: string }[] = validateInvoice(input);
   if (input.partyId) {
     const party = db.prepare('SELECT type, active FROM parties WHERE id = ?').get(input.partyId) as { type: string; active: number } | undefined;
@@ -587,7 +587,7 @@ function assertInvoice(db: Db, input: InvoiceInput): void {
     const find = db.prepare('SELECT id, track_stock, active FROM items WHERE id = ?');
     input.lines.forEach((l, i) => {
       const item = find.get(l.itemId) as ItemInfo | undefined;
-      if (!item || item.active !== 1) errors.push({ code: 'item_invalid', line: i + 1 });
+      if (!item || (item.active !== 1 && !gone?.has(l.itemId))) errors.push({ code: 'item_invalid', line: i + 1 });
       else if (input.kind === 'purchase' && item.track_stock !== 1) errors.push({ code: 'item_not_stock', line: i + 1 });
       else errors.push(...lineBatchErrors(db, l.itemId, l, i + 1));
     });
@@ -607,6 +607,8 @@ export interface DraftOptions {
   offersAt?: Date | undefined;
   /** the day the offers are those of, when it is not the invoice's own date: a delivery order's, delivered on a later day */
   offersOn?: string | undefined;
+  /** items sold though they are switched off now: the goods had already left (a delivery on its way, a sale a cut-off till kept, a restaurant's order the kitchen is cooking) */
+  goneItems?: ReadonlySet<string> | undefined;
 }
 
 function writeDraft(db: Db, id: string, input: InvoiceInput, opts: DraftOptions = {}): void {
@@ -648,7 +650,7 @@ function writeDraft(db: Db, id: string, input: InvoiceInput, opts: DraftOptions 
 
 export function createInvoice(db: Db, raw: InvoiceInput | InvoiceRequest, user: string, opts: DraftOptions = {}): InvoiceView {
   const input = normalize(withUnits(db, raw as InvoiceRequest));
-  assertInvoice(db, input);
+  assertInvoice(db, input, opts.goneItems);
   const id = randomUUID();
   transaction(db, () => {
     const now = new Date().toISOString();
@@ -736,6 +738,8 @@ export function onlinePaidAmount(db: Db, invoiceId: string): number {
 export function postInvoice(
   db: Db, id: string, user: string,
   opts: { settledNow?: number; allowExpired?: boolean; split?: readonly SalePart[]; loyaltyPoints?: number | undefined; offersAt?: Date | undefined; offersOn?: string | undefined;
+    /** see DraftOptions */
+    goneItems?: ReadonlySet<string> | undefined;
     /** over the customer's credit limit, allowed: a till's credit sale a supervisor approved by PIN (till-rules.ts), or a
      * wholesale order approved with a warning or an admin's override (wholesale.ts) */
     overLimit?: boolean | undefined } = {}
@@ -748,7 +752,7 @@ export function postInvoice(
   // money already taken online for this order is on the customer's account: posted as cash too, it would be taken twice
   if (view.kind === 'sale' && (view.payment !== 'credit' || opts.split?.length) && onlinePaidAmount(db, id) > 0) throw conflict('invoice_has_online_payments');
   const input = storedInput(view);
-  assertInvoice(db, input);
+  assertInvoice(db, input, opts.goneItems);
   const accounts = getPostingAccounts(db);
   const warehouseAccount = (db.prepare('SELECT account_code FROM warehouses WHERE id = ?').get(view.warehouseId) as { account_code: string }).account_code;
   const party = view.partyId ? getParty(db, view.partyId) : null;
@@ -799,26 +803,29 @@ export function postInvoice(
     const errors: { code: string; line: number; available: number }[] = [];
     // 2.1: a dish with a recipe takes its ingredients (recipes.ts); its cost is theirs
     const recipes = recipesOf(db, view.lines.filter((l) => !l.trackStock).map((l) => l.itemId));
+    // the items sold on their own first: they need their whole quantity in stock, while a dish takes what there is of
+    // each ingredient. So a dish and its ingredient on one sale go through whatever order their lines are in
     view.lines.forEach((l, i) => {
-      if (!l.trackStock) {
-        const parts = recipes.get(l.itemId);
-        if (!parts) { lineCosts.push(null); return; }
-        const takes = takeIngredients(parts, l.qtyMilli, stock, (itemId) => stockOf(db, itemId, view.warehouseId));
-        for (const t of takes) {
-          moves.push({ itemId: t.itemId, qtyMilli: -t.qtyMilli, value: -t.value });
-          recipeTakes.push({ lineNo: i + 1, ...t });
-        }
-        lineCosts.push(takes.reduce((sum, t) => sum + t.value, 0));
-        return;
-      }
+      if (!l.trackStock) return;
       const s = stock.get(l.itemId) ?? stockOf(db, l.itemId, view.warehouseId);
       if (s.qtyMilli < l.qtyMilli) errors.push({ code: 'stock_insufficient', line: i + 1, available: Math.max(0, s.qtyMilli) });
       const cost = costOut(s.qtyMilli, s.value, l.qtyMilli);
       stock.set(l.itemId, { qtyMilli: s.qtyMilli - l.qtyMilli, value: s.value - cost });
-      lineCosts.push(cost);
+      lineCosts[i] = cost;
       moves.push({ itemId: l.itemId, qtyMilli: -l.qtyMilli, value: -cost });
     });
     if (errors.length) throw invalid(errors);
+    view.lines.forEach((l, i) => {
+      if (l.trackStock) return;
+      const parts = recipes.get(l.itemId);
+      if (!parts) { lineCosts[i] = null; return; }
+      const takes = takeIngredients(parts, l.qtyMilli, stock, (itemId) => stockOf(db, itemId, view.warehouseId));
+      for (const t of takes) {
+        moves.push({ itemId: t.itemId, qtyMilli: -t.qtyMilli, value: -t.value });
+        recipeTakes.push({ lineNo: i + 1, ...t });
+      }
+      lineCosts[i] = takes.reduce((sum, t) => sum + t.value, 0);
+    });
     const taken = new Map<string, number>();
     const batchErrors: BatchError[] = [];
     view.lines.forEach((l, i) => {

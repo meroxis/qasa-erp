@@ -14,6 +14,8 @@ import { ReverseModal } from '../industry/ReverseModal.tsx';
 // the 80 mm receipt styles of the point of sale (.pos-receipt …), shared by the collector's receipt
 import '../pos.css';
 import { printAlone, printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
+import { RollFooter, RollHeader } from '../pos/RollPaper.tsx';
 
 /**
  * المولدات الأهلية (Pro): subscribers by amps on the normal or the 24-hour golden line, a monthly bill for everyone in
@@ -273,12 +275,11 @@ function printReceipt() {
 function ReceiptPrint({ c }: { c: CollectionView }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings, plan } = useData();
-  const company = settings ? i18n.name(settings.companyName) : '';
+  const { plan } = useData();
   return createPortal(
     <div className="pos-receipt-host" dir={i18n.dir} lang={i18n.lang === 'ku' ? 'ckb' : i18n.lang}>
       <div className="pos-receipt">
-        <div className="pos-r-center pos-r-company"><strong>{company}</strong></div>
+        <RollHeader />
         <div className="pos-r-center">{t('gen_receiptTitle')}</div>
         <div className="pos-r-sep" />
         <div className="pos-r-row"><span>{t('gen_receiptNo')}</span><span className="ltr">{c.number}</span></div>
@@ -290,6 +291,7 @@ function ReceiptPrint({ c }: { c: CollectionView }) {
         <div className="pos-r-row"><span>{t('gen_stillOwed')}</span><span>{i18n.money(Math.max(c.balance, 0), 'IQD')}</span></div>
         <div className="pos-r-sep" />
         <div className="pos-r-center small">{t('gen_receiptThanks')}</div>
+        <RollFooter />
         {!plan?.features.includes('noBranding') && <div className="pos-r-center small">Qasa ERP</div>}
       </div>
     </div>,
@@ -664,7 +666,6 @@ export function GenRun({ id }: { id: string }) {
   useEffect(() => { if (run) { setNormal(run.priceNormal); setGolden(run.priceGolden); } }, [run]);
   if (error) return <Unavailable error={error} />;
   if (!run) return null;
-  const company = settings ? i18n.name(settings.companyName) : '';
 
   async function act(fn: () => Promise<unknown>, message: Key) {
     setBusy(true);
@@ -710,7 +711,8 @@ export function GenRun({ id }: { id: string }) {
           onReverse={(date) => void act(async () => { await generatorsApi.reverseRun(run.id, { date }); setReversing(false); }, 'gen_reversedDone')} />
       )}
       <div className="card pad stack">
-        <div className="print-only company-line">{company}</div>
+        <PaperLetterhead />
+        <CompanyLine printOnly />
         <div className="row" style={{ alignItems: 'baseline', flexWrap: 'wrap' }}>
           <h2 style={{ margin: 0 }}>{t('gen_monthTitle', { p: i18n.digitsOf(run.period) })}</h2>
           <span className={'chip ' + RUN_CHIP[run.status]}>{t(`gen_run_${run.status}`)}</span>
@@ -751,6 +753,7 @@ export function GenRun({ id }: { id: string }) {
           </table>
         </div>
       </div>
+      <CompanyPrintFooter />
     </div>
   );
 }
@@ -793,7 +796,8 @@ function Debts({ summary }: { summary: GenSummary | null }) {
       </div>
       <ErrorBox error={error} />
       <div className="card pad">
-        <div className="print-only company-line">{company}</div>
+        <PaperLetterhead />
+        <CompanyLine printOnly />
         <div className="row" style={{ alignItems: 'baseline' }}>
           <h3 style={{ margin: 0 }}>{min >= 1 ? t('gen_cutOffTitle', { n: i18n.int(min) }) : t('gen_debtsTitle')}</h3>
           <span className="spacer" />

@@ -90,6 +90,9 @@ describe('the room', () => {
     expect((await call('POST', '/api/restaurant/tables', { areaId: terrace.json().id, name: '4', seats: 6 })).statusCode).toBe(201);
     const floor = (await call('GET', '/api/restaurant/floor')).json();
     expect(floor.areas.map((a: { tables: unknown[] }) => a.tables.length)).toEqual([4, 2, 1]);
+    // every area switched off (a café that stopped serving at tables): the room is still there to switch on again
+    for (const a of floor.areas) expect((await call('PUT', `/api/restaurant/areas/${a.id}`, { name: a.name, active: false })).statusCode).toBe(200);
+    expect((await call('GET', '/api/restaurant/floor')).json()).toMatchObject({ areas: [], rooms: 3 });
   });
 });
 
@@ -164,7 +167,7 @@ describe('orders and the kitchen', () => {
     expect(merged.lines.map((l: { code: string; ticket: number }) => [l.code, l.ticket])).toEqual([['TEA', 1], ['KEBAB', 2]]);
     expect((await call('GET', `/api/restaurant/orders/${a.id}`)).json()).toMatchObject({ status: 'cancelled', cancelReason: `merged:${b.number}` });
     // the kitchen has some of it: only a supervisor cancels it (the owner here is an admin)
-    expect((await call('POST', `/api/restaurant/orders/${b.id}/cancel`, { reason: 'Left' })).json()).toMatchObject({ status: 'cancelled' });
+    expect((await call('POST', `/api/restaurant/orders/${b.id}/cancel`, { reason: 'Left' })).json()).toMatchObject({ order: { status: 'cancelled' }, tickets: [{ type: 'cancel', ticket: 1 }, { type: 'cancel', ticket: 2 }] });
     const floor = (await call('GET', '/api/restaurant/floor')).json();
     expect(floor.areas[0].tables.every((t: { order: unknown }) => t.order === null)).toBe(true);
   });

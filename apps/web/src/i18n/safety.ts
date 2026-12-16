@@ -103,6 +103,20 @@ export const SAFETY_TEXT = {
     'For a counted item: the book quantity at the moment it was first counted.',
     'بۆ کاڵایەکی جەردکراو: بڕی دەفتەر لەو ساتەی یەکەم جار جەرد کرا.'
   ],
+  // 2.1: an item whose stock changed between two of its shelves (it sold while the count went on)
+  adj_recount: ['بيع منها أثناء الجرد: أعِد عدّها كلها', 'Sold during the count: count all of it again', 'لە کاتی جەرددا فرۆشرا: هەمووی دووبارە بژمێرە'],
+  adj_recountN: ['{n} مادة تغيّر مخزونها بين رف وآخر: أعِد عدّها قبل إنهاء الجرد.', '{n} items changed in stock between one shelf and the next: count them again before you finish.', 'بڕی {n} کاڵا لە نێوان ڕەفێک و ڕەفێکی تردا گۆڕا: پێش تەواوکردنی جەرد دووبارە بیانژمێرە.'],
+  adj_recountN__one: ['مادة واحدة تغيّر مخزونها بين رف وآخر: أعِد عدّها قبل إنهاء الجرد.', 'One item changed in stock between one shelf and the next: count it again before you finish.', 'بڕی یەک کاڵا لە نێوان ڕەفێک و ڕەفێکی تردا گۆڕا: پێش تەواوکردنی جەرد دووبارە بیژمێرە.'],
+  err_count_again__one: [
+    'تغيّر مخزون مادة بين رف وآخر أثناء الجرد ({c})؛ أعِد عدّها كلها ثم أنهِ الجرد.',
+    'The stock of an item changed between one shelf and the next during the count ({c}); count all of it again, then finish.',
+    'لە کاتی جەرددا بڕی کاڵایەک لە نێوان ڕەفێک و ڕەفێکی تردا گۆڕا ({c})؛ هەمووی دووبارە بژمێرە، پاشان جەرد تەواو بکە.'
+  ],
+  err_count_again: [
+    'تغيّر مخزون {n} مادة بين رف وآخر أثناء الجرد ({c})؛ أعِد عدّها كلها ثم أنهِ الجرد.',
+    'The stock of {n} items changed between one shelf and the next during the count ({c}); count all of each again, then finish.',
+    'لە کاتی جەرددا بڕی {n} کاڵا لە نێوان ڕەفێک و ڕەفێکی تردا گۆڕا ({c})؛ هەمووی دووبارە بژمێرە، پاشان جەرد تەواو بکە.'
+  ],
   adj_frozenNow: ['في الدفاتر الآن: {n}', 'In the books now: {n}', 'ئێستا لە دەفتەردا: {n}'],
   adj_countClosedElsewhere: [
     'أُنهي هذا الجرد أو أُلغي على حاسوب آخر، لذا لم تُحفظ آخر التغييرات التي أُجريت هنا. تعرض الصفحة الآن المخزن من جديد.',

@@ -723,6 +723,11 @@ export interface CountSessionLine {
   bookMilli: number;
   unitCost: number | null;
   countedAt: string;
+  /**
+   * 2.1: the stock changed between two shelves of it (it sold, or came in), so what was added up no longer stands
+   * against the book quantity frozen at the first: it is counted again, whole, before the count is finished.
+   */
+  recount: boolean;
 }
 
 export interface CountSession {
@@ -754,9 +759,9 @@ function loadCount(db: Db, id: string): CountRow {
 
 export function getCountSession(db: Db, id: string): CountSession {
   const r = loadCount(db, id);
-  const lines = (db.prepare('SELECT item_id, counted_milli, book_milli, unit_cost, counted_at FROM stock_count_lines WHERE count_id = ? ORDER BY counted_at, item_id').all(id) as
-    { item_id: string; counted_milli: number; book_milli: number; unit_cost: number | null; counted_at: string }[])
-    .map((l) => ({ itemId: l.item_id, countedMilli: Number(l.counted_milli), bookMilli: Number(l.book_milli), unitCost: l.unit_cost === null ? null : Number(l.unit_cost), countedAt: l.counted_at }));
+  const lines = (db.prepare('SELECT item_id, counted_milli, book_milli, unit_cost, counted_at, recount FROM stock_count_lines WHERE count_id = ? ORDER BY counted_at, item_id').all(id) as
+    { item_id: string; counted_milli: number; book_milli: number; unit_cost: number | null; counted_at: string; recount: number }[])
+    .map((l) => ({ itemId: l.item_id, countedMilli: Number(l.counted_milli), bookMilli: Number(l.book_milli), unitCost: l.unit_cost === null ? null : Number(l.unit_cost), countedAt: l.counted_at, recount: Number(l.recount) === 1 }));
   return {
     id: r.id, warehouseId: r.warehouse_id, date: r.date, notes: r.notes ?? '', full: Number(r.count_all) === 1, status: r.status,
     adjustmentId: r.adjustment_id, createdBy: r.created_by, updatedBy: r.updated_by, updatedAt: r.updated_at, lines, scope: scopeOf(r.scope)
@@ -812,13 +817,16 @@ const MAX_COUNTED_MILLI = 1e12;
  * one counted before keeps the quantity frozen then. `countedMilli: null` takes an item off the count (counted again
  * later, it is frozen again then). 2.1: `add` puts the quantity on top of what the count already has for the item
  * (one shelf of it, counted by one person, then another shelf, perhaps by someone else on another phone): added here,
- * inside the save, so two phones that send at once both count.
+ * inside the save, so two phones that send at once both count. Added after the item's stock changed since it was frozen
+ * (a sale between two shelves: nobody can tell from which), the item waits to be counted again; a whole quantity for it
+ * (not `add`) is that recount, and freezes the book quantity anew. `again`: such a recount sent from a phone, whole the
+ * first time and added to as usual if another phone's recount came before it.
  */
 export function saveCountLines(
   db: Db, id: string,
   input: {
     date?: string | undefined; notes?: string | undefined; full?: boolean | undefined;
-    counts: { itemId: string; countedMilli: number | null; unitCost?: number | undefined; add?: boolean | undefined }[];
+    counts: { itemId: string; countedMilli: number | null; unitCost?: number | undefined; add?: boolean | undefined; again?: boolean | undefined }[];
   },
   actor: Actor
 ): CountSession {
@@ -843,22 +851,26 @@ export function saveCountLines(
     // checked again inside: another PC may have finished or discarded it meanwhile
     assertOpen(loadCount(db, id), 'edit');
     const now = new Date().toISOString();
-    const existing = db.prepare('SELECT counted_milli, unit_cost FROM stock_count_lines WHERE count_id = ? AND item_id = ?');
+    const existing = db.prepare('SELECT counted_milli, unit_cost, book_milli, recount FROM stock_count_lines WHERE count_id = ? AND item_id = ?');
     const insert = db.prepare('INSERT INTO stock_count_lines (count_id, item_id, counted_milli, book_milli, unit_cost, counted_at) VALUES (?, ?, ?, ?, ?, ?)');
-    const update = db.prepare('UPDATE stock_count_lines SET counted_milli = ?, unit_cost = ?, counted_at = ? WHERE count_id = ? AND item_id = ?');
+    const update = db.prepare('UPDATE stock_count_lines SET counted_milli = ?, unit_cost = ?, counted_at = ?, book_milli = ?, recount = ? WHERE count_id = ? AND item_id = ?');
     const remove = db.prepare('DELETE FROM stock_count_lines WHERE count_id = ? AND item_id = ?');
     for (const c of input.counts) {
       if (c.countedMilli === null) {
         remove.run(id, c.itemId);
         continue;
       }
-      const had = existing.get(id, c.itemId) as { counted_milli: number; unit_cost: number | null } | undefined;
-      const counted = c.add && had ? Number(had.counted_milli) + c.countedMilli : c.countedMilli;
+      const had = existing.get(id, c.itemId) as { counted_milli: number; unit_cost: number | null; book_milli: number; recount: number } | undefined;
+      const waiting = !!had && Number(had.recount) === 1;
+      const add = c.add === true && !(c.again && waiting);
+      const counted = add && had ? Number(had.counted_milli) + c.countedMilli : c.countedMilli;
       if (!Number.isSafeInteger(counted) || counted > MAX_COUNTED_MILLI) throw invalid([{ code: 'line_qty_invalid', row: input.counts.indexOf(c) + 1 }]);
       // (added to: the cost given before stays when this part comes with none)
-      const cost = c.unitCost ?? (c.add && had && had.unit_cost !== null ? Number(had.unit_cost) : null);
-      if (had) update.run(counted, cost, now, id, c.itemId);
-      else insert.run(id, c.itemId, counted, stockOf(db, c.itemId, row.warehouse_id).qtyMilli, c.unitCost ?? null, now);
+      const cost = c.unitCost ?? (add && had && had.unit_cost !== null ? Number(had.unit_cost) : null);
+      const inBooks = stockOf(db, c.itemId, row.warehouse_id).qtyMilli;
+      if (!had) insert.run(id, c.itemId, counted, inBooks, c.unitCost ?? null, now);
+      else if (add) update.run(counted, cost, now, had.book_milli, waiting || inBooks !== Number(had.book_milli) ? 1 : 0, id, c.itemId);
+      else update.run(counted, cost, now, waiting ? inBooks : had.book_milli, 0, id, c.itemId);
     }
     db.prepare('UPDATE stock_counts SET date = ?, notes = ?, count_all = ?, updated_by = ?, updated_at = ? WHERE id = ?').run(
       input.date ?? row.date,
@@ -895,13 +907,19 @@ function countCovers(db: Db, id: string): Set<string> {
  * Finishes a count: the differences against the frozen book quantities become a draft "count" adjustment (posted as
  * any adjustment is, with its entry). With "count all", an item on the count sheet when the count started that was not
  * counted counts as zero against what the books say now; items made or switched on again during the count are left
- * alone. Nothing is made when everything agrees.
+ * alone. Nothing is made when everything agrees. 2.1: refused while an item waits to be counted again (its stock changed
+ * between two of its shelves): its difference would be what was sold meanwhile, not what is missing.
  */
 export function finishCountSession(db: Db, id: string, actor: Actor): CountResult & { session: CountSession } {
   const row = loadCount(db, id);
   assertOpen(row, 'finish');
   const session = getCountSession(db, id);
   if (!session.lines.length && !session.full) throw invalid([{ code: 'lines_required' }]);
+  const again = session.lines.filter((l) => l.recount);
+  if (again.length) {
+    const code = db.prepare('SELECT code FROM items WHERE id = ?');
+    throw conflict('count_again', { items: again.length, codes: again.slice(0, 10).map((l) => (code.get(l.itemId) as { code: string }).code).join(', ') });
+  }
   const counted = new Map<string, { qty: number; book: number; cost?: number | undefined }>();
   for (const l of session.lines) counted.set(l.itemId, { qty: l.countedMilli, book: l.bookMilli, ...(l.unitCost !== null ? { cost: l.unitCost } : {}) });
   if (session.full) {
@@ -1040,7 +1058,7 @@ export const adjustmentsApi: ApiExtension = {
               itemId: id, countedMilli: z.number().int().min(0).max(1e12).nullable(),
               unitCost: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
               // 2.1: on top of what the count has for the item (a shelf at a time, several people)
-              add: z.boolean().optional()
+              add: z.boolean().optional(), again: z.boolean().optional()
             })).max(COUNT_LIMIT)
           }), req.body);
           return saveCountLines(db, parse(idParam, req.params).id, body, actor(req));

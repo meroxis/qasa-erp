@@ -144,6 +144,8 @@ export function deleteCategory(db: Db, id: string, user: string): void {
   const c = getCategory(db, id);
   if (c.items > 0 || c.children > 0) throw conflict('in_use', { items: c.items, subcategories: c.children });
   transaction(db, () => {
+    // (2.1: the kitchen station its dishes went to goes with it)
+    db.prepare('DELETE FROM rs_category_stations WHERE category_id = ?').run(id);
     db.prepare('DELETE FROM item_categories WHERE id = ?').run(id);
     audit(db, user, 'delete', 'item_category', id, { code: c.code });
   });

@@ -1519,6 +1519,7 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
       book_milli BIGINT NOT NULL,
       unit_cost BIGINT,
       counted_at ${WHEN} NOT NULL,
+      recount INT NOT NULL DEFAULT 0 CHECK (recount IN (0, 1)),
       PRIMARY KEY (count_id, item_id),
       FOREIGN KEY (count_id) REFERENCES stock_counts(id),
       FOREIGN KEY (item_id) REFERENCES items(id)
@@ -2928,6 +2929,27 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
     )`
   },
   {
+    name: 'rs_prints',
+    since: 23,
+    sql: `CREATE TABLE rs_prints (
+      id ${ID} NOT NULL PRIMARY KEY,
+      order_id ${ID} NOT NULL,
+      ticket INT NOT NULL,
+      station ${WORD} NOT NULL CHECK (station IN ('kitchen', 'grill', 'bar')),
+      type ${WORD} NOT NULL CHECK (type IN ('order', 'cancel')),
+      line_ids TEXT NOT NULL,
+      reason TEXT,
+      sent_by TEXT NOT NULL,
+      created_at ${WHEN} NOT NULL,
+      held_by ${ID},
+      held_until ${WHEN},
+      printed_at ${WHEN},
+      INDEX rs_prints_waiting (printed_at, created_at),
+      INDEX rs_prints_order (order_id),
+      FOREIGN KEY (order_id) REFERENCES rs_orders(id)
+    )`
+  },
+  {
     name: 'rs_category_stations',
     since: 23,
     sql: `CREATE TABLE rs_category_stations (
@@ -3201,6 +3223,11 @@ export const V21_MYSQL_STEPS: readonly MysqlStep[] = [
 export const V22_MYSQL_STEPS: readonly MysqlStep[] = [
   mysqlAddColumn('items', 'removed_at', WHEN),
   mysqlAddColumn('items', 'removed_by', 'TEXT')
+];
+
+/** Version 23 (2.1): an item whose stock changed between two shelves of a count waits to be counted again. Its tables come from MYSQL_TABLES, since 23. */
+export const V23_MYSQL_STEPS: readonly MysqlStep[] = [
+  mysqlAddColumn('stock_count_lines', 'recount', 'INT NOT NULL DEFAULT 0 CHECK (recount IN (0, 1))')
 ];
 
 /** The statements of `steps` not done yet, in order. */

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from './PrintDocument.tsx';
 import { printAlone } from './printing.ts';
 
 /**
@@ -24,14 +25,16 @@ export function PrintPartButton({ id, label }: { id: string; label?: string }) {
   return <button type="button" className="btn small no-print" onClick={() => printPart(id)}><Icon name="printer" size={14} />{label ?? t('print')}</button>;
 }
 
-/** A plain paper: the company, a title, a date and rows of label and value, then a table. */
-export function Paper({ company, title, sub, children }: { company: string; title: string; sub?: string; children: ReactNode }) {
+/** A plain paper: the company's print header (or its name alone, when none is set), a title, a date and rows of label and value, then a table. */
+export function Paper({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
   return (
     <div className="paper print-part-paper">
-      <div className="small">{company}</div>
+      <PaperLetterhead />
+      <CompanyLine className="small" />
       <h2 style={{ margin: '4px 0' }}>{title}</h2>
       {sub && <div className="small">{sub}</div>}
       <div style={{ marginTop: 12 }}>{children}</div>
+      <CompanyPrintFooter />
     </div>
   );
 }

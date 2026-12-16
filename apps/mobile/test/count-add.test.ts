@@ -29,9 +29,12 @@ describe('a count a shelf at a time', () => {
     const lines = [{ item: item('a'), qty: 12.5 }];
     expect(countSessionBody(lines)).toEqual({ counts: [{ itemId: 'a', countedMilli: 12_500 }] });
     expect(countSessionBody(lines, true)).toEqual({ counts: [{ itemId: 'a', countedMilli: 12_500, add: true }] });
+    // an item the office said to count again (it sold between two shelves): its first quantity starts it anew
+    expect(countSessionBody(lines, true, new Set(['a', 'b']))).toEqual({ counts: [{ itemId: 'a', countedMilli: 12_500, add: true, again: true }] });
+    expect(countSessionBody(lines, false, new Set(['a']))).toEqual({ counts: [{ itemId: 'a', countedMilli: 12_500 }] });
     const screen = readFileSync(join(root, 'src/screens/items.tsx'), 'utf8');
     expect(screen).toContain("const adds = !!session && can('countAdd');");
-    expect(screen).toContain('countSessionBody(lists.count, adds)');
+    expect(screen).toContain('countSessionBody(lists.count, adds, again)');
   });
 
   it('who has it: whoever counts into the open count, with an office that offers it', () => {

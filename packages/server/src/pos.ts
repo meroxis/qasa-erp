@@ -752,8 +752,13 @@ export function allowCardPaymentsForTests(on: boolean): void { cardPayments = on
 /** the most one line may be: a unit price of a million million, a thousand million units */
 const MAX_UNIT_PRICE = 1e12;
 const MAX_QTY_MILLI = 1e12;
-/** One sale at the counter: a cash sale invoice into the shift's safe, posted at once and kept with the shift. */
-export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor): { invoice: InvoiceView; shift: ShiftView; rounding: number } {
+/**
+ * One sale at the counter: a cash sale invoice into the shift's safe, posted at once and kept with the shift.
+ * `ordered` (internal callers only, never from a request): the sale of a restaurant's order. Its lines are at the prices
+ * the order kept when each dish was added, which nobody at the till lowered: a price raised since asks for no
+ * supervisor; and an item switched off since is still sold.
+ */
+export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor, opts: { ordered?: boolean } = {}): { invoice: InvoiceView; shift: ShiftView; rounding: number } {
   const row = requireRunnable(db, shiftId, actor);
   if (!Array.isArray(input.lines) || input.lines.length === 0) throw invalid([{ code: 'pos_cart_empty' }]);
   if (input.currency === 'USD' && !(Number.isSafeInteger(input.rateX100) && (input.rateX100 ?? 0) > 0)) throw invalid([{ code: 'rate_invalid' }]);
@@ -849,7 +854,7 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor): {
   /** the lowest price asked for each item and unit sold below its list price: each needs its own approval */
   const lowered = new Map<string, number>();
   if (rules.supervisor.discountPct > 0 && input.discount * 100 > rules.supervisor.discountPct * gross) needs.push('discount');
-  if (rules.supervisor.price) {
+  if (rules.supervisor.price && !opts.ordered) {
     // a line below the item's own price, in whatever unit it is typed (the item's base unit, or another unit at that
     // unit's own price or the base price × its factor), in whatever currency it is sold (a list price in the other
     // currency is turned at the company's rate, as the till does: pos-logic.ts priceIn); the open-price item is open
@@ -897,6 +902,15 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor): {
   void voucherCheck;
   // 1.7: the offers are those on when it was sold (an offline sale: the moment on its receipt, never in the future)
   const offersAt = offline && Date.parse(offline.soldAt) <= now.getTime() ? new Date(offline.soldAt) : now;
+  // an item removed after a cut-off till sold it: the goods and the money have changed hands, so the sale is taken (an
+  // item only switched off keeps no moment to judge by, and stays refused as before)
+  const keptAt = offline && Date.parse(offline.soldAt) <= now.getTime() && Date.parse(offline.soldAt) >= Date.parse(row.opened_at) ? new Date(offline.soldAt).toISOString() : null;
+  const removedAt = db.prepare('SELECT removed_at FROM items WHERE id = ?');
+  // (a restaurant's order: its dishes are sold though one was switched off since, as the kitchen has cooked it)
+  const goneItems = new Set(opts.ordered ? input.lines.map((l) => l.itemId) : keptAt ? input.lines.map((l) => l.itemId).filter((id) => {
+    const at = (removedAt.get(id) as { removed_at: string | null } | undefined)?.removed_at;
+    return !!at && at > keptAt;
+  }) : []);
   const { invoiceId, rounding: rounded } = transaction(db, () => {
     const draft = createInvoice(db, {
       kind: 'sale', date, ...(input.partyId ? { partyId: input.partyId } : {}), warehouseId: row.warehouse_id,
@@ -908,7 +922,7 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor): {
         itemId: l.itemId, qtyMilli: l.qtyMilli, unitPrice: l.unitPrice, ...(l.unit ? { unit: l.unit, unitQtyMilli: l.unitQtyMilli ?? l.qtyMilli } : {}),
         ...(l.batchId ? { batchId: l.batchId } : {})
       }))
-    }, actor.name, { offersAt });
+    }, actor.name, { offersAt, goneItems });
     // each approval is for this shift, this cashier and this very thing: the discount (as the server reckons it, offers
     // and all) not above the one approved, each lowered item at a price not below the one approved for it
     if (needs.length && offline) {
@@ -975,7 +989,7 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor): {
     // (a credit invoice posts to the customer's account by itself, with its credit limit checked: no parts are passed,
     // but for gift vouchers that pay part of it)
     const posted = postInvoice(db, draft.id, actor.name, {
-      allowExpired: input.allowExpired === true, ...(split && (!onCredit || gifts.length) ? { split } : {}), ...(input.loyaltyPoints ? { loyaltyPoints: input.loyaltyPoints } : {}), offersAt,
+      allowExpired: input.allowExpired === true, ...(split && (!onCredit || gifts.length) ? { split } : {}), ...(input.loyaltyPoints ? { loyaltyPoints: input.loyaltyPoints } : {}), offersAt, goneItems,
       ...(overLimit ? { overLimit: true } : {})
     });
     if (gifts.length) takeGiftParts(db, posted.id, gifts, actor.name);

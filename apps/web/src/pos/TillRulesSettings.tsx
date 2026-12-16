@@ -2,7 +2,7 @@ import { TILL_CARD_PAYMENTS } from '@qasa/core';
 import { useEffect, useState } from 'react';
 import { ROUNDING_STEPS, type CashRounding } from '@qasa/core';
 import { api, type ItemView, type UserView } from '../api.ts';
-import { AccountCombo, AmountInput, ErrorBox, Icon, useLoad, useToast } from '../components.tsx';
+import { AccountCombo, AmountInput, attempt, ErrorBox, Icon, useLoad, useToast } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { href } from '../router.ts';
 import { tillsApi } from '../industry/pos-api.ts';
@@ -164,7 +164,7 @@ function RulesCard({ rules, onSaved }: { rules: TillRulesView; onSaved(): void }
 
 /** The customer screen's pictures (shown while idle) and the pairing code of each till for a screen on another device. */
 function ScreenCard() {
-  const { t } = useI18n();
+  const { t, int } = useI18n();
   const toast = useToast();
   const { data, reload } = useLoad(() => tillRulesApi.images(), []);
   const { data: tills } = useLoad(() => tillsApi.list().then((r) => r.tills.filter((x) => x.active)).catch(() => []), []);
@@ -186,6 +186,17 @@ function ScreenCard() {
       if ('refused' in picture) { toast(picture.refused === 'too_big' ? t('it_pictureTooBig', { n: MAX_PICTURE_FILE_BYTES / (1024 * 1024) }) : t('md_imageUnreadable')); return; }
       await tillRulesApi.addImage(picture.data);
       reload();
+    } catch (e) {
+      setError(e);
+    }
+  };
+  const unpair = async (till: { id: string; name: string }) => {
+    if (!window.confirm(t('tu_unpairConfirm', { till: till.name }))) return;
+    setError(null);
+    try {
+      const { removed } = await tillRulesApi.unpairScreens(till.id);
+      setCodes(({ [till.id]: _gone, ...rest }) => rest);
+      toast(removed ? t('tu_unpaired', { n: int(removed) }) : t('tu_unpairedNone'));
     } catch (e) {
       setError(e);
     }
@@ -217,6 +228,9 @@ function ScreenCard() {
               {codes[x.id] && <strong className="num ltr pos-pair-code">{codes[x.id]}</strong>}
               <button type="button" className="btn small" onClick={() => void tillRulesApi.displayCode(x.id).then((r) => { setCodes((c) => ({ ...c, [x.id]: r.code })); toast(r.code); }, setError)}>
                 <Icon name="key" size={14} />{t('tu_pairMake')}
+              </button>
+              <button type="button" className="btn small" data-action="unpair-screens" onClick={() => void unpair(x)}>
+                <Icon name="x" size={14} />{t('tu_unpair')}
               </button>
             </div>
           ))}
@@ -294,14 +308,15 @@ function VouchersCard() {
  * audit log.
  */
 function PinAlert({ alert, locked, onCleared }: { alert: NonNullable<TillRulesView['pinAlert']> | null; locked: boolean; onCleared(): void }) {
-  const { t, dateTime } = useI18n();
+  const i18n = useI18n();
+  const { t, dateTime } = i18n;
   const toast = useToast();
   return (
     <div className="alert warn row" role="alert" data-setting="pos-pin-alert" style={{ gap: 10, marginBottom: 14 }}>
       <Icon name="key" size={18} />
       <span>{alert ? t(alert.scope === 'all' ? 'tu_pinAlertAll' : 'tu_pinAlert', { name: alert.cashier, n: alert.tries, at: dateTime(alert.at) }) : t('tu_pinLockedNow')}</span>
-      <button type="button" className="btn btn-sm" data-action="pin-unlock" onClick={() => void tillRulesApi.unlockPins().then(() => { toast(t('tu_pinUnlocked')); onCleared(); })}>{t('tu_pinUnlock')}</button>
-      {alert && <button type="button" className="btn btn-sm" onClick={() => void tillRulesApi.clearPinAlert().then(onCleared)}>{t('tu_pinAlertSeen')}</button>}
+      <button type="button" className="btn btn-sm" data-action="pin-unlock" onClick={() => void attempt(tillRulesApi.unlockPins(), i18n, toast, () => { toast(t('tu_pinUnlocked')); onCleared(); })}>{t('tu_pinUnlock')}</button>
+      {alert && <button type="button" className="btn btn-sm" onClick={() => void attempt(tillRulesApi.clearPinAlert(), i18n, toast, onCleared)}>{t('tu_pinAlertSeen')}</button>}
     </div>
   );
 }

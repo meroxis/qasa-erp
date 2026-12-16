@@ -10,6 +10,7 @@ import {
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { href } from '../router.ts';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyPrintFooter, PaperLetterhead, useLetterhead } from '../industry/PrintDocument.tsx';
 import { goldApi, type GoldBoard, type GoldDocInput, type GoldDocKind, type GoldDocView, type GoldItemView } from '../industry/gold-api.ts';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
 
@@ -644,6 +645,7 @@ function StockTab() {
   const stock = useLoad(() => goldApi.stock(), []);
   return (
     <div className="stack">
+      <PaperLetterhead />
       <ErrorBox error={stock.error} />
       {stock.data && (
         <div className="card">
@@ -672,6 +674,7 @@ function StockTab() {
           </table>
         </div>
       )}
+      <CompanyPrintFooter />
       <div className="row no-print"><button type="button" className="btn" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('print')}</button></div>
     </div>
   );
@@ -684,6 +687,7 @@ export function GoldSlipPage({ id }: { id: string }) {
   const i18n = useI18n();
   const { t } = i18n;
   const { settings } = useData();
+  const letterhead = useLetterhead();
   const slip = useLoad(() => goldApi.slip(id), [id]);
   const s = slip.data;
   return (
@@ -691,11 +695,12 @@ export function GoldSlipPage({ id }: { id: string }) {
       <ErrorBox error={slip.error} />
       {s && (
         <div className="card" style={{ padding: 16 }}>
+          <PaperLetterhead />
           <div className="row">
             <h2 style={{ flex: 1 }}>{t('gd_slip')} {s.number ? <span className="ltr">{s.number}</span> : null}</h2>
             <span className="num">{i18n.date(s.date)}</span>
           </div>
-          {settings?.companyName ? <p className="muted">{i18n.name(settings.companyName)}</p> : null}
+          {settings?.companyName ? <p className={'muted' + (letterhead ? ' no-print' : '')}>{i18n.name(settings.companyName)}</p> : null}
           {s.party && <p>{s.party}</p>}
           {s.lines.length ? (
             <table className="table">
@@ -715,6 +720,7 @@ export function GoldSlipPage({ id }: { id: string }) {
               <tfoot><tr><th colSpan={5}>{t('total')}</th><th className="amount">{i18n.money(s.total, s.currency)}</th></tr></tfoot>
             </table>
           ) : <p className="muted">{t('gd_slipNone')}</p>}
+          <CompanyPrintFooter />
           <div className="row no-print"><button type="button" className="btn primary" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('print')}</button></div>
         </div>
       )}

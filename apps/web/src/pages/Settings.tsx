@@ -1,6 +1,6 @@
 import { FeatureAccountsCard } from '../industry/FeatureAccountsCard.tsx';
 import { useContext, useEffect, useRef, useState } from 'react';
-import { DEFAULT_AMOUNTS_SHOW, formatAmount, htmlLang, MONTHS, rateFromX100, todayIso, toWesternDigits, type AmountsShow, type DigitStyle, type Lang, type Names, type PostingAccounts } from '@qasa/core';
+import { DEFAULT_AMOUNTS_SHOW, formatAmount, htmlLang, localDay, MONTHS, rateFromX100, todayIso, toWesternDigits, type AmountsShow, type DigitStyle, type Lang, type Names, type PostingAccounts } from '@qasa/core';
 import {
   api, ApiError, currentUser, request, setCurrentUser, type BackupStatus, type DatabaseCheck, type DatabaseInput, type DatabaseStatus, type NetworkStatus, type YearEndStatus
 } from '../api.ts';
@@ -812,7 +812,7 @@ function DatabaseCard() {
             <div className="field"><span>{t('dbServer')}</span><strong className="ltr">{server.host}:{server.port} / {server.database}</strong></div>
             <div className="field"><span>{t('dbUser')}</span><span className="ltr">{server.user}</span></div>
             <div className="field"><span>{t('dbTls')}</span><span>{t(`dbTls_${server.tls}`)}</span></div>
-            <div className="field"><span>{t('dbSince')}</span><span className="num">{ltr(digitsOf(server.since.slice(0, 10)))}{server.version ? <span className="muted small"> · <span className="ltr">{server.version}</span></span> : null}</span></div>
+            <div className="field"><span>{t('dbSince')}</span><span className="num">{ltr(digitsOf(localDay(server.since)))}{server.version ? <span className="muted small"> · <span className="ltr">{server.version}</span></span> : null}</span></div>
           </div>
           <ErrorBox error={error} />
           <div><button type="button" className="btn" disabled={disabled} onClick={() => void leave()}>{t('dbLeave')}</button></div>
@@ -1657,7 +1657,7 @@ export function PhonesCard({ ready = PHONE_APP_READY }: { ready?: boolean }) {
 
   function downloadCount(c: PhonesStatus['counts'][number]) {
     // through downloadCsv, so a name typed on a phone can't run as a formula in Excel
-    downloadCsv(`stock-count-${c.at.slice(0, 10)}.csv`, [['code', 'name', 'qty'], ...c.lines.map((l) => [l.code, l.name, String(l.qty)])]);
+    downloadCsv(`stock-count-${localDay(c.at)}.csv`, [['code', 'name', 'qty'], ...c.lines.map((l) => [l.code, l.name, String(l.qty)])]);
   }
 
   if (absent) return null;
@@ -1701,7 +1701,7 @@ export function PhonesCard({ ready = PHONE_APP_READY }: { ready?: boolean }) {
             </ol>
             <span className="muted small">{t('ph_expires', { time: time(pairing.expiresAt) })}</span>
             <span className="muted small">{t('ph_sameNetwork')}</span>
-            <div><button type="button" className="btn small" onClick={() => { setPairing(null); void request('POST', '/api/phones/pair/cancel', {}); }}>{t('cancel')}</button></div>
+            <div><button type="button" className="btn small" onClick={() => { setPairing(null); void request('POST', '/api/phones/pair/cancel', {}).catch(setError); }}>{t('cancel')}</button></div>
           </div>
         </div>
       ) : status?.available ? (
@@ -1724,10 +1724,10 @@ export function PhonesCard({ ready = PHONE_APP_READY }: { ready?: boolean }) {
           <h3 style={{ margin: 0 }}>{t('ph_counts')}</h3>
           {status.counts.map((c) => (
             <div key={c.id} className="row" style={{ justifyContent: 'space-between', gap: 10 }}>
-              <span>{c.device} · <span className="num">{date(c.at.slice(0, 10))}</span> · {t('ph_lines', { n: digitsOf(String(c.lines.length)) })}</span>
+              <span>{c.device} · <span className="num">{date(localDay(c.at))}</span> · {t('ph_lines', { n: digitsOf(String(c.lines.length)) })}</span>
               <span className="row" style={{ gap: 6 }}>
                 <button type="button" className="btn small" onClick={() => downloadCount(c)}>{t('ph_download')}</button>
-                <button type="button" className="btn small" onClick={() => void request('DELETE', `/api/phones/counts/${c.id}`).then(load)}>{t('ph_remove')}</button>
+                <button type="button" className="btn small" onClick={() => void request('DELETE', `/api/phones/counts/${c.id}`).then(() => { setError(null); return load(); }).catch(setError)}>{t('ph_remove')}</button>
               </span>
             </div>
           ))}

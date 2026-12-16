@@ -220,6 +220,11 @@ describe('the office\'s refusals in words (explain.ts)', () => {
     expect(explainWith(t, new OfficeError(400, 'validation', [{ code: 'reject_reason_required' }]), now)).toBe(translate('en', 'errRejectReason'));
     expect(explainWith(t, new OfficeError(400, 'validation', [{ code: 'something_new' }]), now)).toBe(translate('en', 'validation'));
     expect(explainWith(t, new OfficeError(402, 'plan_limit', null), now)).toBe(translate('en', 'planLimit'));
+    // something deleted or finished meanwhile (2.0.1: the code itself showed)
+    for (const lang of ['ar', 'en', 'ku'] as const) {
+      expect(explainWith((k, v) => translate(lang, k, v), new OfficeError(404, 'not_found', { what: 'entry' }), now)).toBe(translate(lang, 'gone'));
+    }
+    expect(translate('en', 'gone')).toBe('It is no longer there. Refresh the screen.');
     // a code it does not know, as before; one that means something else elsewhere is not given the approvals' words
     expect(explainWith(t, new OfficeError(409, 'count_session_open', null), now)).toBe('Something went wrong: count_session_open');
     expect(explainWith(t, new OfficeError(409, 'action_not_allowed', null), now)).toBe('Something went wrong: action_not_allowed');

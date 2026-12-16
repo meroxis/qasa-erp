@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { CountSaver, costFor, fromSession, leaveGuard, mergeCounted, nothingToCount, type CountChange, type CountSessionView, type SaveState } from './count-session.ts';
+import { CountSaver, costFor, fromSession, leaveGuard, mergeCounted, nothingToCount, toRecount, type CountChange, type CountSessionView, type SaveState } from './count-session.ts';
 import { guardHashChange, holdRoute } from '../router.ts';
 
 const session = (id: string, lines: CountSessionView['lines'] = []): CountSessionView => ({
@@ -282,5 +282,19 @@ describe('2.1: what phones added shows on the PC', () => {
     expect(saver.isPending('a')).toBe(true);
     expect(saver.isPending('b')).toBe(false);
     saver.dispose();
+  });
+});
+
+describe('2.1: an item sold between two of its shelves', () => {
+  const session = (recount: boolean) => ({
+    id: 's', warehouseId: 'w', date: '2026-12-16', notes: '', full: false, status: 'open' as const, adjustmentId: null, createdBy: 'Mer', updatedBy: 'Mer', updatedAt: '',
+    lines: [{ itemId: 'rice', countedMilli: 17_000, bookMilli: 20_000, countedAt: '', recount }, { itemId: 'tea', countedMilli: 1_000, bookMilli: 1_000, countedAt: '' }]
+  });
+  it('waits to be counted again: the page marks it, shows no difference for it, and says how many wait', () => {
+    expect([...toRecount(session(true))]).toEqual(['rice']);
+    expect(toRecount(session(false)).size + toRecount(null).size).toBe(0);
+    const page = readFileSync(new URL('../pages/StockAdjustments.tsx', import.meta.url), 'utf8');
+    expect(page).toContain("return c === null || recount.has(r.itemId) ? null : c - bookOf(r);");
+    expect(page).toContain("t('adj_recountN', { n: i18n.int(recount.size) })");
   });
 });

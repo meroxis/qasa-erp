@@ -1040,13 +1040,13 @@ a.plan-chip:hover { text-decoration: underline; }
 .biz-screen { position: fixed; inset: 0; z-index: 90; overflow: auto; background: var(--mica); background-color: var(--mica-base); padding: clamp(16px, 3vw, 40px); }
 .biz-screen .biz-chooser { max-inline-size: 1180px; margin-inline: auto; }
 .biz-head { display: flex; gap: var(--sp-4); align-items: flex-start; justify-content: space-between; margin-block-end: var(--sp-4); }
-.biz-head h2 { margin: 0 0 var(--sp-1); font-size: var(--fs-title, 1.4rem); }
+.biz-head h2 { margin: 0 0 var(--sp-1); font-size: 1.4rem; }
 .biz-head p { margin: 0 0 var(--sp-1); }
 .biz-head .biz-lang { order: 2; flex-shrink: 0; }
 .biz-question { font-size: 1.15rem; font-weight: 600; }
 .biz-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: var(--sp-5); align-items: start; }
 .biz-search { display: flex; align-items: center; gap: var(--sp-2); padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink-3); }
-.biz-search input { flex: 1; border: 0; outline: 0; background: transparent; font: inherit; color: var(--text, inherit); min-inline-size: 0; }
+.biz-search input { flex: 1; border: 0; outline: 0; background: transparent; font: inherit; color: inherit; min-inline-size: 0; }
 .biz-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .biz-group h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: 0.95rem; color: var(--ink-3); font-weight: 600; }
 .biz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-3); }
@@ -1468,16 +1468,16 @@ a.fx-chip:focus-visible { outline: 2px solid var(--focus-outer); outline-offset:
 .card-head:has(> .settings-repeat-title:only-child) { display: contents; }
 
 /* 2.0: the customer screen (pages/CustomerDisplay.tsx) */
-.cd { min-height: 100vh; display: flex; flex-direction: column; gap: 16px; padding: 32px 40px; background: var(--bg, #fff); color: var(--text, #111); font-size: 26px; }
+.cd { min-height: 100vh; display: flex; flex-direction: column; gap: 16px; padding: 32px 40px; background: #fff; color: #111; font-size: 26px; }
 .cd-idle { align-items: center; justify-content: center; }
 .cd-head { font-size: 30px; font-weight: 700; color: var(--accent, #0b5); border-bottom: 2px solid var(--line, #ddd); padding-bottom: 12px; }
 .cd-welcome { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 56px; font-weight: 700; }
 .cd-lines { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
 .cd-line { display: grid; grid-template-columns: 1fr auto auto; gap: 24px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line, #eee); }
 .cd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cd-qty { color: var(--muted, #666); }
+.cd-qty { color: #666; }
 .cd-amount { min-width: 8ch; text-align: end; }
-.cd-total { display: flex; justify-content: space-between; font-size: 44px; font-weight: 700; padding-top: 12px; border-top: 3px solid var(--text, #111); }
+.cd-total { display: flex; justify-content: space-between; font-size: 44px; font-weight: 700; padding-top: 12px; border-top: 3px solid #111; }
 .cd-row { display: flex; justify-content: space-between; font-size: 30px; }
 .cd-change strong { color: var(--accent, #0b5); }
 .cd-done { text-align: center; font-size: 40px; font-weight: 700; color: var(--accent, #0b5); }
@@ -1516,6 +1516,7 @@ a.fx-chip:focus-visible { outline: 2px solid var(--focus-outer); outline-offset:
 .rs-kticket { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-top: 6px solid var(--accent); }
 .rs-kticket.late { border-top-color: var(--orange); }
 .rs-kticket.very-late { border-top-color: var(--bad); }
+.rs-kticket.cancelled { border-top-color: var(--bad); background: var(--fill); }
 .rs-kticket-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 1.25rem; }
 .rs-kticket-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 1.15rem; }
 .rs-kticket-lines li.voided > span:not(.chip) { text-decoration: line-through; opacity: 0.6; }

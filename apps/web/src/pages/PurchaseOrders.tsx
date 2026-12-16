@@ -15,6 +15,7 @@ import { UnitPicker } from '../industry/UnitPicker.tsx';
 import { baseQty, unitLabel, type LineUnit } from '../industry/units.ts';
 import type { PoLineView } from '../industry/purchasing-api.ts';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { DocAmount } from '../Amount.tsx';
 import { ClothingGridButton, linesIn } from '../industry/ClothingTools.tsx';
 
@@ -368,7 +369,6 @@ export function PurchaseOrderDetail({ id }: { id: string }) {
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
-  const { settings } = useData();
   const mayOrder = useMay()('purchaseOrder');
   usePageNav({ key: 'po_title', group: 'gPurchases' });
   const { data: x, error, reload } = useLoad(() => purchasingApi.get(id), [id]);
@@ -378,7 +378,6 @@ export function PurchaseOrderDetail({ id }: { id: string }) {
 
   if (error) return <ErrorBox error={error} />;
   if (!x) return null;
-  const company = settings ? i18n.name(settings.companyName) : '';
   const can = (a: string) => mayOrder && x.actions.includes(a as never);
   const pending = x.receipts.find((r) => r.status === 'draft');
 
@@ -411,7 +410,7 @@ export function PurchaseOrderDetail({ id }: { id: string }) {
       {pending && (
         <div className="alert info no-print">{t('po_pendingHelp')} <a href={href(`invoice/${pending.invoiceId}`)}>{t('po_draftInvoice')}</a></div>
       )}
-      <Paper order={x} company={company} />
+      <Paper order={x} />
       {x.receipts.length > 0 && (
         <div className="card pad no-print">
           <h3 style={{ margin: '0 0 6px' }}>{t('po_receipts')}</h3>
@@ -436,15 +435,16 @@ export function PurchaseOrderDetail({ id }: { id: string }) {
 }
 
 /** أمر شراء on A4: company, supplier, delivery warehouse, lines with what came and what is to come, signatures. */
-function Paper({ order: x, company }: { order: PoView; company: string }) {
+function Paper({ order: x }: { order: PoView }) {
   const i18n = useI18n();
   const { t } = i18n;
   const showProgress = x.status === 'partial' || x.status === 'received';
   return (
     <div className="paper">
+      <PaperLetterhead />
       <div className="paper-head">
         <div style={{ flex: 1 }}>
-          <div className="company-line">{company}</div>
+          <CompanyLine />
           <div className="paper-title">{t('po_order')}</div>
           <div className="no-print" style={{ marginTop: 4 }}><PoChip status={x.status} overdue={x.overdue} /></div>
         </div>
@@ -508,6 +508,7 @@ function Paper({ order: x, company }: { order: PoView; company: string }) {
         <div className="sig"><div className="muted small">{t('po_sigSupplier')}</div><div className="who">{x.party.name}</div></div>
         <div className="sig done"><div className="muted small">{t('po_sigCompany')}</div><div className="who">{x.createdBy}</div></div>
       </div>
+      <CompanyPrintFooter />
     </div>
   );
 }

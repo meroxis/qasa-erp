@@ -376,7 +376,8 @@ function lockedOut(source: string): boolean {
  * Six digits, kept only as a hash, for ten minutes and one pairing. Only for a till in the asker's branches.
  */
 export function newDisplayCode(db: Db, tillId: string, user: string, actor?: Actor): { code: string } {
-  const till = db.prepare('SELECT warehouse_id FROM pos_tills WHERE id = ?').get(tillId) as { warehouse_id: string } | undefined;
+  // (a till switched off has no screen: its keys are refused, so it gets no new one)
+  const till = db.prepare('SELECT warehouse_id FROM pos_tills WHERE id = ? AND active = 1').get(tillId) as { warehouse_id: string } | undefined;
   if (!till) throw notFound('till');
   const lists = actor ? userBranchLists(db, actor) : null;
   if (lists && !lists.warehouses.includes(till.warehouse_id)) throw notFound('till');
@@ -402,7 +403,8 @@ export function pairDisplay(db: Db, code: string, source: string): { key: string
       const key = randomBytes(32).toString('hex');
       transaction(db, () => {
         db.prepare('DELETE FROM pos_display_codes WHERE till_id = ?').run(r.till_id);
-        db.prepare('INSERT INTO pos_display_keys (key_hash, till_id, created_at, seen_at) VALUES (?, ?, ?, NULL)').run(sha(key), r.till_id, new Date().toISOString());
+        const now = new Date().toISOString();
+        db.prepare('INSERT INTO pos_display_keys (key_hash, till_id, created_at, seen_at) VALUES (?, ?, ?, ?)').run(sha(key), r.till_id, now, now);
         audit(db, 'customer screen', 'display_paired', 'pos_till', r.till_id, { source: source.slice(0, 60) });
       });
       return { key };
@@ -413,11 +415,47 @@ export function pairDisplay(db: Db, code: string, source: string): { key: string
   throw new AppError(404, 'not_found', { what: 'display_code' });
 }
 
-/** The till a paired screen's key is for (a key checked before the per-place lock, so others can't shut a screen out). */
+/** A screen not used for this long is forgotten: it pairs again with a new code. */
+const KEY_IDLE_MS = 90 * 24 * 60 * 60 * 1000;
+/** A screen in use says so at most this often (its feed is asked for every second). */
+const KEY_SEEN_MS = 60 * 60 * 1000;
+/** The books whose screens paired before 2.0.1 were given a first "last seen". */
+const seenStarted = new WeakSet<Db>();
+
+/**
+ * Takes every customer screen off a till (a screen lost, replaced or given away): their keys stop working at once, and so
+ * does a pairing code not used yet. An admin's, on any till, also one switched off.
+ */
+export function unpairScreens(db: Db, tillId: string, user: string): { removed: number } {
+  if (!db.prepare('SELECT 1 FROM pos_tills WHERE id = ?').get(tillId)) throw notFound('till');
+  return transaction(db, () => {
+    db.prepare('DELETE FROM pos_display_codes WHERE till_id = ?').run(tillId);
+    const removed = Number(db.prepare('DELETE FROM pos_display_keys WHERE till_id = ?').run(tillId).changes);
+    audit(db, user, 'display_unpaired', 'pos_till', tillId, { screens: removed });
+    return { removed };
+  });
+}
+
+/**
+ * The till a paired screen's key is for (a key checked before the per-place lock, so others can't shut a screen out).
+ * Not for a till switched off, nor a key unused for ninety days.
+ */
 function tillOfKey(db: Db, key: string, source: string): string {
   if (/^[0-9a-f]{64}$/.test(key)) {
-    const r = db.prepare('SELECT till_id FROM pos_display_keys WHERE key_hash = ?').get(sha(key)) as { till_id: string } | undefined;
-    if (r) return r.till_id;
+    const now = Date.now();
+    if (!seenStarted.has(db)) {
+      // screens paired before 2.0.1 never said when they were used: their ninety days start now, so one in daily use goes on
+      db.prepare('UPDATE pos_display_keys SET seen_at = ? WHERE seen_at IS NULL').run(new Date(now).toISOString());
+      seenStarted.add(db);
+    }
+    const hash = sha(key);
+    const r = db.prepare(`SELECT k.till_id, k.created_at, k.seen_at FROM pos_display_keys k JOIN pos_tills t ON t.id = k.till_id
+                          WHERE k.key_hash = ? AND t.active = 1`).get(hash) as { till_id: string; created_at: string; seen_at: string | null } | undefined;
+    const idle = r ? now - Date.parse(r.seen_at ?? r.created_at) : 0;
+    if (r && idle <= KEY_IDLE_MS) {
+      if (idle >= KEY_SEEN_MS || idle < -KEY_SEEN_MS) db.prepare('UPDATE pos_display_keys SET seen_at = ? WHERE key_hash = ?').run(new Date(now).toISOString(), hash);
+      return r.till_id;
+    }
   }
   if (lockedOut(source)) throw new AppError(429, 'too_many_requests', null);
   badTry(source);
@@ -589,6 +627,7 @@ export const tillRulesApi: ApiExtension = {
           // (a voucher a refund made is paid out of a safe: this one, else the company's cash account)
           parse(z.object({ cashAccountCode: z.string().max(12).optional() }), req.body ?? {}).cashAccountCode)) },
       { method: 'POST', path: '/api/pos/display/code', handler: async (req) => newDisplayCode(db, parse(z.object({ tillId: id }), req.body).tillId, actor(req).name, actor(req)) },
+      { method: 'DELETE', path: '/api/pos/tills/:id/screens', handler: async (req) => unpairScreens(db, parse(z.object({ id }), req.params).id, actor(req).name) },
       { method: 'POST', path: '/api/pos/display/pair', handler: async (req) => pairDisplay(db, parse(z.object({ code: z.string().max(12) }), req.body).code, req.source ?? '') },
       {
         method: 'POST', path: '/api/pos/display/state',

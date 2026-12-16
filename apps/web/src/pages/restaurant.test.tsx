@@ -154,3 +154,89 @@ describe('the kitchen side (2.1): stations, the kitchen screen and recipes', () 
     }
   });
 });
+
+describe('the sum shown is the sum booked', () => {
+  const name = (x: string) => ({ ar: x, en: x, ku: x });
+  const line = (id: string, qtyMilli: number, unitPrice: number) => ({
+    id, lineNo: 1, itemId: id, code: id, name: name(id), qtyMilli, unitPrice, amount: (qtyMilli * unitPrice) / 1000, note: null, ticket: 1, sentAt: null, voided: null, paidMilli: 0,
+    unpaidMilli: qtyMilli, addedBy: 'Las', station: 'kitchen' as const, readyAt: null, servedAt: null
+  });
+  const order = {
+    id: 'o', number: '7', kind: 'table' as const, tableId: 't', tableName: '4', areaId: 'a', areaName: null, guests: 2, partyId: null, partyName: null, phone: null, address: null, notes: null,
+    status: 'open' as const, warehouseId: 'w', openedBy: 'Las', openedAt: '2026-12-16T18:00:00Z', closedAt: null, closedBy: null, billPrintedAt: null, tickets: 1, cancelReason: null,
+    total: 3_000, paid: 0, unpaid: 3_000, unsent: 0, ready: 0, lines: [line('Tea', 3_000, 1_000)], sales: []
+  };
+  const sums = { gross: 3_000, offerTotal: 1_000, offers: [{ offerId: 'b', names: name('Buy 2, get 1'), discount: 1_000 }], discount: 100, total: 1_900, cash: 2_000 };
+
+  it('pays the lines shown, at the sum shown: the rounded cash, or the exact total on account', async () => {
+    const { payBody } = await import('./Restaurant.tsx');
+    const shown = [{ line: { id: 'l1' }, qtyMilli: 3_000 }];
+    expect(payBody('s', shown, sums, 'cash', 10_000)).toEqual({ shiftId: 's', lines: [{ lineId: 'l1', qtyMilli: 3_000 }], expected: 2_000, discount: 100, tendered: 10_000 });
+    expect(payBody('s', shown, sums, 'account', 0, ['tok'])).toEqual({
+      shiftId: 's', lines: [{ lineId: 'l1', qtyMilli: 3_000 }], expected: 1_900, discount: 100, payments: [{ method: 'account', amount: 1_900 }], approvals: ['tok']
+    });
+    expect(payBody('s', shown, sums, 'cash', 1_000)).not.toHaveProperty('tendered');
+  });
+
+  it('prints the bill with that sum, its offers and rounding, the company\'s own lines, and the shop\'s day after midnight', async () => {
+    const { BillContent } = await import('./Restaurant.tsx');
+    const { DataContext } = await import('../components.tsx');
+    const { setPrintSetup } = await import('../industry/print-api.ts');
+    setPrintSetup({ profile: { showLogo: true, logo: { mime: 'image/png', data: 'AAAA' }, address: '60 Street, Erbil', phone: '0750 000 0000', taxNumber: 'TX-9', footer: 'See you again' } as never });
+    const i18n = makeI18n('en', 'western', () => {}, () => {});
+    // one in the morning here: still yesterday in UTC (Iraq is three hours ahead)
+    const at = new Date(2026, 11, 16, 1, 5);
+    const html = renderToStaticMarkup(
+      <DataContext.Provider value={{ accounts: [], settings: { companyName: name('Las Café') }, plan: { features: [] }, online: true } as never}>
+        <I18nContext.Provider value={i18n}><BillContent order={order as never} people={2} sums={sums} at={at} /></I18nContext.Provider>
+      </DataContext.Provider>
+    );
+    for (const text of ['Las Café', '60 Street, Erbil', '0750 000 0000', 'TX-9', 'See you again', 'data:image/png;base64,AAAA', 'qasaerp.com', 'Buy 2, get 1', i18n.date('2026-12-16'), '01:05']) expect(html, text).toContain(text);
+    expect(html).toContain(i18n.money(2_000, 'IQD'));
+    // each of two pays half of it
+    expect(html).toContain(i18n.money(1_000, 'IQD'));
+    expect(html.match(/pos-r-total.*?<\/div>/)![0]).toContain(i18n.money(2_000, 'IQD'));
+    setPrintSetup({ profile: null as never });
+  });
+
+  it('marks a bill printed only when it went to the printer or its window opened', async () => {
+    const { billWasPrinted } = await import('./Restaurant.tsx');
+    expect((['printed', 'dialog', 'failed', 'busy'] as const).map(billWasPrinted)).toEqual([true, true, false, false]);
+  });
+
+  it('says the two sums when the server refuses a payment, in the three languages', async () => {
+    const { errorMessages } = await import('../components.tsx');
+    const { ApiError } = await import('../api.ts');
+    for (const lang of ['ar', 'en', 'ku'] as const) {
+      const i18n = makeI18n(lang, 'western', () => {}, () => {});
+      const [said] = errorMessages(new ApiError(409, 'rs_total_changed', { shown: 3_000, now: 2_000 }), i18n);
+      expect(said).toContain(i18n.money(3_000, 'IQD'));
+      expect(said).toContain(i18n.money(2_000, 'IQD'));
+    }
+    expect(errorMessages(new ApiError(409, 'count_again', { items: 2, codes: 'RICE, TEA' }), makeI18n('en', 'western', () => {}, () => {}))[0]).toContain('RICE, TEA');
+  });
+});
+
+describe('what the pages reach', () => {
+  const page = read('./Restaurant.tsx');
+  it('closed orders of today from the room, to open one again', () => {
+    expect(RESTAURANT_TEXT.rs_closedToday).toEqual(['أُغلقت اليوم', 'Closed today', 'ئەمڕۆ داخراون']);
+    expect(page).toContain('<ClosedToday />');
+    expect(page).toContain("restaurantApi.orders({ status: 'closed', from: today, to: today })");
+  });
+  it('a customer on an order, a supervisor for a discount, and what the page does without the plan', () => {
+    expect(page).toContain('<PartyPicker type="customer"');
+    expect(page).toContain('partyId: partyId || null');
+    expect(page).toContain('useSupervisor(');
+    expect(page).toContain("!plan.features.includes('restaurant')) return <><LockedFeature feature=\"restaurant\"");
+  });
+  it('one word for takeaway in Kurdish, in the app, the phone and the notes', () => {
+    const win = (text: string) => text.split('\n').filter((l) => l.includes('بردنەوە'));
+    expect(win(read('../i18n/restaurant.ts'))).toEqual([]);
+    expect(win(read('../../../mobile/src/staff/i18n.ts'))).toEqual([]);
+    for (const v of ['2.1.0', '2.1.0-beta.1']) expect(win(read(`../../../desktop/release-notes/${v}.md`)), v).toEqual([]);
+  });
+  it('never shows a raw error on the kitchen screen', () => {
+    expect(read('./Kitchen.tsx')).not.toContain('e.message');
+  });
+});

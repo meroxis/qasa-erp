@@ -104,7 +104,7 @@ export function outcomeOf(value: unknown): (PrintOutcome & { fallback?: PrintFal
 export type PrintNotice = { code: 'missing' | 'failed'; printer: string } | { code: 'noPrinters' | 'busy' } | { code: 'fallback'; printer: string; to: string };
 export const PRINT_NOTICE_EVENT = 'qasa:print-notice';
 
-function noticePage(notice: PrintNotice): void {
+export function notifyPrint(notice: PrintNotice): void {
   try { window.dispatchEvent(new CustomEvent(PRINT_NOTICE_EVENT, { detail: notice })); } catch { /* no page */ }
 }
 
@@ -192,7 +192,7 @@ export async function printHolds(maxMs = 3_000): Promise<boolean> {
 export async function printDocument(kind: PrintKind, env: Partial<PrintEnv> & { labelLayout?: LabelLayout } = {}): Promise<PrintResult> {
   const desktop = env.desktop !== undefined ? env.desktop : desktopPrinters();
   const dialog = env.dialog ?? (() => window.print());
-  const notify = env.notify ?? noticePage;
+  const notify = env.notify ?? notifyPrint;
   const mark = env.markPaper ?? markPaper;
   const paint = env.paint ?? afterPaint;
   // a paper still reading something it shows (holdPrint): its answer first, then a frame for it to be drawn
@@ -271,6 +271,9 @@ const browserPage: AlonePage = {
 
 /** how many prints still need each class, per page */
 const holding = new WeakMap<AlonePage, Map<string, number>>();
+
+/** Whether another part of the page is being printed alone now: two at once would mix on one paper. */
+export const printingOther = (bodyClass: string, page: AlonePage = browserPage): boolean => [...(holding.get(page)?.keys() ?? [])].some((c) => c !== bodyClass);
 
 /**
  * Prints one part of the page alone (the POS receipt, the generator receipt, the printer test page): `bodyClass` on

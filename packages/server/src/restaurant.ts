@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
-  isRsOrderKind, isRsStation, RS_KITCHEN_DONE_MINUTES, RS_KITCHEN_HOURS, RS_MAX_ADD, RS_MAX_GUESTS, RS_MAX_LINES, RS_MAX_NOTE, RS_MAX_QTY_MILLI, RS_STATIONS,
-  RS_TICKET_MODES, rsLineAmount, type Names, type RsOrderKind, type RsStation, type RsTicketMode
+  addDays, cashToTake, isRsOrderKind, isRsStation, RS_KITCHEN_CANCELLED_MINUTES, RS_KITCHEN_DONE_MINUTES, RS_KITCHEN_HOURS, RS_MAX_ADD, RS_MAX_GUESTS, RS_MAX_LINES,
+  RS_MAX_NOTE, RS_MAX_QTY_MILLI, RS_PRINT_HOLD_LONG_SECONDS, RS_PRINT_HOLD_SECONDS, RS_PRINT_MAX_MINUTES, RS_PRINT_SEEN_SECONDS, RS_STATIONS,
+  RS_TICKET_MODES, rsLineAmount, todayIso, type Names, type RsOrderKind, type RsStation, type RsTicketMode
 } from '@qasa/core';
 import type { Db } from './db.ts';
 import { nextSequence, transaction } from './db.ts';
@@ -15,6 +16,8 @@ import { userBranchLists } from './branches.ts';
 import { getShift, sell, type SaleInput, type ShiftView } from './pos.ts';
 import { getInvoice, type InvoiceView } from './invoices.ts';
 import { onceOnly } from './idempotency.ts';
+import { saleOffers } from './offers.ts';
+import { blindShift, closesBlind, tillRules } from './till-settings.ts';
 import { parse } from './categories.ts';
 import type { Actor, Permission } from './auth.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
@@ -26,7 +29,9 @@ import type { ApiExtension, ApiRequest } from './routes.ts';
  *
  * - Sending to the kitchen gives the lines not sent yet a ticket number: the page prints that ticket on the kitchen's
  *   printer. A line sent is cooking: it is no longer changed or taken off, only cancelled by a supervisor, with a
- *   reason, and the kitchen gets a ticket saying so.
+ *   reason, and the kitchen gets a ticket saying so (one per station when the whole order is cancelled).
+ * - A ticket waits here until a PC says it was printed (rs_prints): the PC that sent it holds it, and a PC an admin
+ *   chose for it prints those sent from phones, and those whose PC was switched off before it printed them.
  * - The bill is printed as often as asked (shared evenly by the guests if they like); the table shows it was printed.
  * - Paying is the till's own sale on the cashier's open shift (pos.ts sell), in the same transaction as the order
  *   noting what it paid: all that is left, or some lines and quantities (each guest what they had), until nothing is
@@ -34,7 +39,9 @@ import type { ApiExtension, ApiRequest } from './routes.ts';
  *   approval and the books are the till's, unchanged. A sale cancelled later leaves its lines unpaid again: an admin
  *   reopens the order to take the money again.
  * - Prices are in dinars, the item's price when the line is added (a dollar price at the company's rate, as the till
- *   reckons it), so a line never needs a supervisor at the till for a price nobody lowered.
+ *   reckons it), so a line never needs a supervisor at the till for a price nobody lowered (sell's `ordered`).
+ * - What an order comes to is worked out here as its sale will be (previewPay: the offers on now, the discount, the
+ *   dinar rounding): the bill and the pay window show that figure, and a payment that would book another is refused.
  *
  * Reading needs no plan (a company whose licence ended still sees its orders); every change needs the plan. Taking
  * orders is for whoever sells at the till or on invoices ('pos' or 'sales'); paying is the cashier's, on their shift;
@@ -271,13 +278,20 @@ function summaries(db: Db, rows: OrderRow[]): OrderSummary[] {
   return rows.map((r) => summaryOf(r, lines.get(r.id) ?? []));
 }
 
-/** The orders (open ones first, newest first), within the user's branches: by status and the day they were opened. */
+/** The start of a day here, on the office PC's clock (Iraq: 21:00 UTC of the day before), as kept in the database. */
+const dayStart = (day: string): string => new Date(`${day}T00:00:00`).toISOString();
+
+/**
+ * The orders (open ones first, newest first), within the user's branches: by status and by the day, as the shop counts
+ * it, they were opened (those asked for as closed or cancelled: the day they were closed).
+ */
 export function listOrders(db: Db, f: { status?: OrderView['status'] | undefined; from?: string | undefined; to?: string | undefined; limit?: number | undefined }, actor: Actor | null): OrderSummary[] {
   const where: string[] = [];
   const params: (string | number)[] = [];
   if (f.status) { where.push('o.status = ?'); params.push(f.status); }
-  if (f.from) { where.push('o.opened_at >= ?'); params.push(`${f.from}T00:00:00`); }
-  if (f.to) { where.push('o.opened_at < ?'); params.push(`${f.to}T99`); }
+  const at = f.status === 'closed' || f.status === 'cancelled' ? 'o.closed_at' : 'o.opened_at';
+  if (f.from) { where.push(`${at} >= ?`); params.push(dayStart(f.from)); }
+  if (f.to) { where.push(`${at} < ?`); params.push(dayStart(addDays(f.to, 1))); }
   const own = userBranchLists(db, actor);
   if (own) { where.push(`o.warehouse_id IN (${marks(own.warehouses)})`); params.push(...own.warehouses); }
   const rows = db.prepare(`${ORDER_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY CASE WHEN o.status = 'open' THEN 0 ELSE 1 END, o.opened_at DESC LIMIT ?`)
@@ -287,6 +301,8 @@ export function listOrders(db: Db, f: { status?: OrderView['status'] | undefined
 
 export interface FloorView {
   available: boolean;
+  /** how many areas there are, those switched off too: none means the room was never set up */
+  rooms: number;
   areas: (AreaView & { tables: (TableView & { order: OrderSummary | null })[] })[];
   /** open orders to take away or to deliver, the oldest first */
   orders: OrderSummary[];
@@ -300,7 +316,7 @@ export function floor(db: Db, actor: Actor | null): FloorView {
   const byTable = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId!, o]));
   const tables = listTables(db).filter((t) => t.active);
   return {
-    available: restaurantAvailable(db),
+    available: restaurantAvailable(db), rooms: listAreas(db).length,
     areas: listAreas(db).filter((a) => a.active).map((a) => ({ ...a, tables: tables.filter((t) => t.areaId === a.id).map((t) => ({ ...t, order: byTable.get(t.id) ?? null })) })),
     orders: open.filter((o) => !o.tableId)
   };
@@ -463,7 +479,10 @@ export interface TicketView {
   by: string; at: string; notes: string | null;
   /** 'cancel': the kitchen stops making these */
   type: 'order' | 'cancel';
-  lines: { itemId: string; code: string; name: Names; qtyMilli: number; note: string | null; reason?: string }[];
+  /** (`cancelled`: cancelled before this ticket was printed) */
+  lines: { itemId: string; code: string; name: Names; qtyMilli: number; note: string | null; reason?: string; cancelled?: true }[];
+  /** the ticket waits on the server until a PC says it printed this one (none: the kitchen works from its screen, or a ticket printed again) */
+  printId?: string;
 }
 
 function ticketOf(order: OrderView, ticket: number, by: string, at: string, type: TicketView['type'], lines: OrderLineView[], reason?: string): TicketView {
@@ -480,7 +499,7 @@ function byStation(order: OrderView, ticket: number, by: string, at: string, lin
 }
 
 /** Gives the lines the kitchen does not have yet the order's next ticket number, inside the caller's transaction. */
-function sendUnsent(db: Db, id: string, actor: Actor, only?: ReadonlySet<string>): { ticket: number; at: string } | null {
+function sendUnsent(db: Db, id: string, actor: Actor, only?: ReadonlySet<string>, pc?: string): { ticket: number; at: string } | null {
   const unsent = (db.prepare('SELECT id FROM rs_order_lines WHERE order_id = ? AND ticket IS NULL AND voided_at IS NULL').all(id) as { id: string }[])
     .map((r) => r.id).filter((lineId) => !only || only.has(lineId));
   if (!unsent.length) return null;
@@ -491,17 +510,145 @@ function sendUnsent(db: Db, id: string, actor: Actor, only?: ReadonlySet<string>
                 station = COALESCE((SELECT s.station FROM rs_category_stations s JOIN items i ON i.category_id = s.category_id WHERE i.id = rs_order_lines.item_id), 'kitchen')
               WHERE id IN (${marks(unsent)})`).run(ticket, at, ...unsent);
   db.prepare('UPDATE rs_orders SET tickets = ?, updated_at = ? WHERE id = ?').run(ticket, at, id);
+  keepPrints(db, id, ticket, 'order', db.prepare('SELECT id, station FROM rs_order_lines WHERE order_id = ? AND ticket = ? ORDER BY line_no').all(id, ticket) as { id: string; station: string | null }[],
+    actor.name, at, pc);
   audit(db, actor.name, 'rs_send', 'rs_order', id, { ticket, lines: unsent.length });
   return { ticket, at };
 }
 
+/* ---------------- tickets on their way to a printer ---------------- */
+
+interface PrintRow {
+  id: string; order_id: string; ticket: number; station: RsStation; type: TicketView['type']; line_ids: string; reason: string | null; sent_by: string; created_at: string;
+}
+const later = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+const ago = (seconds: number) => later(-seconds);
+const onPaper = (db: Db): boolean => readSetting(db, 'rs_tickets') !== 'screen';
+
+/**
+ * Keeps the tickets of one sending (or cancelling) until a PC prints them, in the same transaction, while the kitchen
+ * works on paper. `pc`: the PC that asked, which holds them from now; none (a phone): nobody does yet.
+ */
+function keepPrints(db: Db, orderId: string, ticket: number, type: TicketView['type'], lines: { id: string; station: string | null }[], by: string, at: string, pc?: string, reason?: string): void {
+  if (!onPaper(db)) return;
+  const add = db.prepare(`INSERT INTO rs_prints (id, order_id, ticket, station, type, line_ids, reason, sent_by, created_at, held_by, held_until, printed_at)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`);
+  for (const station of RS_STATIONS) {
+    const ids = lines.filter((l) => (l.station ?? 'kitchen') === station).map((l) => l.id);
+    if (ids.length) add.run(randomUUID(), orderId, ticket, station, type, JSON.stringify(ids), reason ?? null, by, at, pc ?? null, pc ? later(RS_PRINT_HOLD_SECONDS) : null);
+  }
+  // what was printed (or never was) long ago is of no use any more
+  db.prepare('DELETE FROM rs_prints WHERE created_at < ?').run(ago(7 * 86_400));
+}
+
+/**
+ * A waiting ticket as it prints now: at the table the guests are at now, with what was cancelled since crossed out, so
+ * a ticket that prints late never asks for a dish the kitchen was already told to stop. Null: nothing of it is left.
+ */
+function waitingTicket(db: Db, p: PrintRow): TicketView | null {
+  const order = getOrder(db, p.order_id);
+  const ids = new Set(JSON.parse(p.line_ids) as string[]);
+  const lines = order.lines.filter((l) => ids.has(l.id) || (p.type === 'order' && l.voided !== null && l.ticket === Number(p.ticket) && (l.station ?? 'kitchen') === p.station));
+  if (p.type === 'order' && (order.status === 'cancelled' || lines.every((l) => l.voided))) return null;
+  if (!lines.length) return null;
+  const view = ticketOf(order, Number(p.ticket), p.sent_by, p.created_at, p.type, lines, p.reason ?? undefined);
+  return { ...view, station: p.station, printId: p.id, lines: view.lines.map((l, i) => (p.type === 'order' && lines[i]!.voided ? { ...l, cancelled: true as const } : l)) };
+}
+
+/** The waiting tickets of an order this PC holds (what it just sent; a try whose answer was lost: the same ones again). */
+function heldBy(db: Db, orderId: string, pc: string): TicketView[] {
+  return (db.prepare('SELECT * FROM rs_prints WHERE order_id = ? AND held_by = ? AND printed_at IS NULL ORDER BY ticket, type, station').all(orderId, pc) as unknown as PrintRow[])
+    .map((p) => waitingTicket(db, p)).filter((t) => t !== null);
+}
+
+/** The tickets of an answer: with their places in the queue when a PC asked, else as they were sent. */
+const answerTickets = (db: Db, orderId: string, pc: string | undefined, sent: TicketView[]): TicketView[] => (pc && onPaper(db) ? heldBy(db, orderId, pc) : sent);
+
+/**
+ * A PC asks for tickets to print, each given to one PC only: the row changes hands in one statement that checks it is
+ * still free. What it asks for:
+ * - 'phones' (a PC an admin chose for it): tickets nobody holds, and those whose hold ran out, whoever sent them;
+ * - 'own': its own whose hold ran out (the page was closed before they printed);
+ * - 'lost': its own all the same, after an answer that never came (the page leaves out those it has already).
+ */
+export function claimPrints(db: Db, input: { pc: string; what: 'phones' | 'own' | 'lost' }, actor: Actor): { on: boolean; busy: boolean; tickets: TicketView[] } {
+  const none = { on: false, busy: false, tickets: [] };
+  if (input.what === 'phones') {
+    if (!printPcs(db).includes(input.pc)) return none;
+    // it is there: a phone is told that a PC prints what it sends
+    if ((readSetting(db, 'rs_print_seen') ?? '') < ago(RS_PRINT_SEEN_SECONDS / 3)) writeSetting(db, 'rs_print_seen', now());
+  } else requireWaiter(actor);
+  if (!onPaper(db)) return none;
+  const own = userBranchLists(db, actor);
+  const at = now();
+  const [free, freeParams] = input.what === 'phones' ? ['(p.held_by IS NULL OR p.held_until < ?)', [at]]
+    : input.what === 'own' ? ['p.held_by = ? AND p.held_until < ?', [input.pc, at]] : ['p.held_by = ?', [input.pc]];
+  const rows = db.prepare(`SELECT p.* FROM rs_prints p JOIN rs_orders o ON o.id = p.order_id
+                           WHERE p.printed_at IS NULL AND p.created_at >= ? AND ${free as string} ${own ? `AND o.warehouse_id IN (${marks(own.warehouses)})` : ''}
+                           ORDER BY p.created_at, p.ticket, p.type, p.station LIMIT 6`)
+    .all(ago(RS_PRINT_MAX_MINUTES * 60), ...(freeParams as string[]), ...(own ? own.warehouses : [])) as unknown as PrintRow[];
+  const lost = input.what === 'lost';
+  const take = db.prepare(`UPDATE rs_prints SET held_by = ?, held_until = ? WHERE id = ? AND printed_at IS NULL AND (held_by IS NULL OR held_until < ?${lost ? ' OR held_by = ?' : ''})`);
+  const tickets: TicketView[] = [];
+  for (const p of rows) {
+    if (Number(take.run(input.pc, later(RS_PRINT_HOLD_SECONDS), p.id, at, ...(lost ? [input.pc] : [])).changes) !== 1) continue;
+    const ticket = waitingTicket(db, p);
+    if (ticket) tickets.push(ticket); else db.prepare('UPDATE rs_prints SET printed_at = ? WHERE id = ?').run(now(), p.id);
+  }
+  return { on: true, busy: tickets.length > 0 || !!db.prepare("SELECT 1 FROM rs_orders WHERE status = 'open' LIMIT 1").get(), tickets };
+}
+
+/**
+ * What became of a ticket a PC holds: 'printed' (it went to the printer, or the person put it aside), 'hold' (still in
+ * its queue), 'long' (the print window opens, or it failed and waits for a person). `mine` false: the hold ran out and
+ * another PC has it, or it is printed: this one drops it.
+ */
+export function reportPrint(db: Db, id: string, input: { pc: string; state: 'printed' | 'hold' | 'long' }): { mine: boolean } {
+  const done = input.state === 'printed'
+    ? db.prepare('UPDATE rs_prints SET printed_at = ? WHERE id = ? AND held_by = ? AND printed_at IS NULL').run(now(), id, input.pc)
+    : db.prepare('UPDATE rs_prints SET held_until = ? WHERE id = ? AND held_by = ? AND printed_at IS NULL')
+      .run(later(input.state === 'long' ? RS_PRINT_HOLD_LONG_SECONDS : RS_PRINT_HOLD_SECONDS), id, input.pc);
+  return { mine: Number(done.changes) === 1 };
+}
+
+/** The PCs an admin chose to print what phones send (each by the id it made for itself). */
+const MAX_PRINT_PCS = 20;
+function printPcs(db: Db): string[] {
+  try {
+    const kept = JSON.parse(readSetting(db, 'rs_print_pcs') ?? '[]') as unknown;
+    return Array.isArray(kept) ? kept.filter((x): x is string => typeof x === 'string').slice(0, MAX_PRINT_PCS) : [];
+  } catch { return []; }
+}
+export function printPc(db: Db, pc: string): { on: boolean; others: number } {
+  const all = printPcs(db);
+  return { on: all.includes(pc), others: all.filter((x) => x !== pc).length };
+}
+/** An admin chooses this PC to print the kitchen's tickets sent from phones, or takes that back. */
+export function setPrintPc(db: Db, input: { pc: string; on: boolean }, actor: Actor): { on: boolean; others: number } {
+  requirePlan(db);
+  const rest = printPcs(db).filter((x) => x !== input.pc);
+  transaction(db, () => {
+    // (the oldest makes room: a PC set up again is a new one here)
+    writeSetting(db, 'rs_print_pcs', JSON.stringify(input.on ? [...rest.slice(-(MAX_PRINT_PCS - 1)), input.pc] : rest));
+    audit(db, actor.name, 'rs_print_pc', 'rs_kitchen', null, { on: input.on });
+  });
+  return printPc(db, input.pc);
+}
+
+/** Who prints what a phone sends now: a PC, nobody (the phone says so), or the kitchen works from its screen. */
+export function phonePrinting(db: Db): 'pc' | 'none' | 'screen' {
+  if (!onPaper(db)) return 'screen';
+  return printPcs(db).length && (readSetting(db, 'rs_print_seen') ?? '') >= ago(RS_PRINT_SEEN_SECONDS) ? 'pc' : 'none';
+}
+
 /** Sends what the kitchen does not have yet: the tickets to print, one per station (none: nothing new). */
-export function sendToKitchen(db: Db, id: string, actor: Actor): { order: OrderView; tickets: TicketView[] } {
+export function sendToKitchen(db: Db, id: string, actor: Actor, pc?: string): { order: OrderView; tickets: TicketView[]; printing: 'pc' | 'none' | 'screen' } {
   requirePlan(db);
   requireWaiter(actor);
-  const sent = transaction(db, () => { openRow(db, id, actor); return sendUnsent(db, id, actor); });
+  const sent = transaction(db, () => { openRow(db, id, actor); return sendUnsent(db, id, actor, undefined, pc); });
   const order = getOrder(db, id, actor);
-  return { order, tickets: sent ? byStation(order, sent.ticket, actor.name, sent.at, order.lines.filter((l) => l.ticket === sent.ticket)) : [] };
+  const tickets = sent ? byStation(order, sent.ticket, actor.name, sent.at, order.lines.filter((l) => l.ticket === sent.ticket)) : [];
+  return { order, tickets: answerTickets(db, id, pc, tickets), printing: phonePrinting(db) };
 }
 
 /** A ticket printed again (the kitchen lost it): as it was sent, one per station. */
@@ -516,7 +663,7 @@ export function ticketAgain(db: Db, id: string, ticket: number, actor: Actor): {
  * A line the kitchen has, cancelled (a supervisor's, with a reason): it counts for nothing, and the kitchen gets a
  * ticket saying so. Some of its quantity only (2 of 3 kebabs): the line keeps the rest, a cancelled line has the part.
  */
-export function voidLine(db: Db, id: string, lineId: string, input: { reason: string; qtyMilli?: number | undefined }, actor: Actor): { order: OrderView; ticket: TicketView } {
+export function voidLine(db: Db, id: string, lineId: string, input: { reason: string; qtyMilli?: number | undefined; pc?: string | undefined }, actor: Actor): { order: OrderView; ticket: TicketView } {
   requirePlan(db);
   requireSupervisor(actor);
   const reason = input.reason.trim();
@@ -544,13 +691,17 @@ export function voidLine(db: Db, id: string, lineId: string, input: { reason: st
     }
     db.prepare('UPDATE rs_order_lines SET voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ?').run(at, actor.name, reason, target);
     db.prepare('UPDATE rs_orders SET updated_at = ? WHERE id = ?').run(at, id);
+    const { station } = db.prepare('SELECT station FROM rs_order_lines WHERE id = ?').get(target) as { station: string | null };
+    keepPrints(db, id, Number(line.ticket), 'cancel', [{ id: target, station }], actor.name, at, input.pc, reason);
     audit(db, actor.name, 'rs_void', 'rs_order', id, { lineId: target, itemId: line.item_id, qtyMilli: part, reason });
     closeIfPaid(db, id, actor);
     return target;
   });
   const order = getOrder(db, id, actor);
   const line = order.lines.find((l) => l.id === voidedId)!;
-  return { order, ticket: ticketOf(order, line.ticket ?? 0, actor.name, at, 'cancel', [line], reason) };
+  const ticket = ticketOf(order, line.ticket ?? 0, actor.name, at, 'cancel', [line], reason);
+  const held = input.pc && onPaper(db) ? db.prepare("SELECT id FROM rs_prints WHERE order_id = ? AND type = 'cancel' AND line_ids = ?").get(id, JSON.stringify([voidedId])) as { id: string } | undefined : undefined;
+  return { order, ticket: held ? { ...ticket, printId: held.id } : ticket };
 }
 
 /** The bill was printed (the table shows so): it changes nothing else, and it may be printed again. */
@@ -582,7 +733,8 @@ export function moveOrder(db: Db, id: string, tableId: string, actor: Actor): Or
 
 /**
  * Two tables joined: this order's lines (and its unsent ones) go to `intoId`, and this order is closed as merged. Only
- * before anything of it was paid (a paid part stays with the order it paid).
+ * while nothing of it is paid (a paid part stays with the order it paid); the history of a payment cancelled since goes
+ * with its lines, and so do the tickets still waiting for a printer.
  */
 export function mergeOrder(db: Db, id: string, intoId: string, actor: Actor): OrderView {
   requirePlan(db);
@@ -592,7 +744,7 @@ export function mergeOrder(db: Db, id: string, intoId: string, actor: Actor): Or
     const from = openRow(db, id, actor);
     const into = openRow(db, intoId, actor);
     if (from.warehouse_id !== into.warehouse_id) throw invalid([{ code: 'rs_merge_invalid' }]);
-    if (db.prepare('SELECT 1 FROM rs_paid WHERE order_id = ? LIMIT 1').get(id)) throw conflict('rs_order_paid_part');
+    if ([...paidByLine(db, [id]).values()].some((q) => q > 0)) throw conflict('rs_order_paid_part');
     const count = (o: string) => Number((db.prepare('SELECT COUNT(*) AS n FROM rs_order_lines WHERE order_id = ?').get(o) as { n: number }).n);
     if (count(id) + count(intoId) > RS_MAX_LINES) throw invalid([{ code: 'rs_too_many_lines', max: RS_MAX_LINES }]);
     let lineNo = Number((db.prepare('SELECT COALESCE(MAX(line_no), 0) AS n FROM rs_order_lines WHERE order_id = ?').get(intoId) as { n: number }).n);
@@ -601,6 +753,8 @@ export function mergeOrder(db: Db, id: string, intoId: string, actor: Actor): Or
     for (const l of db.prepare('SELECT id, ticket FROM rs_order_lines WHERE order_id = ? ORDER BY line_no').all(id) as { id: string; ticket: number | null }[]) {
       db.prepare('UPDATE rs_order_lines SET order_id = ?, line_no = ?, ticket = ? WHERE id = ?').run(intoId, ++lineNo, l.ticket === null ? null : Number(l.ticket) + offset, l.id);
     }
+    db.prepare('UPDATE rs_paid SET order_id = ? WHERE order_id = ?').run(intoId, id);
+    db.prepare('UPDATE rs_prints SET order_id = ?, ticket = ticket + ? WHERE order_id = ?').run(intoId, offset, id);
     const at = now();
     db.prepare('UPDATE rs_orders SET tickets = ?, guests = ?, updated_at = ? WHERE id = ?').run(offset + Number(from.tickets),
       from.guests === null && into.guests === null ? null : Number(into.guests ?? 0) + Number(from.guests ?? 0), at, intoId);
@@ -612,21 +766,32 @@ export function mergeOrder(db: Db, id: string, intoId: string, actor: Actor): Or
 
 /**
  * An order nobody pays for (the guests left before ordering, a mistake): cancelled, with a reason. Once the kitchen has
- * something of it, a supervisor's; never once something of it was paid.
+ * something of it, a supervisor's; never once something of it was paid. The kitchen gets a cancel ticket for each of the
+ * order's tickets, one per station, with everything on it that was not cancelled before.
  */
-export function cancelOrder(db: Db, id: string, reason: string, actor: Actor): OrderView {
+export function cancelOrder(db: Db, id: string, reason: string, actor: Actor, pc?: string): { order: OrderView; tickets: TicketView[] } {
   requirePlan(db);
   requireWaiter(actor);
   if (!reason.trim()) throw invalid([{ code: 'rs_reason_required' }]);
-  transaction(db, () => {
+  const at = now();
+  const why = reason.trim();
+  const sent = transaction(db, () => {
     openRow(db, id, actor);
     if ([...paidByLine(db, [id]).values()].some((q) => q > 0)) throw conflict('rs_order_paid_part');
-    if (db.prepare('SELECT 1 FROM rs_order_lines WHERE order_id = ? AND ticket IS NOT NULL AND voided_at IS NULL LIMIT 1').get(id)) requireSupervisor(actor);
-    const at = now();
-    db.prepare("UPDATE rs_orders SET status = 'cancelled', cancel_reason = ?, closed_at = ?, closed_by = ?, updated_at = ? WHERE id = ?").run(reason.trim(), at, actor.name, at, id);
-    audit(db, actor.name, 'rs_cancel', 'rs_order', id, { reason: reason.trim() });
+    const cooking = db.prepare('SELECT id, ticket, station FROM rs_order_lines WHERE order_id = ? AND ticket IS NOT NULL AND voided_at IS NULL ORDER BY ticket, line_no').all(id) as
+      { id: string; ticket: number; station: string | null }[];
+    if (cooking.length) requireSupervisor(actor);
+    const numbers = [...new Set(cooking.map((l) => Number(l.ticket)))];
+    for (const ticket of numbers) keepPrints(db, id, ticket, 'cancel', cooking.filter((l) => Number(l.ticket) === ticket), actor.name, at, pc, why);
+    db.prepare("UPDATE rs_orders SET status = 'cancelled', cancel_reason = ?, closed_at = ?, closed_by = ?, updated_at = ? WHERE id = ?").run(why, at, actor.name, at, id);
+    audit(db, actor.name, 'rs_cancel', 'rs_order', id, { reason: why });
+    return { numbers, ids: new Set(cooking.map((l) => l.id)) };
   });
-  return getOrder(db, id, actor);
+  const order = getOrder(db, id, actor);
+  const tickets = sent.numbers.flatMap((ticket) => RS_STATIONS
+    .map((st) => order.lines.filter((l) => l.ticket === ticket && sent.ids.has(l.id) && (l.station ?? 'kitchen') === st)).filter((ls) => ls.length)
+    .map((ls) => ticketOf(order, ticket, actor.name, at, 'cancel', ls, why)));
+  return { order, tickets: answerTickets(db, id, pc, tickets) };
 }
 
 /** An order closed with something unpaid again (a sale that paid it was cancelled): open once more, to take the money. */
@@ -658,6 +823,52 @@ function closeIfPaid(db: Db, id: string, actor: Actor): boolean {
 
 /* ---------------- paying at the till ---------------- */
 
+interface PayLine { line: OrderLineView; qtyMilli: number }
+
+/** The lines a payment is for: those named, each with what it pays of it; none named: all that is left. */
+function payLines(lines: OrderLineView[], wanted: { lineId: string; qtyMilli: number }[] | undefined): PayLine[] {
+  if (!wanted?.length) return lines.filter((l) => l.unpaidMilli > 0).map((l) => ({ line: l, qtyMilli: l.unpaidMilli }));
+  const byId = new Map(lines.map((l) => [l.id, l]));
+  const chosen = wanted.map((c, i) => {
+    const l = byId.get(c.lineId);
+    if (!l || l.voided || !Number.isSafeInteger(c.qtyMilli) || c.qtyMilli <= 0 || c.qtyMilli > l.unpaidMilli) throw invalid([{ code: 'rs_pay_line_invalid', line: i + 1 } as { code: string }]);
+    return { line: l, qtyMilli: c.qtyMilli };
+  });
+  if (new Set(chosen.map((c) => c.line.id)).size !== chosen.length) throw invalid([{ code: 'rs_pay_line_invalid' }]);
+  return chosen;
+}
+
+export interface PayPreview {
+  /** the lines, what the offers on now take off them, and the discount (never more than is left) */
+  gross: number; offerTotal: number; offers: { offerId: string; names: Names; discount: number }[]; discount: number;
+  /** what the sale comes to, and the cash the till takes for it (the dinar rounding, till-settings.ts) */
+  total: number; cash: number;
+}
+
+/**
+ * What paying these lines now comes to, worked out as the till's sale will (the same offers, at this moment, from the
+ * shift's warehouse; the same rounding): the bill prints it and the pay window shows it.
+ */
+export function previewPay(db: Db, id: string, input: { shiftId?: string | undefined; lines?: { lineId: string; qtyMilli: number }[] | undefined; discount?: number | undefined }, actor: Actor): PayPreview {
+  const row = loadOrder(db, id);
+  assertMine(db, row, actor);
+  const chosen = payLines(linesOf(db, [id]).get(id) ?? [], input.lines);
+  const shift = input.shiftId ? db.prepare('SELECT warehouse_id FROM pos_shifts WHERE id = ?').get(input.shiftId) as { warehouse_id: string } | undefined : undefined;
+  const amounts = chosen.map((c) => ({ itemId: c.line.itemId, qtyMilli: c.qtyMilli, amount: rsLineAmount(c.qtyMilli, c.line.unitPrice) }));
+  const gross = amounts.reduce((s, l) => s + l.amount, 0);
+  const at = new Date();
+  const offers = saleOffers(db, { date: todayIso(at), warehouseId: shift?.warehouse_id ?? row.warehouse_id, currency: 'IQD', rateX100: 100, lines: amounts }, at);
+  const named = new Map(offers.offers.length
+    ? (db.prepare(`SELECT id, name_ar, name_en, name_ku FROM offers WHERE id IN (${marks(offers.offers)})`).all(...offers.offers.map((o) => o.offerId)) as { id: string; name_ar: string; name_en: string; name_ku: string }[])
+      .map((r) => [r.id, names(r)] as const) : []);
+  const discount = Math.min(input.discount ?? 0, Math.max(0, gross - offers.total));
+  const total = gross - offers.total - discount;
+  return {
+    gross, offerTotal: offers.total, offers: offers.offers.map((o) => ({ offerId: o.offerId, names: named.get(o.offerId) ?? { ar: '', en: '', ku: '' }, discount: o.discount })), discount,
+    total, cash: cashToTake(total, tillRules(db).rounding)
+  };
+}
+
 export interface PayInput {
   shiftId: string;
   /** what is paid now: lines and quantities (each guest what they had); none: all that is left */
@@ -667,6 +878,10 @@ export interface PayInput {
   payments?: SaleInput['payments'];
   tendered?: number | undefined;
   approvals?: string[] | undefined;
+  /** the sum the customer was asked for (previewPay: the cash, or the total on account): a sale that would book another is refused */
+  expected?: number | undefined;
+  /** the PC that pays prints the tickets of what goes to the kitchen now */
+  pc?: string | undefined;
 }
 export interface PayResult { order: OrderView; invoice: InvoiceView; shift: ShiftView; rounding: number; tickets: TicketView[] }
 
@@ -680,18 +895,16 @@ export function payOrder(db: Db, id: string, input: PayInput, actor: Actor): Pay
   let sent: { ticket: number; at: string } | null = null;
   const result = transaction(db, () => {
     const row = openRow(db, id, actor);
-    const lines = linesOf(db, [id]).get(id) ?? [];
-    const byId = new Map(lines.map((l) => [l.id, l]));
-    const chosen = input.lines?.length
-      ? input.lines.map((c, i) => {
-        const l = byId.get(c.lineId);
-        if (!l || l.voided || !Number.isSafeInteger(c.qtyMilli) || c.qtyMilli <= 0 || c.qtyMilli > l.unpaidMilli) throw invalid([{ code: 'rs_pay_line_invalid', line: i + 1 } as { code: string }]);
-        return { line: l, qtyMilli: c.qtyMilli };
-      })
-      : lines.filter((l) => l.unpaidMilli > 0).map((l) => ({ line: l, qtyMilli: l.unpaidMilli }));
+    const chosen = payLines(linesOf(db, [id]).get(id) ?? [], input.lines);
     if (!chosen.length) throw conflict('rs_order_paid');
-    if (new Set(chosen.map((c) => c.line.id)).size !== chosen.length) throw invalid([{ code: 'rs_pay_line_invalid' }]);
-    sent = sendUnsent(db, id, actor, new Set(chosen.filter((c) => c.line.ticket === null).map((c) => c.line.id)));
+    const onAccount = !!input.payments?.length && input.payments.every((p) => p.method !== 'cash');
+    const asShown = (sum: number) => { if (input.expected !== undefined && input.expected !== sum) throw conflict('rs_total_changed', { shown: input.expected, now: sum }); };
+    // the sum shown is no longer the sum (an offer began or ended, the rounding was changed): nothing is booked
+    if (input.expected !== undefined) {
+      const p = previewPay(db, id, { shiftId: input.shiftId, lines: input.lines, discount: input.discount }, actor);
+      asShown(onAccount ? p.total : p.cash);
+    }
+    sent = sendUnsent(db, id, actor, new Set(chosen.filter((c) => c.line.ticket === null).map((c) => c.line.id)), input.pc);
     const partyId = input.partyId ?? row.party_id ?? undefined;
     const label = row.t_name ? `${row.t_name} · #${row.number}` : `#${row.number}`;
     const sold = sell(db, input.shiftId, {
@@ -699,7 +912,9 @@ export function payOrder(db: Db, id: string, input: PayInput, actor: Actor): Pay
       lines: chosen.map((c) => ({ itemId: c.line.itemId, qtyMilli: c.qtyMilli, unitPrice: c.line.unitPrice })),
       ...(input.payments?.length ? { payments: input.payments } : {}), ...(input.tendered !== undefined ? { tendered: input.tendered } : {}),
       ...(input.approvals?.length ? { approvals: input.approvals } : {})
-    }, actor);
+    }, actor, { ordered: true });
+    // (and by the sale itself: whatever was worked out before it, the books never get another sum than the customer paid)
+    asShown(sold.invoice.total + (onAccount ? 0 : sold.rounding));
     const at = now();
     const insert = db.prepare('INSERT INTO rs_paid (id, order_id, line_id, invoice_id, qty_milli, created_at) VALUES (?, ?, ?, ?, ?, ?)');
     for (const c of chosen) insert.run(randomUUID(), id, c.line.id, sold.invoice.id, c.qtyMilli, at);
@@ -712,15 +927,18 @@ export function payOrder(db: Db, id: string, input: PayInput, actor: Actor): Pay
   const s = sent as { ticket: number; at: string } | null;
   return {
     order, invoice: result.invoice, shift: result.shift, rounding: result.rounding,
-    tickets: s ? byStation(order, s.ticket, actor.name, s.at, order.lines.filter((l) => l.ticket === s.ticket && !l.voided)) : []
+    tickets: answerTickets(db, id, input.pc, s ? byStation(order, s.ticket, actor.name, s.at, order.lines.filter((l) => l.ticket === s.ticket && !l.voided)) : [])
   };
 }
 
-/** A payment's answer again (its first answer was lost): the order as it is, the sale and the shift it was made on. */
-function paidAgain(db: Db, orderId: string, invoiceId: string, actor: Actor): PayResult {
+/**
+ * A payment's answer again (its first answer was lost): the order as it is, the sale and the shift it was made on, and
+ * the tickets the PC holds that it never got.
+ */
+function paidAgain(db: Db, orderId: string, invoiceId: string, actor: Actor, pc?: string): PayResult {
   const shift = db.prepare('SELECT shift_id, rounding FROM pos_sales WHERE invoice_id = ?').get(invoiceId) as { shift_id: string; rounding: number | null } | undefined;
   if (!shift) throw notFound('invoice');
-  return { order: getOrder(db, orderId, actor), invoice: getInvoice(db, invoiceId, userBranchLists(db, actor)), shift: getShift(db, shift.shift_id, actor), rounding: Number(shift.rounding ?? 0), tickets: [] };
+  return { order: getOrder(db, orderId, actor), invoice: getInvoice(db, invoiceId, userBranchLists(db, actor)), shift: getShift(db, shift.shift_id, actor), rounding: Number(shift.rounding ?? 0), tickets: answerTickets(db, orderId, pc, []) };
 }
 
 /* ---------------- the kitchen: stations, the kitchen screen, ready and served ---------------- */
@@ -767,6 +985,8 @@ export interface KitchenTicketView {
   ticket: number; station: RsStation; sentAt: string; by: string;
   /** when the kitchen said it is ready (null: still cooking) */
   readyAt: string | null;
+  /** when all of it was cancelled (the dishes, or the whole order): it stays a few minutes, crossed out */
+  cancelledAt: string | null;
   lines: { id: string; code: string; name: Names; qtyMilli: number; note: string | null; voided: boolean; served: boolean }[];
 }
 
@@ -774,29 +994,31 @@ interface KitchenRow {
   id: string; order_id: string; ticket: number; station: string | null; sent_at: string; ready_at: string | null; served_at: string | null; voided_at: string | null;
   qty_milli: number; note: string | null; added_by: string; code: string; name_ar: string; name_en: string; name_ku: string;
   number: string; kind: RsOrderKind; guests: number | null; notes: string | null; status: string; warehouse_id: string;
-  t_name: string | null; a_ar: string | null; a_en: string | null; a_ku: string | null;
+  t_name: string | null; a_ar: string | null; a_en: string | null; a_ku: string | null; closed_at: string | null;
 }
 
 /**
  * The kitchen screen: what is cooking at a station (or at all), the oldest first, and what it finished in the last
  * half hour (to take back a "ready" pressed by mistake). Only what was sent in the last hours: older tickets were
  * cooked long ago (a kitchen that works on paper never marks them ready). A dish cancelled while it cooks stays on its
- * ticket, crossed out, so the cook sees it. Read by anyone signed in, as the floor is; marking ready is a waiter's.
+ * ticket, crossed out, so the cook sees it; a ticket cancelled whole (every dish, or the order) while something of it
+ * was cooking stays a few minutes the same way. Read by anyone signed in, as the floor is; marking ready is a waiter's.
  */
 export function kitchen(db: Db, station: RsStation | 'all', actor: Actor): { cooking: KitchenTicketView[]; done: KitchenTicketView[]; tickets: RsTicketMode } {
   // read as the floor and the orders are; "ready" is for whoever takes orders
   const own = userBranchLists(db, actor);
   const since = new Date(Date.now() - RS_KITCHEN_HOURS * 3_600_000).toISOString();
   const doneSince = new Date(Date.now() - RS_KITCHEN_DONE_MINUTES * 60_000).toISOString();
+  const cancelledSince = ago(RS_KITCHEN_CANCELLED_MINUTES * 60);
   const rows = db.prepare(`SELECT l.id, l.order_id, l.ticket, l.station, l.sent_at, l.ready_at, l.served_at, l.voided_at, l.qty_milli, l.note, l.added_by,
-                                  i.code, i.name_ar, i.name_en, i.name_ku, o.number, o.kind, o.guests, o.notes, o.status, o.warehouse_id,
+                                  i.code, i.name_ar, i.name_en, i.name_ku, o.number, o.kind, o.guests, o.notes, o.status, o.warehouse_id, o.closed_at,
                                   t.name AS t_name, a.name_ar AS a_ar, a.name_en AS a_en, a.name_ku AS a_ku
                            FROM rs_order_lines l JOIN rs_orders o ON o.id = l.order_id JOIN items i ON i.id = l.item_id
                            LEFT JOIN rs_tables t ON t.id = o.table_id LEFT JOIN rs_areas a ON a.id = t.area_id
-                           WHERE l.sent_at >= ? AND o.status <> 'cancelled' ${station === 'all' ? '' : 'AND l.station = ?'}
+                           WHERE l.sent_at >= ? AND (o.status <> 'cancelled' OR o.closed_at >= ?) ${station === 'all' ? '' : 'AND l.station = ?'}
                              ${own ? `AND o.warehouse_id IN (${marks(own.warehouses)})` : ''}
                            ORDER BY l.sent_at, l.order_id, l.ticket, l.line_no`)
-    .all(since, ...(station === 'all' ? [] : [station]), ...(own ? own.warehouses : [])) as unknown as KitchenRow[];
+    .all(since, cancelledSince, ...(station === 'all' ? [] : [station]), ...(own ? own.warehouses : [])) as unknown as KitchenRow[];
   const groups = new Map<string, KitchenRow[]>();
   for (const r of rows) {
     const key = `${r.order_id}|${r.ticket}|${r.station ?? 'kitchen'}`;
@@ -806,18 +1028,20 @@ export function kitchen(db: Db, station: RsStation | 'all', actor: Actor): { coo
   const cooking: KitchenTicketView[] = [];
   const done: KitchenTicketView[] = [];
   for (const g of groups.values()) {
-    const live = g.filter((r) => !r.voided_at);
-    // a ticket whose every dish was cancelled is gone from the screen (its paper ticket said so)
-    if (!live.length) continue;
     const first = g[0]!;
-    const readyAt = live.every((r) => r.ready_at) ? live.map((r) => r.ready_at!).sort().at(-1)! : null;
+    const gone = first.status === 'cancelled';
+    const live = gone ? [] : g.filter((r) => !r.voided_at);
+    const cancelledAt = live.length ? null : gone ? first.closed_at ?? '' : g.map((r) => r.voided_at!).sort().at(-1)!;
+    // cancelled whole: shown while the cook may still be at it, never when all of it had left the kitchen already
+    if (cancelledAt !== null && (cancelledAt < cancelledSince || g.every((r) => r.ready_at))) continue;
+    const readyAt = live.length && live.every((r) => r.ready_at) ? live.map((r) => r.ready_at!).sort().at(-1)! : null;
     if (readyAt && readyAt < doneSince) continue;
     const view: KitchenTicketView = {
       orderId: first.order_id, number: first.number, kind: first.kind, tableName: first.t_name,
       areaName: first.a_ar !== null ? { ar: first.a_ar, en: first.a_en ?? '', ku: first.a_ku ?? '' } : null,
       guests: first.guests === null ? null : Number(first.guests), notes: first.notes, ticket: Number(first.ticket), station: isRsStation(first.station) ? first.station : 'kitchen',
-      sentAt: first.sent_at, by: first.added_by, readyAt,
-      lines: g.map((r) => ({ id: r.id, code: r.code, name: names(r), qtyMilli: Number(r.qty_milli), note: r.note, voided: !!r.voided_at, served: !!r.served_at }))
+      sentAt: first.sent_at, by: first.added_by, readyAt, cancelledAt,
+      lines: g.map((r) => ({ id: r.id, code: r.code, name: names(r), qtyMilli: Number(r.qty_milli), note: r.note, voided: gone || !!r.voided_at, served: !!r.served_at }))
     };
     (readyAt ? done : cooking).push(view);
   }
@@ -886,10 +1110,13 @@ const patchBody = z.object({
 }).strict();
 const addBody = z.object({ lines: z.array(z.object({ itemId: id, qtyMilli: qty, note: note.optional() }).strict()).min(1).max(RS_MAX_ADD) }).strict();
 const lineBody = z.object({ qtyMilli: qty.optional(), note: note.nullable().optional() }).strict();
-const voidBody = z.object({ reason: z.string().min(1).max(200), qtyMilli: qty.optional() }).strict();
+/** the id a PC made for itself, to hold the tickets it prints */
+const pc = z.string().regex(/^[\w-]{8,64}$/);
+const voidBody = z.object({ reason: z.string().min(1).max(200), qtyMilli: qty.optional(), pc: pc.optional() }).strict();
+const payLinesBody = z.array(z.object({ lineId: id, qtyMilli: qty }).strict()).max(RS_MAX_LINES);
 const payBody = z.object({
   shiftId: id,
-  lines: z.array(z.object({ lineId: id, qtyMilli: qty }).strict()).max(RS_MAX_LINES).optional(),
+  lines: payLinesBody.optional(), expected: money.optional(), pc: pc.optional(),
   discount: money.optional(), partyId: id.optional(),
   payments: z.array(z.object({ method: z.enum(['cash', 'card', 'fib', 'zaincash', 'qi', 'account']), amount: money }).strict()).max(4).optional(),
   tendered: money.optional(), approvals: z.array(z.string().max(64)).max(4).optional()
@@ -927,6 +1154,12 @@ export const restaurantApi: ApiExtension = {
     'POST /api/restaurant/orders/:id/reopen': 'posSupervise',
     // paying is a sale at the till: the cashier's, on their own open shift (pos.ts checks it)
     'POST /api/restaurant/orders/:id/pay': 'pos',
+    // what it comes to, worked out and nothing changed: whoever prints the bill
+    'POST /api/restaurant/orders/:id/preview': null,
+    // the tickets a PC prints: its own (whoever takes orders), or the phones' on a PC an admin chose for them
+    'POST /api/restaurant/prints/claim': null,
+    'POST /api/restaurant/prints/:id': null,
+    'PUT /api/restaurant/print-pc': 'admin',
     // the kitchen screen's "ready", and the waiter's "served": whoever takes orders (checked by each)
     'POST /api/restaurant/orders/:id/ready': null,
     'POST /api/restaurant/orders/:id/served': null,
@@ -936,7 +1169,19 @@ export const restaurantApi: ApiExtension = {
   },
   routes(db, { actorOf }) {
     const actor = (req: ApiRequest) => actorOf(req);
+    /** A cashier who closes blind never reads the cash expected, here as at the till (pos.ts). */
+    const forCashier = (who: Actor, paid: PayResult): PayResult => (closesBlind(db, who) ? { ...paid, shift: blindShift(paid.shift) } : paid);
     return [
+      {
+        method: 'GET', path: '/api/restaurant/print-pc',
+        handler: async (req) => printPc(db, parse(z.object({ pc }).strict(), req.query ?? {}).pc)
+      },
+      { method: 'PUT', path: '/api/restaurant/print-pc', handler: async (req) => setPrintPc(db, parse(z.object({ pc, on: z.boolean() }).strict(), req.body), actor(req)) },
+      { method: 'POST', path: '/api/restaurant/prints/claim', handler: async (req) => claimPrints(db, parse(z.object({ pc, what: z.enum(['phones', 'own', 'lost']) }).strict(), req.body), actor(req)) },
+      {
+        method: 'POST', path: '/api/restaurant/prints/:id',
+        handler: async (req) => reportPrint(db, parse(idParam, req.params).id, parse(z.object({ pc, state: z.enum(['printed', 'hold', 'long']) }).strict(), req.body))
+      },
       { method: 'GET', path: '/api/restaurant', handler: async () => ({ available: restaurantAvailable(db), areas: listAreas(db), tables: listTables(db), kitchen: kitchenSettings(db) }) },
       {
         method: 'PUT', path: '/api/restaurant/kitchen-settings',
@@ -985,7 +1230,10 @@ export const restaurantApi: ApiExtension = {
         method: 'GET', path: '/api/restaurant/orders',
         handler: async (req) => {
           const q = parse(z.object({ status: z.enum(['open', 'closed', 'cancelled']).optional(), from: isoDate.optional(), to: isoDate.optional() }).strict(), req.query ?? {});
-          return { orders: listOrders(db, q, actor(req)) };
+          const who = actor(req);
+          const orders = listOrders(db, q, who);
+          // the closed orders' sums are the day's takings: not for a cashier who closes blind (open ones are still to be paid)
+          return { orders: closesBlind(db, who) ? orders.map((o) => (o.status === 'open' ? o : { ...o, total: 0, paid: 0, unpaid: 0, blind: true as const })) : orders };
         }
       },
       { method: 'GET', path: '/api/restaurant/orders/:id', handler: async (req) => getOrder(db, parse(idParam, req.params).id, actor(req)) },
@@ -1021,7 +1269,18 @@ export const restaurantApi: ApiExtension = {
         method: 'POST', path: '/api/restaurant/orders/:id/lines/:lineId/void',
         handler: async (req) => { const p = parse(lineParam, req.params); return voidLine(db, p.id, p.lineId, parse(voidBody, req.body), actor(req)); }
       },
-      { method: 'POST', path: '/api/restaurant/orders/:id/send', handler: async (req) => sendToKitchen(db, parse(idParam, req.params).id, actor(req)) },
+      {
+        method: 'POST', path: '/api/restaurant/orders/:id/send',
+        handler: async (req) => sendToKitchen(db, parse(idParam, req.params).id, actor(req), parse(z.object({ pc: pc.optional() }).strict(), req.body ?? {}).pc)
+      },
+      {
+        method: 'POST', path: '/api/restaurant/orders/:id/preview',
+        handler: async (req) => {
+          const who = actor(req);
+          requireWaiter(who);
+          return previewPay(db, parse(idParam, req.params).id, parse(z.object({ shiftId: id.optional(), lines: payLinesBody.optional(), discount: money.optional() }).strict(), req.body ?? {}), who);
+        }
+      },
       {
         // a ticket printed again: GET …/ticket?n=2
         method: 'GET', path: '/api/restaurant/orders/:id/ticket',
@@ -1033,7 +1292,13 @@ export const restaurantApi: ApiExtension = {
       { method: 'POST', path: '/api/restaurant/orders/:id/bill', handler: async (req) => billPrinted(db, parse(idParam, req.params).id, actor(req)) },
       { method: 'POST', path: '/api/restaurant/orders/:id/move', handler: async (req) => moveOrder(db, parse(idParam, req.params).id, parse(z.object({ tableId: id }).strict(), req.body).tableId, actor(req)) },
       { method: 'POST', path: '/api/restaurant/orders/:id/merge', handler: async (req) => mergeOrder(db, parse(idParam, req.params).id, parse(z.object({ intoId: id }).strict(), req.body).intoId, actor(req)) },
-      { method: 'POST', path: '/api/restaurant/orders/:id/cancel', handler: async (req) => cancelOrder(db, parse(idParam, req.params).id, parse(z.object({ reason: z.string().min(1).max(200) }).strict(), req.body).reason, actor(req)) },
+      {
+        method: 'POST', path: '/api/restaurant/orders/:id/cancel',
+        handler: async (req) => {
+          const body = parse(z.object({ reason: z.string().min(1).max(200), pc: pc.optional() }).strict(), req.body);
+          return cancelOrder(db, parse(idParam, req.params).id, body.reason, actor(req), body.pc);
+        }
+      },
       { method: 'POST', path: '/api/restaurant/orders/:id/reopen', handler: async (req) => reopenOrder(db, parse(idParam, req.params).id, actor(req)) },
       {
         method: 'POST', path: '/api/restaurant/orders/:id/pay',
@@ -1042,8 +1307,8 @@ export const restaurantApi: ApiExtension = {
           const orderId = parse(idParam, req.params).id;
           const body = parse(payBody, req.body) as PayInput;
           // money: a try whose answer was lost and is sent again with its key is the same sale, never a second one
-          return onceOnly(db, req, reply, who, 'POST /api/restaurant/orders/:id/pay',
-            () => { const paid = payOrder(db, orderId, body, who); return { id: paid.invoice.id, result: paid }; }, (invoiceId) => paidAgain(db, orderId, invoiceId, who));
+          return forCashier(who, onceOnly(db, req, reply, who, 'POST /api/restaurant/orders/:id/pay',
+            () => { const paid = payOrder(db, orderId, body, who); return { id: paid.invoice.id, result: paid }; }, (invoiceId) => paidAgain(db, orderId, invoiceId, who, body.pc)));
         }
       }
     ];

@@ -10,6 +10,7 @@ import {
 } from '../industry/payroll-api.ts';
 import { ReverseModal } from '../industry/ReverseModal.tsx';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 
 /**
  * الرواتب (Pro, admins only): employees, a payroll sheet per month (prepared in one click, edited, posted as one journal
@@ -293,7 +294,6 @@ export function PayrollRun({ id }: { id: string }) {
     downloadCsv(`payroll-${run!.period}-${run!.currency}.csv`, [head, ...rows]);
   }
 
-  const company = settings ? i18n.name(settings.companyName) : '';
 
   return (
     <div className="stack">
@@ -368,8 +368,8 @@ export function PayrollRun({ id }: { id: string }) {
         </>
       )}
 
-      {print === 'sheet' && <Sheet run={run} company={company} />}
-      {print === 'slips' && run.lines.map((l, i) => <Slip key={l.employeeId} run={run} line={l} company={company} first={i === 0} />)}
+      {print === 'sheet' && <Sheet run={run} />}
+      {print === 'slips' && run.lines.map((l, i) => <Slip key={l.employeeId} run={run} line={l} first={i === 0} />)}
 
       {modal === 'post' && (
         <Modal title={`${t('pay_post')} — ${i18n.digitsOf(run.period)}`} onClose={() => setModal(null)}>
@@ -478,12 +478,13 @@ function Signatures() {
   );
 }
 
-function Sheet({ run, company }: { run: RunView; company: string }) {
+function Sheet({ run }: { run: RunView }) {
   const i18n = useI18n();
   const { t } = i18n;
   return (
     <div className="paper">
-      <div className="company-line">{company}</div>
+      <PaperLetterhead />
+      <CompanyLine />
       <h2 style={{ margin: '4px 0 16px' }}>{t('pay_sheetTitle', { p: i18n.digitsOf(run.period) })} <span className="muted small">{run.currency}</span></h2>
       <table className="table">
         <thead>
@@ -517,11 +518,12 @@ function Sheet({ run, company }: { run: RunView; company: string }) {
           <div key={k} style={{ borderBlockStart: '1px solid #000', paddingBlockStart: 6, textAlign: 'center' }} className="small">{t(k)}</div>
         ))}
       </div>
+      <CompanyPrintFooter />
     </div>
   );
 }
 
-function Slip({ run, line: l, company, first }: { run: RunView; line: PayLineView; company: string; first: boolean }) {
+function Slip({ run, line: l, first }: { run: RunView; line: PayLineView; first: boolean }) {
   const i18n = useI18n();
   const { t } = i18n;
   const m = (v: number) => i18n.money(v, run.currency);
@@ -529,7 +531,8 @@ function Slip({ run, line: l, company, first }: { run: RunView; line: PayLineVie
   const deductions: [Key, number][] = [['pay_absence', l.absence], ['pay_advance', l.advanceDeduction], ['pay_ssShort', l.socialSecurity], ['pay_otherDeductions', l.otherDeductions]];
   return (
     <div className="paper" style={first ? undefined : { breakBefore: 'page', marginBlockStart: 16 }}>
-      <div className="company-line">{company}</div>
+      <PaperLetterhead />
+      <CompanyLine />
       <h2 style={{ margin: '4px 0 12px' }}>{t('pay_slipTitle', { p: i18n.digitsOf(run.period) })}</h2>
       <div className="plan-facts" style={{ marginBlockEnd: 16 }}>
         <span className="muted">{t('pay_employee')}</span><strong>{l.name} <span className="num">({l.code})</span></strong>
@@ -551,6 +554,7 @@ function Slip({ run, line: l, company, first }: { run: RunView; line: PayLineVie
       </div>
       {l.notes && <p className="small">{l.notes}</p>}
       <Signatures />
+      <CompanyPrintFooter />
     </div>
   );
 }

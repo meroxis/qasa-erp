@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { featuresOf, needsNewerOffice, BUSINESS_FEATURES, type Me } from '../src/roles';
 import { LANGS, translate } from '../src/i18n';
-import { addDish, dishesBody, lineState, minutesSince, setDishCount, type DishDraft } from '../src/staff/waiter';
+import { OfficeError } from '../src/answers';
+import { addDish, dishesBody, keepPicks, lineState, minutesSince, picksOf, putPicks, setDishCount, type DishDraft } from '../src/staff/waiter';
 
 // Phone app 1.3, a restaurant's waiter: the tables, a table's order, dishes sent to the kitchen and what is ready taken
 // to the table (an office of Qasa ERP 2.1 offers 'waiter' to restaurants only).
@@ -58,7 +59,67 @@ describe('dishes picked at the table', () => {
   });
 });
 
+describe('dishes on their way to the office', () => {
+  const pick = (id: string, qty = 1): DishDraft => ({ itemId: id, name: kebab.name, qtyMilli: qty * 1000, note: '' });
+  /** an office that adds each key once, refuses a key with other dishes, and may lose an answer */
+  function office() {
+    const byKey = new Map<string, string>();
+    const added: string[] = [];
+    let lose = 0;
+    return {
+      added, loseNext: () => { lose = 1; },
+      add: async (dishes: readonly DishDraft[], key: string) => {
+        const body = JSON.stringify(dishesBody(dishes));
+        if (byKey.has(key) && byKey.get(key) !== body) throw new OfficeError(409, 'idempotency_key_reused', null);
+        if (!byKey.has(key)) { byKey.set(key, body); added.push(...dishes.map((d) => `${d.itemId}${d.qtyMilli / 1000}`)); }
+        if (lose) { lose--; throw new Error('link'); }
+      }
+    };
+  }
+  let n = 0;
+  const key = () => `key-${++n}`;
+
+  it('after a lost answer sends the very same dishes with the same key first, then what was picked since with its own', async () => {
+    const o = office();
+    keepPicks('t1', { draft: [pick('kebab', 2)], sent: null });
+    o.loseNext();
+    await expect(putPicks('t1', o.add, key)).rejects.toThrow('link');
+    expect(picksOf('t1').draft).toEqual([]);
+    expect(picksOf('t1').sent?.dishes).toEqual([pick('kebab', 2)]);
+    // one more kebab and a tea picked meanwhile: never mixed into what went out
+    keepPicks('t1', { ...picksOf('t1'), draft: [pick('kebab'), pick('tea')] });
+    await putPicks('t1', o.add, key);
+    expect(o.added).toEqual(['kebab2', 'kebab1', 'tea1']);
+    expect(picksOf('t1')).toEqual({ draft: [], sent: null });
+  });
+
+  it('gives refused dishes back to change, and keeps picked ones when the table is left', async () => {
+    keepPicks('t2', { draft: [pick('tea')], sent: null });
+    await expect(putPicks('t2', async () => { throw new OfficeError(400, 'validation', [{ code: 'item_invalid', line: 1 }]); }, key)).rejects.toThrow();
+    expect(picksOf('t2')).toEqual({ draft: [pick('tea')], sent: null });
+    // an office in trouble may have added them: as a lost answer
+    await expect(putPicks('t2', async () => { throw new OfficeError(503, 'busy', null); }, key)).rejects.toThrow();
+    expect(picksOf('t2').sent?.dishes).toEqual([pick('tea')]);
+    expect(picksOf('t3')).toEqual({ draft: [], sent: null });
+  });
+
+  it('takes a dish picked while the others are on their way, and is sent by one hand at a time', async () => {
+    const o = office();
+    keepPicks('t4', { draft: [pick('kebab')], sent: null });
+    const first = putPicks('t4', async (d, k) => { if (!o.added.length) keepPicks('t4', { ...picksOf('t4'), draft: [pick('tea')] }); await o.add(d, k); }, key);
+    await Promise.all([first, putPicks('t4', o.add, key)]);
+    expect(o.added).toEqual(['kebab1', 'tea1']);
+  });
+});
+
 describe('the screens', () => {
+  it('say plainly when no PC prints the kitchen\'s tickets, and put picked dishes on the order when left', () => {
+    const source = readFileSync(join(root, 'src/screens/staff/tables.tsx'), 'utf8');
+    expect(source).toContain("setNoPrinter(printing === 'none')");
+    expect(source).toContain("<Banner kind=\"warn\" text={t('rsSentNoPrinter')} />");
+    expect(source).toMatch(/return \(\) => \{ shown\.current = false; void put\(\)/);
+  });
+
   it('has every text of the tables in Arabic, English and Kurdish', () => {
     const source = readFileSync(join(root, 'src/screens/staff/tables.tsx'), 'utf8');
     const keys = [...new Set([...source.matchAll(/\bt\('(\w+)'/g)].map((m) => m[1]!))];

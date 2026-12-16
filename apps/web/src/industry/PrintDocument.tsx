@@ -477,21 +477,52 @@ export function DesignedPrint({ model, designs, balanceOf }: {
   );
 }
 
+/** What the company's header prints under its name, by the print profile and the invoice design's own choices. */
+function useHeaderParts() {
+  const { profile, designs } = usePrintSetup();
+  const design = designFor(designs, 'sale');
+  const show = design.show;
+  return {
+    design,
+    logo: profile?.showLogo && show.logo ? logoUrl(profile.logo) : null,
+    address: show.companyAddress ? profile?.address : '',
+    phone: show.companyPhone ? profile?.phone : '',
+    taxNumber: show.companyTax ? profile?.taxNumber : ''
+  };
+}
+
+/**
+ * True when Print design holds something for the header (a logo, address, phone or tax number). The papers that carry
+ * their own company line then print the header in its place, so the name never prints twice; a company that set
+ * nothing prints its papers as before.
+ */
+export function useLetterhead(): boolean {
+  const { logo, address, phone, taxNumber } = useHeaderParts();
+  return !!(logo || address || phone || taxNumber);
+}
+
+/** 2.0.1: the company's header at the top of a paper that isn't a designed document; nothing when none is set. */
+export function PaperLetterhead() {
+  return useLetterhead() ? <CompanyPrintHeader /> : null;
+}
+
+/** A paper's own company line: always on the screen, and on paper only when no header prints above it. */
+export function CompanyLine({ className = 'company-line', printOnly = false }: { className?: string; printOnly?: boolean }) {
+  const i18n = useI18n();
+  const { settings } = useData();
+  const letterhead = useLetterhead();
+  if (printOnly && letterhead) return null;
+  return <div className={`${className}${printOnly ? ' print-only' : letterhead ? ' no-print' : ''}`}>{settings ? i18n.name(settings.companyName) : ''}</div>;
+}
+
 /**
  * The company's header alone (logo, name, address, phone, tax number) and its footer line, for papers that aren't
  * designed documents — account statements and reports — so every printed paper carries the same letterhead.
  */
 export function CompanyPrintHeader({ title, children }: { title?: string; children?: ReactNode }) {
   const i18n = useI18n();
-  const setup = usePrintSetup();
   const { settings } = useData();
-  const design = designFor(setup.designs, 'sale');
-  const profile = setup.profile;
-  const show = design.show;
-  const logo = profile?.showLogo && show.logo ? logoUrl(profile.logo) : null;
-  const address = show.companyAddress ? profile?.address : '';
-  const phone = show.companyPhone ? profile?.phone : '';
-  const taxNumber = show.companyTax ? profile?.taxNumber : '';
+  const { design, logo, address, phone, taxNumber } = useHeaderParts();
   return (
     <div className="print-only"><div className={`qd-paper qd-${design.layout} qd-logo-${design.logo.position} qd-letterhead`} dir={i18n.dir}
       style={{ '--qd-accent': design.accent, '--qd-logo-h': `${design.logo.heightMm}mm` } as CSSProperties}>

@@ -1,4 +1,4 @@
-import { ok, safeId } from '../answers';
+import { OfficeError, ok, safeId } from '../answers';
 import type { Names } from '../api';
 import type { OfficeLink } from '../link';
 
@@ -60,6 +60,51 @@ export function dishesBody(list: readonly DishDraft[]): { lines: { itemId: strin
   };
 }
 
+/**
+ * What is picked for an order on this phone: the dishes still changing, and those on their way (`sent`), frozen with
+ * their key. The office knows a request by its key, so a lost answer is followed by the very same dishes with the same
+ * key; what is picked after that goes by itself, with a key of its own.
+ */
+export interface Picks { draft: DishDraft[]; sent: { key: string; dishes: DishDraft[] } | null }
+const NOTHING: Picks = { draft: [], sent: null };
+/** Kept while the app is open, so leaving a table's screen (Back, a call) never throws picked dishes away. */
+const kept = new Map<string, Picks>();
+export const picksOf = (orderId: string): Picks => kept.get(orderId) ?? NOTHING;
+export function keepPicks(orderId: string, picks: Picks): void {
+  if (picks.draft.length || picks.sent) kept.set(orderId, picks); else kept.delete(orderId);
+}
+
+/** The office said no: nothing was added. Anything else (no answer, an office in trouble) may have been done. */
+const refused = (e: unknown): boolean => e instanceof OfficeError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+
+const putting = new Set<string>();
+/**
+ * Puts what is picked on the order: first what went out before and got no answer, exactly as it was, then the rest.
+ * Throws as the office or the link does: what was refused is picked again, what got no answer waits as it was sent.
+ */
+export async function putPicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void = () => {}): Promise<void> {
+  if (putting.has(orderId)) return;
+  putting.add(orderId);
+  const set = (p: Picks) => { keepPicks(orderId, p); changed(); };
+  try {
+    for (;;) {
+      const now = picksOf(orderId);
+      if (!now.sent && !now.draft.length) return;
+      const sent = now.sent ?? { key: newKey(), dishes: now.draft.slice(0, RS_MAX_ADD) };
+      if (!now.sent) set({ draft: now.draft.slice(RS_MAX_ADD), sent });
+      try {
+        await add(sent.dishes, sent.key);
+      } catch (e) {
+        if (refused(e)) set({ draft: [...sent.dishes, ...picksOf(orderId).draft], sent: null });
+        throw e;
+      }
+      set({ draft: picksOf(orderId).draft, sent: null });
+    }
+  } finally {
+    putting.delete(orderId);
+  }
+}
+
 /** Where a dish is: picked here, on the order but not sent, cooking, ready to take, at the table, or cancelled. */
 export type LineState = 'unsent' | 'cooking' | 'ready' | 'served' | 'cancelled';
 export function lineState(l: Pick<RsLine, 'voided' | 'ticket' | 'readyAt' | 'servedAt'>): LineState {
@@ -85,7 +130,8 @@ export function waiterApi(link: OfficeLink) {
     rsAdd: async (id: string, dishes: readonly DishDraft[], key: string) => ok(await link.request<RsOrder>('POST', `${order(id)}/lines`, dishesBody(dishes), key)),
     rsChangeLine: async (id: string, lineId: string, qtyMilli: number) => ok(await link.request<RsOrder>('PUT', `${order(id)}/lines/${safeId(lineId)}`, { qtyMilli })),
     rsRemoveLine: async (id: string, lineId: string) => ok(await link.request<RsOrder>('DELETE', `${order(id)}/lines/${safeId(lineId)}`)),
-    rsSend: async (id: string) => ok(await link.request<{ order: RsOrder }>('POST', `${order(id)}/send`, {})).order,
+    /** `printing` 'none': the kitchen works on paper and no office PC prints what phones send now */
+    rsSend: async (id: string) => ok(await link.request<{ order: RsOrder; printing?: 'pc' | 'none' | 'screen' }>('POST', `${order(id)}/send`, {})),
     rsServed: async (id: string) => ok(await link.request<RsOrder>('POST', `${order(id)}/served`, {}))
   };
 }

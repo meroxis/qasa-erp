@@ -93,8 +93,9 @@ export function CustomerDisplay() {
       } catch (e) {
         if (!alive) return;
         setWrong(true);
-        // a key the server no longer knows: forget it and ask for a new code
-        if ((e as { status?: number }).status === 404) { try { localStorage.removeItem(KEY); } catch { /* none */ } setKey(''); }
+        // a key the server no longer knows (or an admin took the screen off its till): forget it, with the basket it
+        // showed, and ask for a new code
+        if ((e as { status?: number }).status === 404) { try { localStorage.removeItem(KEY); } catch { /* none */ } setKey(''); setState(null); }
       }
     };
     void tick();

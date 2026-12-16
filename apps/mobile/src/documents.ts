@@ -121,9 +121,10 @@ export { receiptPosted } from './outbox';
 /**
  * The lines for the warehouse's open count. `add` (an office that offers 'countAdd'): each quantity goes on top of what
  * the count has for the item; without it the office keeps it as the item's whole count, as phone app 1.0 sent it.
+ * `again`: items the office said to count again (they sold between two shelves): this starts their count anew.
  */
-export const countSessionBody = (lines: CountLine[], add = false) =>
-  ({ counts: lines.map((l) => ({ itemId: l.item.id, countedMilli: toMilli(l.qty), ...(add ? { add: true } : {}) })) });
+export const countSessionBody = (lines: CountLine[], add = false, again: ReadonlySet<string> = new Set()) =>
+  ({ counts: lines.map((l) => ({ itemId: l.item.id, countedMilli: toMilli(l.qty), ...(add ? { add: true } : {}), ...(add && again.has(l.item.id) ? { again: true } : {}) })) });
 
 /** A count kept for the admin in Settings → Office network → Phones (when no count is open on the PC). */
 export const countListBody = (warehouseId: string | null, lines: CountLine[], names: (i: Item) => string) => ({

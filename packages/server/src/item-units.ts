@@ -1,4 +1,4 @@
-import { isUnit, toBaseQty, validateItemUnits, type ItemUnit, type UnitCode } from '@qasa/core';
+import { isUnit, localDay, toBaseQty, validateItemUnits, type ItemUnit, type UnitCode } from '@qasa/core';
 import type { Db } from './db.ts';
 import { conflict, invalid } from './errors.ts';
 
@@ -98,9 +98,11 @@ export function assertItemUnits(db: Db, input: UnitsInput, id: string | null): v
 /** An open document, as named in a refusal: its kind, its number (none yet on most drafts) and its date. */
 export interface OpenDocument { type: string; id: string; number: string | null; date: string }
 
-const openRows = (rows: OpenDocument[]): OpenDocument[] => rows.slice(0, 20).map((r) => ({ type: r.type, id: r.id, number: r.number ?? null, date: r.date }));
+const openRows = (rows: OpenDocument[]): OpenDocument[] => rows.slice(0, 20).map((r) => ({ type: r.type, id: r.id, number: r.number ?? null,
+  // (a delivery or restaurant order and a recipe keep the moment: the day on this PC's calendar)
+  date: r.date.length > 10 ? localDay(r.date) : r.date }));
 
-/** Open documents (drafts, purchase orders not received) with lines in one of `units` of an item (the first 20). */
+/** Open documents (drafts, purchase, delivery and wholesale orders not finished) with lines in one of `units` of an item (the first 20). */
 export function draftsUsing(db: Db, itemId: string, units: readonly string[]): OpenDocument[] {
   if (!units.length) return [];
   const marks = units.map(() => '?').join(', ');
@@ -113,15 +115,20 @@ export function draftsUsing(db: Db, itemId: string, units: readonly string[]): O
       WHERE a.status = 'draft' AND EXISTS (SELECT 1 FROM stock_adjustment_lines l WHERE l.adjustment_id = a.id AND l.item_id = ? AND l.unit IN (${marks}))
     UNION SELECT 'purchase_order' AS type, o.id, o.number, o.date FROM purchase_orders o
       WHERE o.status IN ('draft', 'sent', 'partial') AND EXISTS (SELECT 1 FROM purchase_order_lines l WHERE l.order_id = o.id AND l.item_id = ? AND l.unit IN (${marks}))
+    UNION SELECT 'delivery_order' AS type, o.id, o.number, o.created_at AS date FROM delivery_orders o
+      WHERE o.status IN ('new', 'preparing', 'out') AND EXISTS (SELECT 1 FROM delivery_order_lines l WHERE l.order_id = o.id AND l.item_id = ? AND l.unit IN (${marks}))
+    UNION SELECT 'ws_order' AS type, o.id, o.number, o.date FROM ws_orders o
+      WHERE o.status IN ('draft', 'approved') AND EXISTS (SELECT 1 FROM ws_order_lines l WHERE l.order_id = o.id AND l.item_id = ? AND l.unit IN (${marks}))
     ORDER BY date, type, id`)
-    .all(itemId, ...units, itemId, ...units, itemId, ...units, itemId, ...units) as unknown as OpenDocument[];
+    .all(...Array.from({ length: 6 }, () => [itemId, ...units]).flat()) as unknown as OpenDocument[];
   return openRows(rows);
 }
 
 /**
  * Every open document that names an item, whatever unit its lines are in (the first 20): draft invoices, stock
  * documents and adjustments, purchase orders not fully received, quotes that can still be invoiced (a rejected one can
- * be reopened; an invoiced one whose invoice was cancelled is accepted again), and stock counts still open. Their quantities are in the item's base unit, so the base unit waits until they are done.
+ * be reopened; an invoiced one whose invoice was cancelled is accepted again), delivery orders not yet delivered,
+ * wholesale orders not yet invoiced, and stock counts still open. Their quantities are in the item's base unit, so the base unit waits until they are done.
  * (A till's cart stays on the till until the sale is made, so it is never an open document here.)
  */
 export function openDocumentsWithItem(db: Db, itemId: string): OpenDocument[] {
@@ -140,9 +147,24 @@ export function openDocumentsWithItem(db: Db, itemId: string): OpenDocument[] {
         AND EXISTS (SELECT 1 FROM quote_lines l WHERE l.quote_id = q.id AND l.item_id = ?)
     UNION SELECT 'count' AS type, c.id, NULL AS number, c.date FROM stock_counts c
       WHERE c.status = 'open' AND EXISTS (SELECT 1 FROM stock_count_lines l WHERE l.count_id = c.id AND l.item_id = ?)
+    UNION SELECT 'rs_order' AS type, r.id, r.number, r.opened_at AS date FROM rs_orders r
+      WHERE r.status = 'open' AND EXISTS (SELECT 1 FROM rs_order_lines l WHERE l.order_id = r.id AND l.item_id = ? AND l.voided_at IS NULL)
+    UNION SELECT 'delivery_order' AS type, o.id, o.number, o.created_at AS date FROM delivery_orders o
+      WHERE o.status IN ('new', 'preparing', 'out') AND EXISTS (SELECT 1 FROM delivery_order_lines l WHERE l.order_id = o.id AND l.item_id = ?)
+    UNION SELECT 'ws_order' AS type, o.id, o.number, o.date FROM ws_orders o
+      WHERE o.status IN ('draft', 'approved') AND EXISTS (SELECT 1 FROM ws_order_lines l WHERE l.order_id = o.id AND l.item_id = ?)
     ORDER BY date, type, id`)
-    .all(itemId, itemId, itemId, itemId, itemId, itemId) as unknown as OpenDocument[];
+    .all(itemId, itemId, itemId, itemId, itemId, itemId, itemId, itemId, itemId) as unknown as OpenDocument[];
   return openRows(rows);
+}
+
+/**
+ * The dishes whose recipe takes this item (2.1), named by the dish's code (the first 20): a recipe's quantities are in
+ * the ingredient's base unit. `sold`: only dishes still sold.
+ */
+export function recipesTaking(db: Db, itemId: string, sold = false): OpenDocument[] {
+  return openRows(db.prepare(`SELECT 'recipe' AS type, d.id, d.code AS number, r.updated_at AS date FROM item_recipes r JOIN items d ON d.id = r.item_id
+                              WHERE r.ingredient_id = ?${sold ? ' AND d.active = 1' : ''} ORDER BY d.code`).all(itemId) as unknown as OpenDocument[]);
 }
 
 /** Puts an item's units in place of what it had (inside the item's transaction). An empty barcode is kept as NULL. */

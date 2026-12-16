@@ -11,6 +11,7 @@ import { go, href } from '../router.ts';
 import { collectInstallmentOnce } from '../industry/returns-api.ts';
 import { PartyPicker } from '../industry/PartyPicker.tsx';
 import { printDocument } from '../industry/printing.ts';
+import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 
 /**
  * البيع بالتقسيط (Pro): contracts that schedule what a customer owes, with a guarantor, collections posted as receipt
@@ -185,9 +186,10 @@ export function InstallmentDetail({ id }: { id: string }) {
       </div>
 
       <div className="paper">
+        <PaperLetterhead />
         <div className="paper-head">
           <div style={{ flex: 1 }}>
-            <div className="company-line">{company}</div>
+            <CompanyLine />
             <div className="paper-title">{t('insTitle')}</div>
             <div style={{ marginTop: 4 }} className="no-print"><ContractChip status={c.status} /></div>
             {c.status === 'cancelled' && <div className="print-only" style={{ color: 'var(--bad)', fontWeight: 700 }}>{t('cs_cancelled')}</div>}
@@ -266,6 +268,7 @@ export function InstallmentDetail({ id }: { id: string }) {
           {c.guarantor && <div className="sig"><div className="muted small">{t('sigGuarantor')}</div><div className="who">{c.guarantor.name}</div></div>}
           <div className="sig done"><div className="muted small">{t('sigCompany')}</div><div className="who">{c.createdBy}</div></div>
         </div>
+        <CompanyPrintFooter />
       </div>
 
       {c.receipts.length > 0 && (
@@ -727,6 +730,7 @@ export function InstallmentsAging() {
         <span className="spacer" />
         <button type="button" className="btn" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('print')}</button>
       </div>
+      <PaperLetterhead />
       <ErrorBox error={error} />
       {data && (
         <div className="card">
