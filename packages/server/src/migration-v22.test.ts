@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Db, SqlValue } from './db.ts';
 import { migrate, openDatabase, SCHEMA_VERSION } from './db.ts';
-import { MYSQL_TABLES, tableColumns, V22_MYSQL_STEPS } from './schema-mysql.ts';
+import { MYSQL_TABLES, tableColumns, V22_MYSQL_STEPS, V23_MYSQL_STEPS } from './schema-mysql.ts';
 
 // Version 22 (2.0.0): an item an admin removed (items.ts removeItem): when, and by whom. A 2.0 beta company file
 // (version 21) gets the two columns, empty: none of its items is removed.
@@ -70,7 +70,7 @@ describe.skipIf(onServer)('version 22', () => {
     // (2.1 goes on to 23, the restaurant's tables: a server that has them already makes none, and alters nothing more)
     expect(version).toBe(SCHEMA_VERSION);
     expect(ran.filter((s) => s.startsWith('CREATE TABLE ') && !s.includes('schema_version'))).toEqual([]);
-    expect(ran.filter((s) => s.startsWith('ALTER TABLE'))).toEqual(V22_MYSQL_STEPS.map((x) => x.sql));
+    expect(ran.filter((s) => s.startsWith('ALTER TABLE'))).toEqual([...V22_MYSQL_STEPS, ...V23_MYSQL_STEPS].map((x) => x.sql));
     expect(V22_MYSQL_STEPS.map((x) => x.sql)).toEqual(['ALTER TABLE items ADD COLUMN removed_at VARCHAR(40)', 'ALTER TABLE items ADD COLUMN removed_by TEXT']);
   });
 });

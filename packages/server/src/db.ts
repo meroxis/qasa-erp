@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { brandKey, DEFAULT_POSTING_ACCOUNTS, IRAQI_UNIFIED_CHART, STARTER_SUB_ACCOUNTS } from '@qasa/core';
 import { AppError } from './errors.ts';
 import {
-  MYSQL_TABLES, MYSQL_TRIGGERS, mysqlCollations, mysqlTableSql, pendingMysqlSteps, V10_MYSQL_STEPS, V11_MYSQL_STEPS, V12_MYSQL_STEPS, V13_MYSQL_STEPS, V14_MYSQL_STEPS, V15_MYSQL_STEPS, V16_MYSQL_STEPS, V17_MYSQL_STEPS, V18_MYSQL_STEPS, V19_MYSQL_STEPS, V21_MYSQL_STEPS, V22_MYSQL_STEPS, type MysqlCollations, type MysqlStep
+  MYSQL_TABLES, MYSQL_TRIGGERS, mysqlCollations, mysqlTableSql, pendingMysqlSteps, V10_MYSQL_STEPS, V11_MYSQL_STEPS, V12_MYSQL_STEPS, V13_MYSQL_STEPS, V14_MYSQL_STEPS, V15_MYSQL_STEPS, V16_MYSQL_STEPS, V17_MYSQL_STEPS, V18_MYSQL_STEPS, V19_MYSQL_STEPS, V21_MYSQL_STEPS, V22_MYSQL_STEPS, V23_MYSQL_STEPS, type MysqlCollations, type MysqlStep
 } from './schema-mysql.ts';
 
 export type SqlParam = null | number | bigint | string | Uint8Array;
@@ -2903,6 +2903,25 @@ const V23 =
   );
   CREATE INDEX IF NOT EXISTS rs_paid_order ON rs_paid(order_id);
   CREATE INDEX IF NOT EXISTS rs_paid_invoice ON rs_paid(invoice_id);
+  -- each kitchen ticket on its way to a printer: which PC holds it and until when, and when it was printed
+  CREATE TABLE IF NOT EXISTS rs_prints (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES rs_orders(id),
+    ticket INTEGER NOT NULL,
+    station TEXT NOT NULL CHECK (station IN ('kitchen', 'grill', 'bar')),
+    type TEXT NOT NULL CHECK (type IN ('order', 'cancel')),
+    line_ids TEXT NOT NULL,
+    reason TEXT,
+    sent_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    held_by TEXT,
+    held_until TEXT,
+    printed_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS rs_prints_waiting ON rs_prints(printed_at, created_at);
+  CREATE INDEX IF NOT EXISTS rs_prints_order ON rs_prints(order_id);
+  -- a count by shelves: the item's stock changed between two shelves, so it is counted again before the count is finished
+  ALTER TABLE stock_count_lines ADD COLUMN recount INTEGER NOT NULL DEFAULT 0 CHECK (recount IN (0, 1));
 `;
 
 /** SQLite-only work of a version, after its SQL and before its rows, in the same transaction (by the version's SQL). */
@@ -2927,7 +2946,7 @@ const MIGRATIONS: Migration[] = [
   // an item an admin removed: hidden from new work, kept in the books
   { sql: V22, mysql: { tables: true, steps: () => V22_MYSQL_STEPS } },
   // 2.1: restaurants and cafés, and recipes
-  { sql: V23, mysql: 'tables' }
+  { sql: V23, mysql: { tables: true, steps: () => V23_MYSQL_STEPS } }
 ];
 
 /** Server databases began at this version: its schema is in schema-mysql.ts (tables and triggers without `since`). */

@@ -23,6 +23,22 @@ export type RsTicketMode = (typeof RS_TICKET_MODES)[number];
 /** How long the kitchen screen keeps what it has (older tickets were cooked long ago), and what it finished. */
 export const RS_KITCHEN_HOURS = 12;
 export const RS_KITCHEN_DONE_MINUTES = 30;
+/** How long it keeps a ticket cancelled whole, crossed out, so the cook sees it and stops. */
+export const RS_KITCHEN_CANCELLED_MINUTES = 5;
+
+/**
+ * Who prints a kitchen ticket. Each ticket sent while the kitchen works on paper waits on the server until a PC says it
+ * went to the printer. The PC that sent it holds it from the start; one sent from a phone is held by nobody, and a PC
+ * an admin chose for it asks for those every few seconds. A PC holds a ticket for a short time and renews it while the
+ * ticket is in its queue; a hold that ran out (the PC was switched off) is free again.
+ */
+export const RS_PRINT_HOLD_SECONDS = 120;
+/** While Windows' print window may be open (the page stops meanwhile), and while a ticket that failed waits for a person. */
+export const RS_PRINT_HOLD_LONG_SECONDS = 900;
+/** A ticket nobody printed for this long is not printed any more (the kitchen was told, or it was cooked long ago). */
+export const RS_PRINT_MAX_MINUTES = 60;
+/** A PC that prints the phones' orders counts as there when it asked within this long. */
+export const RS_PRINT_SEEN_SECONDS = 60;
 
 /** At most this many lines on one order, items on one request, and characters in a line's note ("no onion"). */
 export const RS_MAX_LINES = 200;
