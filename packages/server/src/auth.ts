@@ -262,11 +262,29 @@ export async function setPassword(db: Db, id: string, password: string, by: stri
   return toView(loadUser(db, id), userSeats(db));
 }
 
-/** A user changes their own password; the current one is required when there is one. */
-export async function changeOwnPassword(db: Db, actor: Actor, current: string | undefined, next: string, keepToken?: string): Promise<void> {
+/**
+ * A user changes their own password; the current one is required when there is one. Wrong current ones are counted like wrong sign-ins, on
+ * counters of their own (per user and place, and per user in all), so an open session is no way to guess the password,
+ * and guessing here never holds up the user's sign-in.
+ */
+export async function changeOwnPassword(db: Db, actor: Actor, current: string | undefined, next: string, keepToken?: string, source = 'unknown'): Promise<void> {
   if (!actor.id) throw new AppError(401, 'unauthorized');
   const row = loadUser(db, actor.id);
-  if (row.password_hash && !(await verifyPassword(current ?? '', row.password_hash))) throw invalid([{ code: 'password_wrong' }]);
+  if (row.password_hash) {
+    const place = String(source).slice(0, 100);
+    const key = `id:${row.id}@password:${place}`;
+    const accountKey = `id:${row.id}|password`;
+    assertNotLocked(key);
+    if (!isThisPcSource(place)) assertNotLocked(accountKey);
+    countTry(key);
+    const takeBack = countTry(accountKey, ACCOUNT_LIMIT);
+    if (!(await verifyPassword(current ?? '', row.password_hash))) {
+      audit(db, actor.name, 'password_failed', 'user', row.id, { source: place });
+      throw invalid([{ code: 'password_wrong' }]);
+    }
+    failures.delete(key);
+    takeBack();
+  }
   assertPassword(next);
   const hash = await hashPassword(next);
   transaction(db, () => {
@@ -381,10 +399,11 @@ export async function recoverAdminWithCode(db: Db, input: { username: string; co
   const code = normalizeRecoveryCode(input.code);
   const stored = readSetting(db, RECOVERY_SETTING);
   const row = activeAdmin(db, username);
+  // counted before the slow check, as a sign-in is (forgotten again when the code is right)
+  countTry(key);
   // the same work whether or not there is a code, a user, or a well-formed code
   const codeOk = await verifyPassword(code ?? 'x', stored ?? DUMMY_HASH);
   if (!codeOk || !code || !stored || !row) {
-    countFailure(key);
     audit(db, `${via}`.slice(0, 100), 'recovery_failed', 'user', row?.id ?? null, { username: username.slice(0, 64) });
     throw new AppError(401, 'recovery_failed');
   }
@@ -630,6 +649,28 @@ function countFailure(key: string, limit = SOURCE_LIMIT): number {
   return count;
 }
 
+/**
+ * Counts a try before its password is checked, and gives back how to take it off again when the password was right. The
+ * check is slow on purpose: counted only afterwards, a burst sent at once would all pass the limit while the first ones
+ * are still being checked. Taken off, the counter stands as it did (a failure counted meanwhile stays counted).
+ */
+function countTry(key: string, limit = SOURCE_LIMIT): () => void {
+  const before = failures.get(key);
+  countFailure(key, limit);
+  const mine = failures.get(key)!;
+  return () => {
+    const now = failures.get(key);
+    if (!now) return;
+    if (now === mine) {
+      if (before) failures.set(key, before); else failures.delete(key);
+      return;
+    }
+    const count = now.count - 1;
+    if (count <= 0) failures.delete(key);
+    else failures.set(key, { ...now, count, lockedUntil: count >= limit ? now.lockedUntil : 0 });
+  };
+}
+
 /** Forgets an account's failed sign-ins everywhere (its password was just reset by an admin's recovery). */
 function clearLoginFailures(account: string): void {
   for (const key of [...failures.keys()]) if (key === account || key.startsWith(`${account}@`) || key.startsWith(`${account}|`)) failures.delete(key);
@@ -661,16 +702,19 @@ export async function login(db: Db, username: string, password: string, device?:
   const relay = place.startsWith(RELAY_SOURCE);
   const accountKey = relay ? `${account}|relay-${known ? 'known' : 'new'}` : account;
   if (!isThisPcSource(place) && (relay || !known)) assertNotLocked(accountKey);
+  // counted before the slow check, so a burst can't all pass the limit while the first ones are still being checked
+  countTry(key);
+  const takeBack = countTry(accountKey, ACCOUNT_LIMIT);
   // the same answer, after the same work, for an unknown user, a wrong password, a user without a password and an inactive user
   const passwordOk = await verifyPassword(password, row?.password_hash ?? DUMMY_HASH);
   const ok = !!row && row.active === 1 && !!row.password_hash && passwordOk;
   if (!ok || !row) {
-    countFailure(key);
-    countFailure(accountKey, ACCOUNT_LIMIT);
     audit(db, typed.slice(0, 100) || '?', 'login_failed', 'user', row?.id ?? null, { source: place });
     throw new AppError(401, 'invalid_login');
   }
+  // the right password: this place starts again, and the account's own counter stands as it did before this try
   failures.delete(key);
+  takeBack();
   // the right password, but the company has more active users than its plan and this one is over it: said plainly (only
   // after the password was right, so it tells a stranger nothing), with how many the plan allows
   const seat = hasSeat(db, row.id);

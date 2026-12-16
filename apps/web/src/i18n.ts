@@ -471,6 +471,7 @@ const BASE = {
   demoSignInNote: ['تسجيل الدخول وكلمات المرور في برنامج ويندوز وشبكة المكتب؛ النسخة التجريبية تفتح باسم المالك.', 'Sign-in and passwords are in the Windows app and the office network; the demo opens as the owner.', 'چوونەژوورەوە و وشەی نهێنی لە بەرنامەی ویندۆز و تۆڕی نووسینگەدان؛ وەشانی تاقیکردنەوە وەک خاوەن دەکرێتەوە.'],
   e_user: ['مستخدم', 'User', 'بەکارهێنەر'],
   a_login: ['دخول', 'Signed in', 'چووە ژوورەوە'],
+  a_password_failed: ['كلمة مرور حالية خاطئة عند تغييرها', 'Wrong current password when changing it', 'وشەی نهێنیی ئێستای هەڵە لە کاتی گۆڕیندا'],
   a_login_failed: ['محاولة دخول فاشلة', 'Failed sign-in', 'هەوڵی چوونەژوورەوەی سەرنەکەوتوو'],
   a_password: ['تغيير كلمة المرور', 'Password changed', 'وشەی نهێنی گۆڕدرا'],
   a_signin_on: ['تفعيل تسجيل الدخول', 'Sign-in switched on', 'چوونەژوورەوە چالاک کرا'],

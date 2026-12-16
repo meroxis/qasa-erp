@@ -270,6 +270,15 @@ export const TILL_UI_TEXT = {
   err_feature_account_invalid: ['اختر حساباً فرعياً من النوع الصحيح', 'Choose a sub-account of the right kind', 'هەژمارێکی لاوەکی لە جۆری دروست هەڵبژێرە'],
   err_feature_account_party: ['هذا حساب زبون أو مورد', "That is a customer's or supplier's account", 'ئەوە هەژماری کڕیار یان دابینکەرە'],
   err_feature_account_taken: ['ميزة أخرى تُرحِّل إلى هذا الحساب', 'Another feature posts to that account', 'تایبەتمەندییەکی تر تۆماری تێدا دەکات'],
+  tu_unpair: ['فصل الشاشات', 'Disconnect screens', 'پچڕاندنی شاشەکان'],
+  tu_unpairConfirm: [
+    'تُفصل كل شاشات الزبون المربوطة بـ {till}، ولا تعود تعرض شيئاً حتى تُربط برمز جديد. هل تريد المتابعة؟',
+    'Every customer screen paired with {till} is disconnected and shows nothing until it is paired again with a new code. Go on?',
+    'هەموو شاشەکانی کڕیار کە بە {till} بەستراون دەپچڕێنرێن و هیچ پیشان نادەن تا بە کۆدێکی نوێ ببەسترێنەوە. بەردەوام دەبیت؟'
+  ],
+  tu_unpaired: ['فُصلت الشاشات ({n})', 'Screens disconnected ({n})', 'شاشەکان پچڕێنران ({n})'],
+  tu_unpairedNone: ['لا توجد شاشة مربوطة بهذا الصندوق', 'No screen is paired with this till', 'هیچ شاشەیەک بەم سندووقەوە نەبەستراوە'],
+  a_display_unpaired: ['فصل شاشات الزبون', 'Customer screens disconnected', 'شاشەکانی کڕیار پچڕێنران'],
   a_display_paired: ['ربط شاشة زبون', 'Customer screen paired', 'شاشەی کڕیار بەسترا'],
   a_offline_price_review: ['بيع دون اتصال بسعر قديم — للمراجعة', 'Offline sale at an old price — to review', 'فرۆشتنی بێ هێڵ بە نرخی کۆن — بۆ پێداچوونەوە'],
   e_feature_account: ['حساب ميزة', 'Feature account', 'هەژماری تایبەتمەندی'],

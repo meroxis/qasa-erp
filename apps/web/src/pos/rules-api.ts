@@ -100,6 +100,7 @@ export const tillRulesApi = {
   vouchers: () => request<{ vouchers: GiftVoucherView[]; sold: number; used: number; outstanding: number; expiredUnused: number }>('GET', '/api/pos/gift-vouchers'),
   /** `cashAccountCode`: the safe that pays a voucher a refund made (one sold at a till goes back out of the safe it was paid into) */
   cancelVoucher: (id: string, cashAccountCode?: string) => request<GiftVoucherView>('POST', `/api/pos/gift-vouchers/${id}/cancel`, cashAccountCode ? { cashAccountCode } : {}),
+  unpairScreens: (tillId: string) => request<{ removed: number }>('DELETE', `/api/pos/tills/${encodeURIComponent(tillId)}/screens`),
   displayCode: (tillId: string) => request<{ code: string }>('POST', '/api/pos/display/code', { tillId }),
   showState: (tillId: string, state: DisplayState) => request<{ ok: true }>('POST', '/api/pos/display/state', { tillId, state }),
   /** a screen pairs with the till's code once and goes on with the key it gets */

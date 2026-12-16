@@ -164,7 +164,7 @@ function RulesCard({ rules, onSaved }: { rules: TillRulesView; onSaved(): void }
 
 /** The customer screen's pictures (shown while idle) and the pairing code of each till for a screen on another device. */
 function ScreenCard() {
-  const { t } = useI18n();
+  const { t, int } = useI18n();
   const toast = useToast();
   const { data, reload } = useLoad(() => tillRulesApi.images(), []);
   const { data: tills } = useLoad(() => tillsApi.list().then((r) => r.tills.filter((x) => x.active)).catch(() => []), []);
@@ -186,6 +186,17 @@ function ScreenCard() {
       if ('refused' in picture) { toast(picture.refused === 'too_big' ? t('it_pictureTooBig', { n: MAX_PICTURE_FILE_BYTES / (1024 * 1024) }) : t('md_imageUnreadable')); return; }
       await tillRulesApi.addImage(picture.data);
       reload();
+    } catch (e) {
+      setError(e);
+    }
+  };
+  const unpair = async (till: { id: string; name: string }) => {
+    if (!window.confirm(t('tu_unpairConfirm', { till: till.name }))) return;
+    setError(null);
+    try {
+      const { removed } = await tillRulesApi.unpairScreens(till.id);
+      setCodes(({ [till.id]: _gone, ...rest }) => rest);
+      toast(removed ? t('tu_unpaired', { n: int(removed) }) : t('tu_unpairedNone'));
     } catch (e) {
       setError(e);
     }
@@ -217,6 +228,9 @@ function ScreenCard() {
               {codes[x.id] && <strong className="num ltr pos-pair-code">{codes[x.id]}</strong>}
               <button type="button" className="btn small" onClick={() => void tillRulesApi.displayCode(x.id).then((r) => { setCodes((c) => ({ ...c, [x.id]: r.code })); toast(r.code); }, setError)}>
                 <Icon name="key" size={14} />{t('tu_pairMake')}
+              </button>
+              <button type="button" className="btn small" data-action="unpair-screens" onClick={() => void unpair(x)}>
+                <Icon name="x" size={14} />{t('tu_unpair')}
               </button>
             </div>
           ))}
