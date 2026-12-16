@@ -28,6 +28,8 @@ export interface OrderView extends OrderSummary {
 }
 export interface FloorView {
   available: boolean;
+  /** how many areas there are, those switched off too */
+  rooms: number;
   areas: (AreaView & { tables: (TableView & { order: OrderSummary | null })[] })[];
   orders: OrderSummary[];
 }

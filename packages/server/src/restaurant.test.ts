@@ -90,6 +90,9 @@ describe('the room', () => {
     expect((await call('POST', '/api/restaurant/tables', { areaId: terrace.json().id, name: '4', seats: 6 })).statusCode).toBe(201);
     const floor = (await call('GET', '/api/restaurant/floor')).json();
     expect(floor.areas.map((a: { tables: unknown[] }) => a.tables.length)).toEqual([4, 2, 1]);
+    // every area switched off (a café that stopped serving at tables): the room is still there to switch on again
+    for (const a of floor.areas) expect((await call('PUT', `/api/restaurant/areas/${a.id}`, { name: a.name, active: false })).statusCode).toBe(200);
+    expect((await call('GET', '/api/restaurant/floor')).json()).toMatchObject({ areas: [], rooms: 3 });
   });
 });
 

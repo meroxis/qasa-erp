@@ -301,6 +301,8 @@ export function listOrders(db: Db, f: { status?: OrderView['status'] | undefined
 
 export interface FloorView {
   available: boolean;
+  /** how many areas there are, those switched off too: none means the room was never set up */
+  rooms: number;
   areas: (AreaView & { tables: (TableView & { order: OrderSummary | null })[] })[];
   /** open orders to take away or to deliver, the oldest first */
   orders: OrderSummary[];
@@ -314,7 +316,7 @@ export function floor(db: Db, actor: Actor | null): FloorView {
   const byTable = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId!, o]));
   const tables = listTables(db).filter((t) => t.active);
   return {
-    available: restaurantAvailable(db),
+    available: restaurantAvailable(db), rooms: listAreas(db).length,
     areas: listAreas(db).filter((a) => a.active).map((a) => ({ ...a, tables: tables.filter((t) => t.areaId === a.id).map((t) => ({ ...t, order: byTable.get(t.id) ?? null })) })),
     orders: open.filter((o) => !o.tableId)
   };

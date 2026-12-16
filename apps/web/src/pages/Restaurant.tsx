@@ -161,13 +161,13 @@ function Room({ who }: { who: RestaurantPeople }) {
         <button type="button" className="btn ghost" onClick={() => go('kitchen')}><Icon name="chef" size={16} />{t('rs_kitchenScreen')}</button>
         {(who.admin || who.stock) && <button type="button" className="btn ghost" onClick={() => go('recipes')}><Icon name="clipboard" size={16} />{t('rs_recipes')}</button>}
         {who.admin && data.available && <button type="button" className="btn ghost" onClick={() => setKitchenSetup(true)}><Icon name="printer" size={16} />{t('rs_kitchenSettings')}</button>}
-        {who.admin && data.available && areas.length > 0 && <button type="button" className="btn ghost" onClick={() => setSetup(true)}><Icon name="sliders" size={16} />{t('rs_setup')}</button>}
+        {who.admin && data.available && data.rooms > 0 && <button type="button" className="btn ghost" onClick={() => setSetup(true)}><Icon name="sliders" size={16} />{t('rs_setup')}</button>}
       </div>
 
       {/* a café that only sells to take away has no tables: its orders show all the same */}
         <div className="rs-floor-body">
           <div className="stack" style={{ gap: 16 }}>
-            {areas.length === 0 && (who.admin && data.available ? <QuickRoom onDone={() => floor.reload()} /> : <EmptyState icon="cup" title={t('rs_noRoom')} text={t('rs_noRoomAsk')} />)}
+            {areas.length === 0 && (who.admin && data.available && data.rooms === 0 ? <QuickRoom onDone={() => floor.reload()} /> : <EmptyState icon="cup" title={t('rs_noRoom')} text={t('rs_noRoomAsk')} />)}
             {shown.map((a) => (
               <section key={a.id} className="stack" style={{ gap: 8 }} aria-label={i18n.name(a.name)}>
                 {areas.length > 1 && area === 'all' && <h3 style={{ margin: 0 }}>{i18n.name(a.name)}{a.family && <span className="chip info small" style={{ marginInlineStart: 8 }}>{t('rs_family')}</span>}</h3>}

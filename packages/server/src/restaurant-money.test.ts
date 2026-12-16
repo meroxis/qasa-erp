@@ -148,6 +148,29 @@ describe('what is shown is what is booked', () => {
   });
 });
 
+describe('a discount over the till\'s limit', () => {
+  it('is paid with the approval a supervisor gave for it at this shift, as at the till; credit over the limit too', async () => {
+    const tea = await item('TEA', 1_000);
+    const customer = await ok('POST', '/api/parties', { type: 'customer', name: 'Raz', creditLimit: 1_000 });
+    const who = await people({ las: ['pos'], raz: ['pos', 'supervisor'] });
+    await ok('PUT', '/api/pos/rules', { supervisor: { ...RULES, discountPct: 10, creditOver: true } }, who.admin);
+    await ok('PUT', '/api/pos/pin', { pin: '407163' }, who.raz);
+    as = who.las!;
+    const s = await shift();
+    const o = await takeaway([[tea.id, 4]]);
+    const body = { shiftId: s.id, lines: all(o), discount: 1_000, expected: 3_000 };
+    expect((await call('POST', `/api/restaurant/orders/${o.id}/pay`, body)).json().details[0]).toEqual({ code: 'pos_needs_supervisor', action: 'discount' });
+    const given = await ok('POST', '/api/pos/approve', { shiftId: s.id, action: 'discount', pin: '407163', amount: 1_000, gross: 4_000 });
+    expect((await ok('POST', `/api/restaurant/orders/${o.id}/pay`, { ...body, approvals: [given.token] })).invoice).toMatchObject({ total: 3_000, discount: 1_000 });
+    const c = await takeaway([[tea.id, 2]]);
+    await ok('PUT', `/api/restaurant/orders/${c.id}`, { partyId: customer.id });
+    const credit = { shiftId: s.id, lines: all(c), expected: 2_000, payments: [{ method: 'account', amount: 2_000 }] };
+    expect((await call('POST', `/api/restaurant/orders/${c.id}/pay`, credit)).json().error).toBe('credit_limit_exceeded');
+    const over = await ok('POST', '/api/pos/approve', { shiftId: s.id, action: 'credit_over', pin: '407163', partyId: customer.id, amount: 2_000 });
+    expect((await ok('POST', `/api/restaurant/orders/${c.id}/pay`, { ...credit, approvals: [over.token] })).order.status).toBe('closed');
+  });
+});
+
 describe('items and their dishes', () => {
   it('refuses to start stock on a dish with a recipe, or one sold with its recipe\'s cost; an ordinary item still may', async () => {
     const kebab = await item('KEBAB', 12_000);
