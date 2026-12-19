@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { lineAmount, todayIso, type UnitCode } from '@qasa/core';
+import { lineAmount, normalizeForSearch, todayIso, type UnitCode } from '@qasa/core';
 import { api, type ItemView } from '../api.ts';
 import {
   AccountCombo, AmountInput, ErrorBox, Icon, InvoiceStatusChip, Modal, QtyInput, SearchCombo, downloadCsv, useData, useLoad, useMay, useToast, type PickOption
@@ -754,9 +754,9 @@ export function StockCount() {
     const c = countedOf(r);
     return c === null ? null : c - bookOf(r);
   };
-  const q = query.trim().toLowerCase();
+  const q = normalizeForSearch(query);
   const shown = rows.filter((r) => {
-    if (q && !`${r.code} ${r.barcode} ${r.name.ar} ${r.name.en} ${r.name.ku}`.toLowerCase().includes(q)) return false;
+    if (q && !normalizeForSearch(`${r.code} ${r.barcode} ${r.name.ar} ${r.name.en} ${r.name.ku}`).includes(q)) return false;
     if (view === 'counted' && !counted.has(r.itemId)) return false;
     if (view === 'diff' && !diffOf(r)) return false;
     return true;
