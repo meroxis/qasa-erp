@@ -11,9 +11,9 @@ export const RESTAURANT_TEXT = {
   ],
   f_restaurant: ['المطاعم والمقاهي: الطاولات وبطاقات المطبخ وتقسيم الحساب', 'Restaurants and cafés: tables, kitchen tickets and split bills', 'چێشتخانە و کافێ: مێز، پسوولەی مەتبەخ و دابەشکردنی حیساب'],
   err_plan_limit_restaurant: [
-    'المطاعم والمقاهي تحتاج خطة Starter أو Pro أو Business.',
-    'Restaurants and cafés need the Starter, Pro or Business plan.',
-    'چێشتخانە و کافێ پلانی Starter یان Pro یان Business پێویستە.'
+    'المطاعم والمقاهي تحتاج {plan} — راجع «الخطة والترخيص».',
+    'Restaurants and cafés need {plan}. See Plan & license.',
+    'چێشتخانە و کافێ پێویستیان بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'
   ],
   prn_kind_kitchen: ['بطاقات المطبخ (المطاعم)', 'Kitchen tickets (restaurants)', 'پسوولەی مەتبەخ (چێشتخانەکان)'],
   prn_also_kitchen: ['ما يُرسَل إلى المطبخ من الطاولات والسفري.', 'What tables and takeaway send to the kitchen.', 'ئەوەی مێزەکان و سەفەری دەینێرن بۆ مەتبەخ.'],
@@ -30,7 +30,7 @@ export const RESTAURANT_TEXT = {
   rs_servedChip: ['قُدِّم', 'Served', 'پێشکەشکرا'],
   rs_served: ['قُدِّم الجاهز ({n})', 'Served what is ready ({n})', 'ئامادەکان پێشکەشکران ({n})'],
   rs_kitchenScreen: ['شاشة المطبخ', 'Kitchen screen', 'شاشەی مەتبەخ'],
-  rs_cookingN: ['{n} قيد التحضير', '{n} cooking', '{n} لە ئامادەکردندا'],
+  rs_cookingN: ['قيد التحضير: {n}', '{n} cooking', '{n} لە ئامادەکردندا'],
   rs_kitchenEmpty: ['لا شيء قيد التحضير', 'Nothing cooking', 'هیچ لە ئامادەکردندا نییە'],
   rs_kitchenEmptyText: ['تظهر هنا الطلبات حين يرسلها النُّدُل إلى المطبخ.', 'Orders show here when waiters send them to the kitchen.', 'داواکارییەکان لێرە دەردەکەون کاتێک گارسۆنەکان دەینێرن بۆ مەتبەخ.'],
   rs_markReady: ['جاهز', 'Ready', 'ئامادەیە'],

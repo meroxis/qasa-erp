@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatQty, parseQty, RS_STATIONS, type RsStation, type RsTicketMode, type UnitCode } from '@qasa/core';
+import { formatQty, normalizeForSearch, parseQty, RS_STATIONS, type RsStation, type RsTicketMode, type UnitCode } from '@qasa/core';
 import { api } from '../api.ts';
 import { EmptyState, ErrorBox, errorMessages, Icon, Modal, SearchCombo, useLoad, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
@@ -303,8 +303,8 @@ export function Recipes({ who }: { who: RestaurantPeople }) {
   };
 
   if (items.error && !items.data) return <ErrorBox error={items.error} />;
-  const query = q.trim().toLowerCase();
-  const shown = dishes.filter((d) => !query || `${d.code} ${d.name.ar} ${d.name.en} ${d.name.ku}`.toLowerCase().includes(query)).slice(0, 300);
+  const query = normalizeForSearch(q);
+  const shown = dishes.filter((d) => !query || normalizeForSearch(`${d.code} ${d.name.ar} ${d.name.en} ${d.name.ku}`).includes(query)).slice(0, 300);
   const dish = dishId ? byId.get(dishId) : undefined;
   const saved: RecipeView | undefined = dishId ? recipeOf.get(dishId) : undefined;
   return (

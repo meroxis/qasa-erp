@@ -303,7 +303,10 @@ export const AR_FEW: Readonly<Record<string, string>> = {
   ux_fullCountZeroes: 'جرد كامل: {n} مواد لم تُعدّ ولها رصيد ستصبح صفراً. هل تتابع؟',
   chq_lateDays: 'متأخر {n} أيام',
   ws_overdue: 'متأخر {n} أيام',
-  pd_size_custom: 'حجم آخر ({n} نقاط)'
+  pd_size_custom: 'حجم آخر ({n} نقاط)',
+  // 2.1: counting a shelf at a time
+  adj_recountN: '{n} مواد تغيّر مخزونها بين رف وآخر: أعِد عدّها قبل إنهاء الجرد.',
+  err_count_again: 'تغيّر مخزون {n} مواد بين رف وآخر أثناء الجرد ({c})؛ أعِد عدّها كلها ثم أنهِ الجرد.'
 };
 
 /** The placeholder that holds the count, where it is not `{n}` (in gen_waText `{n}` is the subscriber's name). */
