@@ -29,6 +29,9 @@ export const TILL_UI_TEXT = {
   tu_clearQ: ['تفريغ {n} أصناف؟', 'Clear {n} items?', 'پاککردنەوەی {n} کاڵا؟'],
   tu_clearYes: ['تفريغ', 'Clear', 'پاککردنەوە'],
   tu_clearKeys: ['Enter للتفريغ، Esc للرجوع إلى البيع', 'Enter clears, Esc goes back to the sale', 'Enter پاکی دەکاتەوە، Esc دەتگەڕێنێتەوە بۆ فرۆشتنەکە'],
+  // a credit receipt (and its WhatsApp message): the customer's debt before this sale and now (2.0.2)
+  tu_owedBefore: ['الدين السابق', 'Owed before', 'قەرزی پێشوو'],
+  tu_owedNow: ['الدين الآن', 'Owed now', 'قەرزی ئێستا'],
   tu_exact: ['المبلغ نفسه', 'Exact', 'ڕێک'],
   tu_keypad: ['لوحة الأرقام', 'Keypad', 'تەختەی ژمارە'],
   tu_padCash: ['النقد المستلم', 'Cash handed over', 'پارەی وەرگیراو'],

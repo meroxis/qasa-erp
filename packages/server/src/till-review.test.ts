@@ -460,3 +460,24 @@ describe('a gift voucher sale or a till return sent twice (third review)', () =>
     expect(db.prepare("SELECT COUNT(*) AS n FROM invoices WHERE kind = 'sale_return'").get()).toMatchObject({ n: 1 });
   });
 });
+
+describe('2.0.2 · a credit receipt shows what the customer owed before and owes now', () => {
+  it('hands the till the account\u2019s figure in the sale\u2019s currency and what was paid with the sale, so before = now − what the sale added', async () => {
+    const shift = await openShift();
+    const raz = (await post('/api/parties', { type: 'customer', name: 'Raz' })).json();
+    // an earlier sale all on account: Raz owes 2,750
+    const first = await sell(shift.id, { partyId: raz.id, lines: [tea(1)], payments: [{ method: 'account', amount: 2_750 }] });
+    expect(first.statusCode, first.body).toBe(201);
+    // two teas, 5,500: 2,000 by gift voucher and 3,500 on account (credit mixes with vouchers and points, not cash)
+    const v = await voucher(shift.id, 2_000);
+    const sale = await sell(shift.id, { partyId: raz.id, lines: [tea(2)], vouchers: [{ code: v.code, amount: 2_000 }], payments: [{ method: 'account', amount: 3_500 }] });
+    expect(sale.statusCode, sale.body).toBe(201);
+    const s = sale.json().invoice.settlement;
+    expect(s).toMatchObject({ currency: 'IQD', total: 5_500, owed: 6_250 });
+    // what the till prints (pos/Receipt.tsx owedOnReceipt): before 2,750, now 6,250
+    expect(s.owed - Math.max(0, s.total - s.returned - s.received)).toBe(2_750);
+    // a cash sale to a named customer has none
+    const cash = await sell(shift.id, { partyId: raz.id, lines: [tea(1)], payments: [{ method: 'cash', amount: 2_750 }] });
+    expect(cash.json().invoice.settlement ?? null).toBeNull();
+  });
+});

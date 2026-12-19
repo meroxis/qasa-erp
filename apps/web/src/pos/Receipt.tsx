@@ -1,5 +1,6 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import type { CurrencyCode } from '@qasa/core';
 import type { InvoiceView } from '../api.ts';
 import { useData } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
@@ -12,15 +13,67 @@ import { receiptMessage, withAttachment } from '../industry/WhatsAppShare.tsx';
 import { WhatsAppSendButton } from '../industry/WhatsAppSend.tsx';
 import { loyaltyLines } from '../industry/Loyalty.tsx';
 import { unitLabel } from '../industry/units.ts';
+import { barsPath, code128Encodable, encodeCode128, type Barcode } from '../industry/barcode.ts';
 import { RollFooter, RollHeader } from './RollPaper.tsx';
 
 /* ---------- the receipt (80 mm) ---------- */
+
+export interface OwedLines { before: number; now: number; currency: CurrencyCode }
+
+/**
+ * 2.0.2: a sale on credit (all of it or a part) to a named customer: what the customer owed before this sale and owes
+ * now, in the sale's own currency. "Now" is the server's figure for the customer's whole account (settlement.owed, read
+ * as a dollar sale reads dollars); "before" is that less what this sale put on the account (its total less what was
+ * paid with it), never below zero. Read from the sale as the till got it back, so a cash sale, a walk-in customer or a
+ * receipt kept offline (no settlement yet) has none.
+ */
+export function owedOnReceipt(invoice: Pick<InvoiceView, 'partyId' | 'settlement' | 'loyalty'>): OwedLines | null {
+  const s = invoice.settlement;
+  if (!invoice.partyId || !s || typeof s.owed !== 'number') return null;
+  // loyalty points (Pro, dinars) that paid part of it went on no account either
+  const points = s.currency === 'IQD' && invoice.loyalty && invoice.loyalty.redeemed > 0 ? invoice.loyalty.value : 0;
+  const added = Math.max(0, s.total - s.returned - s.received - points);
+  return { before: Math.max(0, s.owed - added), now: s.owed, currency: s.currency };
+}
+
+/**
+ * 2.0.2: the receipt's own number as a Code 128 barcode (made here, no network), so a return at the till finds the sale
+ * by scanning it (TillReturn.tsx looks the number up). A receipt kept offline prints none: its temporary reference is not
+ * the number the sale gets on the server.
+ */
+export function receiptBarcode(invoice: Pick<InvoiceView, 'number' | 'offlineRef'>): Barcode | null {
+  const n = invoice.number?.trim();
+  if (!n || (invoice.offlineRef && n === invoice.offlineRef) || !code128Encodable(n)) return null;
+  return encodeCode128(n);
+}
+
+/** The bars with a quiet zone of 10 modules each side; as wide as the roll (80 mm or 58 mm), the number under it. */
+export function ReceiptBarcode({ bars }: { bars: Barcode }) {
+  return (
+    <div className="pos-r-center pos-r-barcode">
+      <svg viewBox={`-10 0 ${bars.modules + 20} 40`} preserveAspectRatio="none" shapeRendering="crispEdges" aria-hidden="true">
+        <path d={barsPath(bars.widths, 40)} fill="#000" />
+      </svg>
+      <div className="num ltr small">{bars.text}</div>
+    </div>
+  );
+}
+
+function OwedRows({ owed }: { owed: OwedLines }) {
+  const i18n = useI18n();
+  return (
+    <>
+      <div className="pos-r-row small"><span>{i18n.t('tu_owedBefore')}</span><span className="num">{i18n.money(owed.before, owed.currency)}</span></div>
+      <div className="pos-r-row"><strong>{i18n.t('tu_owedNow')}</strong><strong className="num">{i18n.money(owed.now, owed.currency)}</strong></div>
+    </>
+  );
+}
 
 /** The last receipt to the customer's WhatsApp, as a PDF of the 80 mm receipt (a walk-in customer: type the number). */
 export function ReceiptWhatsApp({ invoice }: { invoice: InvoiceView }) {
   const { settings } = useData();
   const names = settings?.companyName;
-  const message = useCallback((m: I18n) => withAttachment(m, receiptMessage(m, names ? m.name(names) : '', invoice)), [names, invoice]);
+  const message = useCallback((m: I18n) => withAttachment(m, receiptMessage(m, names ? m.name(names) : '', invoice, owedOnReceipt(invoice))), [names, invoice]);
   return <WhatsAppSendButton kind="receipt" docRef={invoice.number ?? invoice.id} phone={invoice.partyPhone} lang={invoice.partyLang} message={message} bodyClass="pos-printing" />;
 }
 
@@ -36,6 +89,8 @@ export function Receipt({ invoice, shift, rounding = 0 }: { invoice: InvoiceView
   const setup = usePrintSetup();
   // 1.2 (Pro): the points the sale used and earned, and the customer's balance
   const points = loyaltyLines(i18n, invoice.loyalty);
+  const owed = owedOnReceipt(invoice);
+  const bars = useMemo(() => receiptBarcode(invoice), [invoice]);
   // a sale from when the till still asked for the amount paid: what was paid and the change, kept by the server with
   // the sale, print again under the total on a copy of its receipt. The till no longer asks, so new sales carry none
   const handed = invoice.tender ?? null;
@@ -54,6 +109,8 @@ export function Receipt({ invoice, shift, rounding = 0 }: { invoice: InvoiceView
           company={settings?.companyName ?? { ar: '', en: '', ku: '' }} branding={!plan?.features.includes('noBranding')}
           defaultRateX100={settings?.defaultRateX100}
         />
+        {owed && <div className="pos-receipt pos-r-owed"><OwedRows owed={owed} /></div>}
+        {bars && <div className="pos-receipt"><ReceiptBarcode bars={bars} /></div>}
         {points.length > 0 && <div className="pos-receipt pos-r-loyalty">{points.map(([label, value]) => <div key={label} className="pos-r-row small"><span>{label}</span><span className="num">{value}</span></div>)}</div>}
       </div>,
       document.body
@@ -93,9 +150,11 @@ export function Receipt({ invoice, shift, rounding = 0 }: { invoice: InvoiceView
         {/* 2.0: the dinar rounding of the cash (no small coins): what it added or took off, and the cash paid */}
         {rounding !== 0 && <div className="pos-r-row small"><span>{t('tu_rounding')}</span><span className="num">{rounding > 0 ? '+' : '−'}{i18n.money(Math.abs(rounding), 'IQD')}</span></div>}
         {tenderRows}
+        {owed && <><div className="pos-r-sep" /><OwedRows owed={owed} /></>}
         {points.length > 0 && <div className="pos-r-sep" />}
         {points.map(([label, value]) => <div key={label} className="pos-r-row small"><span>{label}</span><span className="num">{value}</span></div>)}
         <div className="pos-r-sep" />
+        {bars && <ReceiptBarcode bars={bars} />}
         <div className="pos-r-center small">{t('pos_thanks')}</div>
         <RollFooter />
         {!plan?.features.includes('noBranding') && <div className="pos-r-center small">{t('madeWith')} · <span className="ltr">qasaerp.com</span></div>}

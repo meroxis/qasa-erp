@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { todayIso } from '@qasa/core';
+import { todayIso, toWesternDigits } from '@qasa/core';
 import type { Db } from './db.ts';
 import { transaction } from './db.ts';
 import { AppError, conflict, invalid } from './errors.ts';
@@ -38,7 +38,8 @@ export function assertSaleInReach(db: Db, invoiceId: string, actor: Actor): void
 export function findTillSale(db: Db, shiftId: string, q: string, actor: Actor): InvoiceView {
   // reading only: anyone who may see this shift may look a till sale up from it (the return itself needs the open shift)
   getShift(db, shiftId, actor);
-  const key = q.trim();
+  // a receipt number typed in Arabic or Persian digits (or scanned from the receipt's barcode) is the same number
+  const key = toWesternDigits(q).trim();
   if (!key) throw invalid([{ code: 'pos_return_number_required' }]);
   const row = db.prepare(`SELECT i.id FROM invoices i JOIN pos_sales s ON s.invoice_id = i.id
                           WHERE i.kind = 'sale' AND (i.id = ? OR UPPER(i.number) = UPPER(?)) LIMIT 1`).get(key, key) as { id: string } | undefined;

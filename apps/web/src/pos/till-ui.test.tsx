@@ -286,7 +286,7 @@ describe('a return at the till (2.0.0)', () => {
     expect(dialog).toContain('await p.ask({ invoiceId: sale.id, lines: picked })');
     // sent once (send-once.ts, through posApi.giveBack): the same return again goes with the same key and approval
     expect(dialog).toContain('posApi.giveBack(p.shiftId, { invoiceId: sale.id, lines: picked, ...(approvals ? { approvals } : {}) })');
-    expect(dialog).toContain('posApi.findSale(p.shiftId, q.trim())');
+    expect(dialog).toContain('posApi.findSale(p.shiftId, toWesternDigits(q).trim())');
   });
 
   it('only lets back what is left of each line', async () => {
@@ -347,5 +347,51 @@ describe('"Protect my till" (2.0.2)', () => {
     expect(settings).toContain("t('tu_protectHelp')");
     expect(settings.indexOf("t('tu_protect')")).toBeLessThan(settings.indexOf("t('tu_rounding')"));
     expect(settings).toContain('checked={blind} onChange={(e) => setBlind(e.target.checked)}');
+  });
+});
+
+describe('a credit receipt shows the customer\u2019s debt (2.0.2)', () => {
+  const settlement = { currency: 'IQD' as const, total: 30_000, returned: 0, received: 10_000, waiting: 0, open: 20_000, toCollect: 20_000, owed: 65_000 };
+  it('owed now is the account\u2019s figure, owed before is that less what this sale put on the account', async () => {
+    const { owedOnReceipt } = await import('./Receipt.tsx');
+    expect(owedOnReceipt({ partyId: 'p1', settlement })).toEqual({ before: 45_000, now: 65_000, currency: 'IQD' });
+    // a dollar sale: in dollars
+    expect(owedOnReceipt({ partyId: 'p1', settlement: { ...settlement, currency: 'USD', total: 5_000, received: 0, owed: 12_000 } })).toEqual({ before: 7_000, now: 12_000, currency: 'USD' });
+    // loyalty points that paid part of a dinar sale were not put on the account
+    expect(owedOnReceipt({ partyId: 'p1', settlement, loyalty: { earned: 0, redeemed: 50, value: 5_000, balance: 0 } })?.before).toBe(50_000);
+    // a customer who had paid ahead: never below zero
+    expect(owedOnReceipt({ partyId: 'p1', settlement: { ...settlement, received: 0, owed: 10_000 } })?.before).toBe(0);
+    // a cash sale, a walk-in, a kept offline receipt or a server from before: none
+    expect(owedOnReceipt({ partyId: 'p1', settlement: null })).toBeNull();
+    expect(owedOnReceipt({ partyId: null, settlement })).toBeNull();
+    expect(owedOnReceipt({ partyId: 'p1' })).toBeNull();
+    const { owed: _o, ...older } = settlement;
+    expect(owedOnReceipt({ partyId: 'p1', settlement: older })).toBeNull();
+  });
+
+  it('prints both lines on the standard receipt and under a company\u2019s own design, and sends them on WhatsApp', () => {
+    const receipt = tillPart('Receipt.tsx');
+    expect(receipt).toContain("{owed && <><div className=\"pos-r-sep\" /><OwedRows owed={owed} /></>}");
+    expect(receipt).toContain('{owed && <div className="pos-receipt pos-r-owed"><OwedRows owed={owed} /></div>}');
+    expect(receipt).toContain("receiptMessage(m, names ? m.name(names) : '', invoice, owedOnReceipt(invoice))");
+  });
+});
+
+describe('the receipt number as a barcode (2.0.2)', () => {
+  it('is Code 128 of the number, made here, and none for a receipt kept offline', async () => {
+    const { receiptBarcode, ReceiptBarcode } = await import('./Receipt.tsx');
+    const bars = receiptBarcode({ number: 'INV-2026-0042' })!;
+    expect(bars.kind).toBe('code128');
+    expect(bars.text).toBe('INV-2026-0042');
+    // a number of digits alone is still Code 128 (not EAN-13), so the scanner gives back the number itself
+    expect(receiptBarcode({ number: '202600000042' })!.kind).toBe('code128');
+    expect(receiptBarcode({ number: 'OFF-1-ABC', offlineRef: 'OFF-1-ABC' })).toBeNull();
+    expect(receiptBarcode({ number: null })).toBeNull();
+    const html = wrap(<ReceiptBarcode bars={bars} />);
+    expect(html).toContain(`viewBox="-10 0 ${bars.modules + 20} 40"`);
+    expect(html).toContain('INV-2026-0042');
+    const receipt = tillPart('Receipt.tsx');
+    expect(receipt).toContain('{bars && <ReceiptBarcode bars={bars} />}');
+    expect(receipt).not.toMatch(/https?:\/\//);
   });
 });
