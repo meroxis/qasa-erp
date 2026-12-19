@@ -669,7 +669,7 @@ const BASE = {
   sw_openSettings: ['افتح إعدادات بدء التشغيل في ويندوز', 'Open Windows’ startup settings', 'ڕێکخستنەکانی دەستپێکردنی ویندۆز بکەرەوە'],
   sw_notOpened: ['تعذّر فتح إعدادات ويندوز. افتحها من الإعدادات ← التطبيقات ← بدء التشغيل.', 'Windows’ settings could not be opened. Open them from Settings → Apps → Startup.', 'ڕێکخستنەکانی ویندۆز نەکرانەوە. لە Settings ← Apps ← Startup بیانکەرەوە.'],
   // the free month's last week (TrialEndBanner): once a day, for admins
-  tr_endNotice: ['ينتهي شهرك المجاني في {d}. احتفظ بكل شيء مع {plan} مقابل {price} د.ع في السنة.', 'Your free month ends on {d}. Keep everything with {plan} for {price} IQD a year.', 'مانگە بەخۆڕاییەکەت لە {d} کۆتایی دێت. هەموو شتێک بپارێزە لەگەڵ {plan} بە {price} د.ع بۆ ساڵێک.'],
+  tr_endNotice: ['ينتهي شهرك المجاني في {d}. لتبقى مزايا عملك المدفوعة، تبدأ الخطط من {plan} بسعر {price} د.ع في السنة.', 'Your free month ends on {d}. To keep the paid features of your work, plans start at {plan} for {price} IQD a year.', 'مانگە بەخۆڕاییەکەت لە {d} کۆتایی دێت. بۆ ئەوەی تایبەتمەندییە پارەدارەکانی کارەکەت بمێنن، پلانەکان لە {plan} دەست پێدەکەن بە {price} د.ع بۆ ساڵێک.'],
   tr_endLater: ['ذكّرني غداً', 'Remind me tomorrow', 'سبەینێ بیرم بخەرەوە'],
   plan_short: ['{plan} ({price} د.ع في السنة)', '{plan} ({price} IQD a year)', '{plan} ({price} د.ع بۆ ساڵێک)'],
   f_network: ['شبكة المكتب: عدة حواسيب على ملف الشركة نفسه', 'Office network: several PCs on one company file', 'تۆڕی نووسینگە: چەند کۆمپیوتەرێک لەسەر هەمان فایلی کۆمپانیا'],

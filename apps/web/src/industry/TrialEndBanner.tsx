@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { addDays, daysBetween, lowestPlanWith, PLAN_PRICE_IQD, todayIso } from '@qasa/core';
+import { addDays, BUSINESS_FEATURE, daysBetween, lowestPlanWith, PAID_PLAN_IDS, PLAN_PRICE_IQD, todayIso, type BusinessType, type PaidPlanId } from '@qasa/core';
 import type { PlanStatus } from '../api.ts';
 import { Icon, useData } from '../components.tsx';
 import { useI18n, type Key } from '../i18n.ts';
@@ -24,6 +24,22 @@ export function trialEndNotice(plan: Pick<PlanStatus, 'source' | 'trialActive' |
   return { ends: plan.trialEnds, daysLeft: daysBetween(today, plan.trialEnds) };
 }
 
+/**
+ * The smallest plan that still has this company's own kind of work: Starter for the office network and most industry
+ * packs, Business for real estate. The trial runs on Business, so the notice never promises "everything" with a smaller
+ * plan; it says where the plans start for this company.
+ */
+export function planToKeep(businessTypes: readonly BusinessType[] | null | undefined): PaidPlanId {
+  let keep: PaidPlanId = lowestPlanWith('officeNetwork');
+  for (const type of businessTypes ?? []) {
+    const feature = BUSINESS_FEATURE[type];
+    if (!feature) continue;
+    const plan = lowestPlanWith(feature);
+    if (PAID_PLAN_IDS.indexOf(plan) > PAID_PLAN_IDS.indexOf(keep)) keep = plan;
+  }
+  return keep;
+}
+
 function hiddenOn(): string | null {
   try { return localStorage.getItem(KEY); } catch { return null; }
 }
@@ -31,7 +47,7 @@ function hiddenOn(): string | null {
 export function TrialEndBanner({ admin, today = todayIso() }: { admin: boolean; today?: string }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { plan } = useData();
+  const { plan, settings } = useData();
   const [hidden, setHidden] = useState(hiddenOn);
   const notice = trialEndNotice(plan, today);
   if (!admin || !notice || hidden === today) return null;
@@ -39,8 +55,7 @@ export function TrialEndBanner({ admin, today = todayIso() }: { admin: boolean; 
     try { localStorage.setItem(KEY, today); } catch { /* shown again next time */ }
     setHidden(today);
   };
-  // the plan that keeps the industry pages, the office network and the team: the smallest one with them (Starter)
-  const keep = lowestPlanWith('officeNetwork');
+  const keep = planToKeep(settings?.businessTypes);
   return (
     <div className="alert info no-print plan-banner" role="status">
       <Icon name="star" size={18} />
