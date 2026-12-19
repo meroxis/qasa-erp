@@ -32,6 +32,7 @@ import { PosBigPicturesSetting } from '../industry/PosBigPicturesSetting.tsx';
 import { TillSettings } from '../industry/TillSettings.tsx';
 import { TillRulesSettings } from '../pos/TillRulesSettings.tsx';
 import { CloseAskSetting } from '../industry/CloseAsk.tsx';
+import { StartWithWindows } from '../industry/StartWithWindows.tsx';
 import { dataPlaceLine, inWindowsApp, officeText, useDataPlace, type DataPlace } from '../industry/data-place.ts';
 import { PlanChip, PlanNote } from '../plan-note.tsx';
 import { planNeeded } from '../plan-needed.ts';
@@ -593,6 +594,8 @@ function OfficeNetworkCard() {
           <p style={{ margin: 0 }}>{t('netSteps')}</p>
           <p className="muted small" style={{ margin: 0 }}>{t('netFirewall')}</p>
           <p className="muted small" style={{ margin: 0 }}>{t('netSignedIn', { n: digitsOf(String(status.signedIn)) })}</p>
+          {/* 2.0.2: this PC is the office server: it may open by itself with Windows (only in the Windows app) */}
+          <StartWithWindows />
           <RelaySection status={status as NetworkStatus & RelayFields} onChange={setStatus} />
           <div className="stack" style={{ gap: 6, borderBlockStart: '1px solid var(--line)', paddingBlockStart: 14, marginBlockStart: 4 }}>
             <p className="muted small" style={{ margin: 0 }}>{t('netNewCertHelp')}</p>

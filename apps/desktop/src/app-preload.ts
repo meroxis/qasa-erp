@@ -41,6 +41,15 @@ contextBridge.exposeInMainWorld('qasaDesktop', {
     get: () => ipcRenderer.invoke('app:closeAsk') as Promise<unknown>,
     set: (on: boolean) => ipcRenderer.invoke('app:closeAsk:set', on === true) as Promise<unknown>
   },
+  /**
+   * 2.0.2: Settings → Office network → "Start Qasa with Windows" (main.ts, startup.ts). Only true or false crosses;
+   * null on a PC connected to an office server. The Store app answers store: true and opens Windows' Startup apps page.
+   */
+  startup: {
+    get: () => ipcRenderer.invoke('app:startup') as Promise<unknown>,
+    set: (on: boolean) => ipcRenderer.invoke('app:startup:set', on === true) as Promise<unknown>,
+    openSettings: () => ipcRenderer.invoke('app:startup:openSettings') as Promise<unknown>
+  },
   /** 2.0: the signed-in Windows account (SID and PC\\name), to bind the Windows Hello password reset to it. */
   windowsAccount: () => ipcRenderer.invoke('app:windowsAccount') as Promise<unknown>,
   /** This app can keep several companies (Settings → Companies; the routes are on its own server, admins only). */
