@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { CurrencyCode } from '@qasa/core';
 import type { InvoiceView } from '../api.ts';
 import { useData } from '../components.tsx';
-import { useI18n, type I18n, type Key } from '../i18n.ts';
+import { I18nContext, makeI18n, useI18n, type I18n, type Key } from '../i18n.ts';
 import type { ShiftView } from '../industry/pos-api.ts';
 import { PrintDocument } from '../industry/PrintDocument.tsx';
 import { invoiceModel } from '../industry/print-model.ts';
@@ -15,6 +15,7 @@ import { loyaltyLines } from '../industry/Loyalty.tsx';
 import { unitLabel } from '../industry/units.ts';
 import { barsPath, code128Encodable, encodeCode128, type Barcode } from '../industry/barcode.ts';
 import { RollFooter, RollHeader } from './RollPaper.tsx';
+import { paperLangFor, usePaperLangChoice } from '../industry/paper-lang.ts';
 
 /* ---------- the receipt (80 mm) ---------- */
 
@@ -82,7 +83,20 @@ export function printReceipt() {
   return printAlone('receipt', 'pos-printing');
 }
 
-export function Receipt({ invoice, shift, rounding = 0 }: { invoice: InvoiceView; shift: ShiftView; rounding?: number }) {
+interface ReceiptProps { invoice: InvoiceView; shift: ShiftView; rounding?: number }
+
+/**
+ * 2.0.2: the receipt prints in the customer's saved language (or the one picked in the WhatsApp dialog while it is open),
+ * else in the till's own: every text on it, the roll's header and footer too, reads the paper's language.
+ */
+export function Receipt(props: ReceiptProps) {
+  const app = useI18n();
+  const lang = paperLangFor(props.invoice.partyLang, app.lang, usePaperLangChoice());
+  const paper = useMemo(() => (lang === app.lang ? app : makeI18n(lang, app.digits, app.setLang, app.setDigits)), [lang, app]);
+  return <I18nContext.Provider value={paper}><ReceiptPaper {...props} /></I18nContext.Provider>;
+}
+
+function ReceiptPaper({ invoice, shift, rounding = 0 }: ReceiptProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const { settings, plan } = useData();

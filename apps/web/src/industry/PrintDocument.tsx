@@ -12,6 +12,7 @@ import { logoUrl, usePrintSetup, type PrintProfileView } from './print-api.ts';
 import { fxApi } from './fx-api.ts';
 import { paperRateX100 } from '../Amount.tsx';
 import { holdPrint } from './printing.ts';
+import { paperLangFor, usePaperLangChoice } from './paper-lang.ts';
 import { balanceLabelKey, balancesAround, type PrintBalanceOf, type PrintModel } from './print-model.ts';
 import './print-design.css';
 
@@ -441,15 +442,20 @@ function MiniBarcode({ code }: { code: string }) {
 
 /**
  * What a page puts in its print-only area: the paper drawn with the design saved for its kind (or the one it
- * follows), the company's header and the app's language. Shown only when printed; the screen keeps its own view.
+ * follows), the company's header and the language of the paper (paper-lang.ts: the one picked in the WhatsApp dialog,
+ * else the customer's saved language, else the app's). Shown only when printed; the screen keeps its own view.
  */
-export function DesignedPrint({ model, designs, balanceOf }: {
+export function DesignedPrint({ model, designs, balanceOf, customerLang }: {
   model: PrintModel;
   designs?: PrintDesigns;
   /** the party whose balance prints when the design shows it, for a model that does not say so itself */
   balanceOf?: { partyId: string; date: string } | null;
+  /** 2.0.2: the customer's saved language; the paper prints in it (null or left out: the app's) */
+  customerLang?: Lang | null | undefined;
 }) {
   const setup = usePrintSetup();
+  const app = useI18n();
+  const lang = paperLangFor(customerLang, app.lang, usePaperLangChoice());
   const { settings, plan } = useData();
   const design = designFor(designs ?? setup.designs, model.doc);
   const filled: PrintModel = model.balanceOf === undefined && balanceOf ? { ...model, balanceOf } : model;
@@ -471,7 +477,7 @@ export function DesignedPrint({ model, designs, balanceOf }: {
     <div className="print-only qd-print-host">
       <PrintDocument
         model={filled} design={design} profile={setup.profile} company={settings?.companyName ?? { ar: '', en: '', ku: '' }}
-        branding={!plan?.features.includes('noBranding')} defaultRateX100={rateX100}
+        branding={!plan?.features.includes('noBranding')} defaultRateX100={rateX100} lang={lang}
       />
     </div>
   );
