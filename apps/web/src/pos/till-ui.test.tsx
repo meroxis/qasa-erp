@@ -303,6 +303,19 @@ describe('the next customer after a dollar sale (2.0.2)', () => {
     expect(clearNow).toContain("setCart([]);");
     expect(clearNow).toContain("setCurrency('IQD');");
   });
+
+  it('a dollar basket held and brought back keeps its changed or approved prices (the till went to dinars meanwhile)', () => {
+    const register = tillPart('Register.tsx');
+    const resume = register.slice(register.indexOf('const resume = (id: string) => {'), register.indexOf('focusSearch();\n  };', register.indexOf('const resume = (id: string) => {')));
+    // the held unit prices go back on the lines as they were
+    expect(resume).toContain('unitPrice: l.unitPrice');
+    // and the prices effect is told to leave them once, only when it will really run (currency or rate changed)
+    expect(resume).toContain("const repriced = basket.currency !== currency || priceRateFor(basket.currency, heldRateX100, settings?.defaultRateX100) !== priceRate;");
+    expect(resume).toContain('if (repriced) { resumedDiscount.current = basket.discount; resumedPrices.current = true; } else setDiscount(basket.discount);');
+    const effect = register.slice(register.indexOf('if (resumedPrices.current) resumedPrices.current = false;'));
+    expect(effect.slice(0, 260)).toMatch(/^if \(resumedPrices\.current\) resumedPrices\.current = false;\s+else setCart\(/);
+    expect(effect.slice(0, 400)).toContain('}, [currency, priceRate]);');
+  });
 });
 
 describe('F4 / Clear asks first (2.0.2)', () => {
@@ -320,6 +333,9 @@ describe('F4 / Clear asks first (2.0.2)', () => {
     expect(en).toContain('Cancel');
     expect(wrap(<ClearDialog lines={3} onYes={() => {}} onClose={() => {}} />, 'ar')).toContain('تفريغ 3 أصناف؟');
     expect(wrap(<ClearDialog lines={3} onYes={() => {}} onClose={() => {}} />, 'ku')).toContain('پاککردنەوەی 3 کاڵا؟');
+    // Arabic: the dual for 2 and the singular from 11
+    expect(wrap(<ClearDialog lines={2} onYes={() => {}} onClose={() => {}} />, 'ar')).toContain('تفريغ صنفين؟');
+    expect(wrap(<ClearDialog lines={12} onYes={() => {}} onClose={() => {}} />, 'ar')).toContain('تفريغ 12 صنفاً؟');
     const register = tillPart('Register.tsx');
     expect(register).toContain("if (askBeforeClear(cart.length)) { setDialog('clear'); return; }");
     expect(register).toContain('onYes={() => { setDialog(null); void clearConfirmed(); }}');

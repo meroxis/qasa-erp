@@ -91,6 +91,9 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
   const [showHeld, setShowHeld] = useState(false);
   const [lastDone, setLastDone] = useState<{ total: string; change: string | null; number: string } | null>(null);
   const resumedDiscount = useRef<number | null>(null);
+  // a held basket brought back in another currency or rate keeps the prices it was held with (a price the cashier
+  // changed or a supervisor approved), instead of being priced again from the price list
+  const resumedPrices = useRef(false);
   // 2.0: the till's rules, this PC's preferences, the approvals a supervisor gave for this sale, gift vouchers on it,
   // what the open-price lines are, and the customer's debt
   const [rules, setRules] = useState<TillRulesView>(() => tillCache(tillWho())?.rules ?? NO_RULES);
@@ -303,7 +306,8 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
   const flashedName = flashed ? i18n.name(flashed.item.name) : '';
 
   useEffect(() => {
-    setCart((c) => c.map((l) => (l.item.id === rules.misc.itemId ? l : { ...l, unitPrice: unitPriceOf(l.item, l.unit) })));
+    if (resumedPrices.current) resumedPrices.current = false;
+    else setCart((c) => c.map((l) => (l.item.id === rules.misc.itemId ? l : { ...l, unitPrice: unitPriceOf(l.item, l.unit) })));
     setDiscount(resumedDiscount.current ?? 0);
     resumedDiscount.current = null;
   }, [currency, priceRate]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -511,7 +515,13 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     setCart(lines);
     setPartyId(basket.partyId);
     if (basket.currency === currency && basket.rateText === rateText) setDiscount(basket.discount);
-    else { resumedDiscount.current = basket.discount; setCurrency(basket.currency); setRateText(basket.rateText); }
+    else {
+      // the prices effect below runs only when the currency or the price rate really changes; only then may it skip
+      const heldRateX100 = basket.currency === 'USD' ? rateToX100(Number(toWesternDigits(basket.rateText).replace(/,/g, '')) || 0) : 100;
+      const repriced = basket.currency !== currency || priceRateFor(basket.currency, heldRateX100, settings?.defaultRateX100) !== priceRate;
+      if (repriced) { resumedDiscount.current = basket.discount; resumedPrices.current = true; } else setDiscount(basket.discount);
+      setCurrency(basket.currency); setRateText(basket.rateText);
+    }
     focusSearch();
   };
 
