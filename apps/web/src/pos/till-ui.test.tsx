@@ -6,7 +6,8 @@ import { DEFAULT_PREFS, padPress, readPrefs, writePrefs, TILL_PREFS_KEY } from '
 import * as feedback from './feedback.ts';
 import { DEFAULT_SCALE, hexBytes, parseScaleText, readScaleSettings, validPattern } from './scale.ts';
 import { PaymentPanel, type PaySummary } from './PaymentPanel.tsx';
-import { Keypad, ShortcutsHelp, TILL_KEYS } from './Dialogs.tsx';
+import { askBeforeClear, ClearDialog, Keypad, ShortcutsHelp, TILL_KEYS } from './Dialogs.tsx';
+import { protectTill, tillProtected, type SupervisorRules } from './rules-api.ts';
 import { CartLines } from './Cart.tsx';
 import { TILL_UI_TEXT } from '../i18n/till-ui.ts';
 import { tillPart, tillSource } from '../till-source.ts';
@@ -292,5 +293,59 @@ describe('a return at the till (2.0.0)', () => {
     const { returnable } = await import('./TillReturn.tsx');
     expect(returnable({ lines: [{ lineNo: 1, qtyMilli: 3_000, returnedQtyMilli: 1_000 }, { lineNo: 2, qtyMilli: 1_000, returnedQtyMilli: 1_000 }] } as never))
       .toEqual([{ lineNo: 1, leftMilli: 2_000 }, { lineNo: 2, leftMilli: 0 }]);
+  });
+});
+
+describe('the next customer after a dollar sale (2.0.2)', () => {
+  it('goes back to dinars whenever the basket is cleared: after a sale, a hold, a delivery or F4', () => {
+    const register = tillPart('Register.tsx');
+    const clearNow = register.slice(register.indexOf('const clearNow = () => {'), register.indexOf('focusSearch();\n  };', register.indexOf('const clearNow = () => {')));
+    expect(clearNow).toContain("setCart([]);");
+    expect(clearNow).toContain("setCurrency('IQD');");
+  });
+});
+
+describe('F4 / Clear asks first (2.0.2)', () => {
+  it('asks "Clear N items?" only for two lines or more', () => {
+    expect(askBeforeClear(0)).toBe(false);
+    expect(askBeforeClear(1)).toBe(false);
+    expect(askBeforeClear(2)).toBe(true);
+    expect(askBeforeClear(12)).toBe(true);
+  });
+
+  it('shows the question in the till\u2019s dialog, Enter on the focused Clear button, Esc or Cancel back, in three languages', () => {
+    const en = wrap(<ClearDialog lines={3} onYes={() => {}} onClose={() => {}} />);
+    expect(en).toContain('Clear 3 items?');
+    expect(en).toMatch(/<button type="submit" class="btn danger pos-touch"[^>]*autofocus/i);
+    expect(en).toContain('Cancel');
+    expect(wrap(<ClearDialog lines={3} onYes={() => {}} onClose={() => {}} />, 'ar')).toContain('تفريغ 3 أصناف؟');
+    expect(wrap(<ClearDialog lines={3} onYes={() => {}} onClose={() => {}} />, 'ku')).toContain('پاککردنەوەی 3 کاڵا؟');
+    const register = tillPart('Register.tsx');
+    expect(register).toContain("if (askBeforeClear(cart.length)) { setDialog('clear'); return; }");
+    expect(register).toContain('onYes={() => { setDialog(null); void clearConfirmed(); }}');
+    // the supervisor's PIN for a void is still asked, after the cashier said yes
+    const confirmed = register.slice(register.indexOf('const clearConfirmed = async () => {'));
+    expect(confirmed.slice(0, 300)).toContain("supervisor.ask('void'");
+  });
+});
+
+describe('"Protect my till" (2.0.2)', () => {
+  const off: SupervisorRules = { lineDelete: false, void: false, price: false, discountPct: 0, noSale: false, refund: false, creditOver: false };
+  it('turns on the PIN for voids, refunds and deleted lines and the blind close in one go, and off again, leaving the other rules alone', () => {
+    expect(tillProtected(false, off)).toBe(false);
+    const on = protectTill(true, { ...off, price: true, discountPct: 10 });
+    expect(on).toEqual({ blindClose: true, supervisor: { ...off, price: true, discountPct: 10, void: true, refund: true, lineDelete: true } });
+    expect(tillProtected(on.blindClose, on.supervisor)).toBe(true);
+    // one rule turned off by hand: the switch shows off, the others stay on
+    expect(tillProtected(true, { ...on.supervisor, refund: false })).toBe(false);
+    expect(protectTill(false, on.supervisor)).toEqual({ blindClose: false, supervisor: { ...off, price: true, discountPct: 10 } });
+  });
+
+  it('sits at the top of the till rules with its one-line explanation, and each rule stays adjustable', () => {
+    const settings = tillPart('TillRulesSettings.tsx');
+    expect(settings).toContain("checked={tillProtected(blind, sup)}");
+    expect(settings).toContain("t('tu_protectHelp')");
+    expect(settings.indexOf("t('tu_protect')")).toBeLessThan(settings.indexOf("t('tu_rounding')"));
+    expect(settings).toContain('checked={blind} onChange={(e) => setBlind(e.target.checked)}');
   });
 });

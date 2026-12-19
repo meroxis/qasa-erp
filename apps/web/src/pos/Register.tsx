@@ -37,7 +37,7 @@ import { PaymentPanel, type PaySummary } from './PaymentPanel.tsx';
 import { StatusBar } from './StatusBar.tsx';
 import { useSupervisor } from './Supervisor.tsx';
 import { approvalNeeds, companyRateOf, covers, dropDead, priceSubjectOf, rateStanding, type HeldApproval } from './approvals.ts';
-import { Keypad, MiscDialog, PriceDialog, QtyDialog, ShortcutsHelp, VoucherPayDialog, VoucherSellDialog } from './Dialogs.tsx';
+import { askBeforeClear, ClearDialog, Keypad, MiscDialog, PriceDialog, QtyDialog, ShortcutsHelp, VoucherPayDialog, VoucherSellDialog } from './Dialogs.tsx';
 import { beep, readPrefs, writePrefs, type TillPrefs } from './feedback.ts';
 import { NO_RULES, tillRulesApi, type ApprovalAction, type DisplayState, type TillRulesView } from './rules-api.ts';
 import { readScaleSettings, readWeight, scaleProblem, serialHere } from './scale.ts';
@@ -117,7 +117,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
   const [vouchers, setVouchers] = useState<{ code: string; amount: number }[]>([]);
   const [miscNotes, setMiscNotes] = useState<string[]>([]);
   const [debt, setDebt] = useState<{ balance: number; creditLimit: number | null } | null>(null);
-  const [dialog, setDialog] = useState<null | 'help' | 'misc' | 'voucherSell' | 'voucherPay' | 'qty' | { price: string } | 'more' | 'return'>(null);
+  const [dialog, setDialog] = useState<null | 'help' | 'clear' | 'misc' | 'voucherSell' | 'voucherPay' | 'qty' | { price: string } | 'more' | 'return'>(null);
   const [pad, setPad] = useState<{ target: 'cash' | 'qty'; value: string } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [said, setSaid] = useState('');
@@ -416,6 +416,8 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     setShow({ customer: false, discount: false, cash: false });
     setCart([]);
     setDiscount(0);
+    // the next customer starts in dinars again: a dollar sale (or a dollar basket cleared) leaves the till in dinars
+    setCurrency('IQD');
     setPartyId('');
     setPicked('cash');
     setPoints({ points: 0, value: 0 });
@@ -432,8 +434,13 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     setUnsure(false);
     focusSearch();
   };
-  /** F4 / Clear: a basket with lines is voided, with a supervisor when the company says so. */
+  /** F4 / Clear: a basket of two lines or more is asked about first ("Clear N items?"), then voided as below. */
   const clear = async () => {
+    if (askBeforeClear(cart.length)) { setDialog('clear'); return; }
+    await clearConfirmed();
+  };
+  /** The basket is voided, with a supervisor when the company says so. */
+  const clearConfirmed = async () => {
     if (cart.length && rules.supervisor.void) {
       const ok = await supervisor.ask('void', t('tu_lines', { n: i18n.int(cart.length) }));
       if (!ok) { focusSearch(); return; }
@@ -1023,6 +1030,9 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
           }} />
       )}
       {dialog === 'help' && <ShortcutsHelp onClose={() => { setDialog(null); focusSearch(); }} />}
+      {dialog === 'clear' && (
+        <ClearDialog lines={cart.length} onYes={() => { setDialog(null); void clearConfirmed(); }} onClose={() => { setDialog(null); focusSearch(); }} />
+      )}
       {dialog === 'qty' && lastLine && (
         <QtyDialog name={i18n.name(lastLine.item.name)} qtyMilli={lastLine.qtyMilli} weighed={isWeighedUnit(lastLine.unit ?? lastLine.item.unit)}
           onDone={(n) => { setDialog(null); void setQty(lineKey(lastLine), n); }} onClose={() => { setDialog(null); focusSearch(); }} />

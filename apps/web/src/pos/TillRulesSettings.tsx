@@ -6,7 +6,7 @@ import { AccountCombo, AmountInput, attempt, ErrorBox, Icon, useLoad, useToast }
 import { useI18n } from '../i18n.ts';
 import { href } from '../router.ts';
 import { tillsApi } from '../industry/pos-api.ts';
-import { tillRulesApi, type DisplayRules, type SupervisorRules, type TillRulesView } from './rules-api.ts';
+import { protectTill, tillProtected, tillRulesApi, type DisplayRules, type SupervisorRules, type TillRulesView } from './rules-api.ts';
 import { BAUDS, DEFAULT_SCALE, hexBytes, readScaleSettings, readWeight, SCALE_UNITS, scaleProblem, serialHere, validPattern, writeScaleSettings, type ScaleSettings, type ScaleUnit } from './scale.ts';
 import { ScalePortChoice } from './ScalePort.tsx';
 import { MAX_PICTURE_FILE_BYTES, preparePicture } from '../industry/ItemImage.tsx';
@@ -77,6 +77,12 @@ function RulesCard({ rules, onSaved }: { rules: TillRulesView; onSaved(): void }
         <Icon name="key" size={20} className="setting-icon" />
         <div className="setting-text"><strong>{t('tu_rules')}</strong><span>{t('tu_rulesHelp')}</span></div>
         <div className="setting-ctl stack" style={{ gap: 12 }}>
+          {/* 2.0.2: one switch for the anti-theft rules below (PIN for voids, refunds and deleted lines, and the blind close) */}
+          <label className="row" style={{ gap: 6 }} data-setting="pos-protect">
+            <input type="checkbox" checked={tillProtected(blind, sup)}
+              onChange={(e) => { const next = protectTill(e.target.checked, sup); setBlind(next.blindClose); setSup(next.supervisor); }} />
+            <span><strong>{t('tu_protect')}</strong><div className="small muted">{t('tu_protectHelp')}</div></span>
+          </label>
           <fieldset className="stack" style={{ gap: 6 }}>
             <legend><strong>{t('tu_rounding')}</strong> <span className="small muted">{t('tu_roundHelp')}</span></legend>
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>

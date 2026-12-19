@@ -25,6 +25,10 @@ export const TILL_UI_TEXT = {
   tu_saved: ['وفّرت {n}', 'You saved {n}', '{n}ت پاشەکەوت کرد'],
   tu_lines: ['{n} صنف', '{n} items', '{n} کاڵا'],
   tu_lines__one: ['صنف واحد', '{n} item', '{n} کاڵا'],
+  // F4 / Clear on a basket of two lines or more asks first (2.0.2)
+  tu_clearQ: ['تفريغ {n} أصناف؟', 'Clear {n} items?', 'پاککردنەوەی {n} کاڵا؟'],
+  tu_clearYes: ['تفريغ', 'Clear', 'پاککردنەوە'],
+  tu_clearKeys: ['Enter للتفريغ، Esc للرجوع إلى البيع', 'Enter clears, Esc goes back to the sale', 'Enter پاکی دەکاتەوە، Esc دەتگەڕێنێتەوە بۆ فرۆشتنەکە'],
   tu_exact: ['المبلغ نفسه', 'Exact', 'ڕێک'],
   tu_keypad: ['لوحة الأرقام', 'Keypad', 'تەختەی ژمارە'],
   tu_padCash: ['النقد المستلم', 'Cash handed over', 'پارەی وەرگیراو'],
@@ -145,6 +149,9 @@ export const TILL_UI_TEXT = {
   tu_roundHelp: ['يُقرَّب النقد فقط؛ البيع الآجل يبقى بمبلغه', 'Only cash is rounded; a sale on account keeps its exact amount', 'تەنها نەخت خڕ دەکرێتەوە؛ فرۆشتنی قەرز بە بڕی خۆی دەمێنێتەوە'],
   tu_blind: ['إغلاق أعمى', 'Blind close', 'داخستنی کوێر'],
   tu_blindHelp: ['يعدّ الكاشير الدرج دون أن يرى المبلغ المتوقع؛ يرى المشرف الفرق', 'The cashier counts the drawer without seeing the expected amount; a supervisor sees the difference', 'کاشێر چەکمەجەکە دەژمێرێت بێ بینینی بڕی چاوەڕوانکراو؛ سەرپەرشتیار جیاوازییەکە دەبینێت'],
+  // 2.0.2: one owner switch for the anti-theft rules (each stays adjustable below)
+  tu_protect: ['احمِ صندوقي', 'Protect my till', 'سندووقەکەم بپارێزە'],
+  tu_protectHelp: ['مفتاح واحد يشغّل رمز المشرف لإلغاء السلة والاسترجاع وحذف الأسطر، مع الإغلاق الأعمى؛ ثم «حفظ القواعد»', "One switch for a supervisor's PIN on voids, refunds and deleted lines, plus the blind close; then Save the rules", 'یەک دوگمە بۆ پینی سەرپەرشتیار لە هەڵوەشاندنەوەی سەبەتە و گەڕاندنەوەی پارە و لابردنی دێڕ، لەگەڵ داخستنی کوێر؛ پاشان «پاشەکەوتکردنی یاساکان»'],
   tu_supTitle: ['يحتاج رمز المشرف', "Needs a supervisor's PIN", 'پێویستی بە پینی سەرپەرشتیارە'],
   tu_supDiscount: ['خصم أكبر من (%)', 'A discount over (%)', 'داشکاندنی سەرووی (%)'],
   tu_supHelp: ['المشرف: مستخدم بدور «مشرف الصندوق» أو المدير، ويضع رمزه من هنا', 'A supervisor: a user with the Till supervisor role or an admin, who sets their PIN here', 'سەرپەرشتیار: بەکارهێنەرێک بە ڕۆڵی «سەرپەرشتیاری سندووق» یان بەڕێوەبەر، پینەکەی لێرە دادەنێت'],

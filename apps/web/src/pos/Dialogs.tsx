@@ -40,6 +40,25 @@ export function ShortcutsHelp({ onClose }: { onClose(): void }) {
   );
 }
 
+/** F4 / Clear asks first when the basket has two lines or more; one line (or none) is cleared straight away. */
+export const askBeforeClear = (lines: number): boolean => lines > 1;
+
+/** "Clear N items?": Enter (the focused Clear button) empties the basket, Esc or Cancel goes back to the sale. */
+export function ClearDialog({ lines, onYes, onClose }: { lines: number; onYes(): void; onClose(): void }) {
+  const { t, int } = useI18n();
+  return (
+    <Modal title={t('tu_clearQ', { n: int(lines) })} onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); onYes(); }}>
+        <div className="small muted">{t('tu_clearKeys')}</div>
+        <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+          <button type="button" className="btn pos-touch" onClick={onClose}>{t('cancel')}</button>
+          <button type="submit" className="btn danger pos-touch" autoFocus><Icon name="x" size={18} />{t('tu_clearYes')}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 /** A number typed with the on-screen keypad (touch mode): whole dinars, or a quantity. */
 export function Keypad({ value, onChange, onDone, label }: { value: string; onChange(v: string): void; onDone(): void; label: string }) {
   const { t, digitsOf } = useI18n();

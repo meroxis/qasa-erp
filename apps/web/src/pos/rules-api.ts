@@ -22,6 +22,18 @@ export interface ApprovalFor {
 export interface RateRule { referenceX100: number; freePct: number; bandPct: number }
 
 export interface SupervisorRules { lineDelete: boolean; void: boolean; price: boolean; discountPct: number; noSale: boolean; refund: boolean; creditOver: boolean }
+/**
+ * 2.0.2 "Protect my till": the owner's one switch for the anti-theft rules that already exist one by one: a supervisor's
+ * PIN for voids, refunds and deleted lines, and the blind close. Turning it on sets all four; turning it off clears
+ * those four only (the other PIN rules stay as they are). Each one stays adjustable on its own afterwards.
+ */
+export function tillProtected(blind: boolean, sup: SupervisorRules): boolean {
+  return blind && sup.void && sup.refund && sup.lineDelete;
+}
+export function protectTill(on: boolean, sup: SupervisorRules): { blindClose: boolean; supervisor: SupervisorRules } {
+  return { blindClose: on, supervisor: { ...sup, void: on, refund: on, lineDelete: on } };
+}
+
 export interface DisplayRules { lang: 'till' | 'ar' | 'en' | 'ku'; paymentText: string; slideshow: boolean }
 
 export interface TillRulesView {
