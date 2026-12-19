@@ -16,7 +16,7 @@ export const CLOTHING_TEXT = {
     'A model is one design (a shirt, a shoe) in several sizes and colours. Each size and colour is an item of its own with its barcode, stock and price, so it is sold, bought and counted like any item.',
     'مۆدێل یەک دیزاینە (کراسێک، پێڵاوێک) بە چەند قەبارە و ڕەنگێک. هەر قەبارە و ڕەنگێک کاڵایەکی سەربەخۆیە بە بارکۆد و کۆگا و نرخی خۆی، بۆیە وەک هەر کاڵایەک دەفرۆشرێت و دەکڕدرێت و دەژمێردرێت.'
   ],
-  cw_planHint: ['الملابس والأحذية ضمن خطط Starter وPro وBusiness. يمكنك القراءة، والتعديل يحتاج الخطة.', 'Clothing and shoes is in the Starter, Pro and Business plans. You can read; changes need the plan.', 'جل و پێڵاو لە پلانەکانی Starter و Pro و Business دایە. دەتوانیت بیخوێنیتەوە؛ گۆڕانکاری پلانی دەوێت.'],
+  cw_planHint: ['الملابس والأحذية تحتاج {plan}. يمكنك القراءة، والتعديل يحتاج الخطة.', 'Clothing and shoes needs {plan}. You can read; changes need the plan.', 'جل و پێڵاو پێویستی بە {plan} هەیە. دەتوانیت بیخوێنیتەوە؛ گۆڕانکاری پلانی دەوێت.'],
   cw_tabModels: ['الموديلات', 'Models', 'مۆدێلەکان'],
   cw_tabColors: ['الألوان', 'Colours', 'ڕەنگەکان'],
   cw_tabReports: ['التقارير', 'Reports', 'ڕاپۆرتەکان'],

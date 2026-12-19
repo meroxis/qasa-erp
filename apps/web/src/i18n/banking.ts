@@ -145,9 +145,9 @@ export const BANK_TEXT = {
     'کەشفی بانک هاوردە بکە (Excel یان CSV) یان بیلکێنە؛ بەرنامەکە جووڵەکانی بە بڕی پارە و بەروار (±3 ڕۆژ) و ژمارەی سەرچاوە لەگەڵ قەیدەکان هاوتا دەکات.'
   ],
   bk_reconPro: [
-    'مطابقة كشف البنك متاحة في باقة Pro.',
-    'Bank reconciliation is part of the Pro plan.',
-    'هاوتاکردنی کەشفی بانک بەشێکە لە پلانی Pro.'
+    'مطابقة كشف البنك تحتاج {plan}.',
+    'Bank reconciliation needs {plan}.',
+    'هاوتاکردنی کەشفی بانک پێویستی بە {plan} هەیە.'
   ],
   bk_seePlans: ['عرض الباقات', 'See the plans', 'بینینی پلانەکان'],
   bk_newStatement: ['كشف جديد', 'New statement', 'کەشفی نوێ'],

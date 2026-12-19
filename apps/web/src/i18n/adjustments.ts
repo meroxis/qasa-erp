@@ -20,7 +20,7 @@ export const ADJ_TEXT = {
   adj_r_other: ['أخرى', 'Other', 'هی تر'],
   adj_job: ['أمر العمل', 'Job', 'فەرمانی کار'],
   adj_chooseJob: ['اختر أمر العمل', 'Choose the job', 'فەرمانی کار هەڵبژێرە'],
-  adj_noJobs: ['لا توجد أوامر عمل مفتوحة (الأعمال الهندسية - Pro).', 'No open jobs (Engineering works — Pro).', 'هیچ فەرمانی کارێکی کراوە نییە (کاری ئەندازیاری — Pro).'],
+  adj_noJobs: ['لا توجد أوامر عمل مفتوحة (الأعمال الهندسية).', 'No open jobs (Engineering works).', 'هیچ فەرمانی کارێکی کراوە نییە (کاری ئەندازیاری).'],
   adj_account: ['حساب الخسارة أو المصروف', 'Loss or expense account', 'هەژماری زیان یان خەرجی'],
   adj_accountHint: ['يُختار تلقائياً حسب السبب، ويمكنك تغييره.', 'Chosen for you by the reason; you can change it.', 'بەپێی هۆکارەکە خۆکارانە هەڵدەبژێردرێت، دەتوانیت بیگۆڕیت.'],
   adj_direction: ['الاتجاه', 'Direction', 'ئاراستە'],

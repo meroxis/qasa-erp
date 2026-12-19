@@ -3,6 +3,7 @@ import { todayIso, toWesternDigits, type CurrencyCode, type Names } from '@qasa/
 import { api } from '../api.ts';
 import { AccountCombo, AmountInput, ErrorBox, Icon, Modal, SearchCombo, StatusChip, useData, useLoad, useMay, usePageNav, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
+import { PlanNote } from '../plan-note.tsx';
 import {
   bankingApi, WALLET_KINDS, type ChequeDirection, type ChequeFilters, type ChequeStatus, type ChequeView, type MoneyAccountView, type MoneyKind,
   type StatementLineView, type StatementView, type WalletKind
@@ -694,7 +695,7 @@ function Reconcile() {
     return (
       <div className="card pad stack">
         <p style={{ margin: 0 }}>{t('bk_reconHelp')}</p>
-        <div className="alert info">{t('bk_reconPro')}</div>
+        <div className="alert info"><PlanNote k="bk_reconPro" /></div>
         <div className="row"><a className="btn primary" href={href('plans')}><Icon name="star" size={16} />{t('bk_seePlans')}</a></div>
       </div>
     );

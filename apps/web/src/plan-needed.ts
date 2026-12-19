@@ -30,6 +30,7 @@ export const PLAN_NOTES = {
   pay_needsPro: 'payroll', ps_needsPro: 'petrolStation', phm_needsPro: 'pharmacy', ph_needsPro: 'phoneApp',
   pl_needsPro: 'pipeline', re_needsBusiness: 'realEstate', rl_needsPro: 'relay', sl_needsPro: 'electricalSolar',
   tl_multiNeedsPlan: 'multiTill', wa_needsPro: 'websiteApi', ws_needsPlan: 'wholesale', bl_plan_limit: 'finalAccountsExport',
+  bk_reconPro: 'bankReconciliation', cw_planHint: 'clothingShop', cg_planHint: 'consignment', pp_logoLocked: 'companyLogo',
   // builds without the paid module (the open-source build, the browser): where the feature comes from
   netOfficial: 'officeNetwork', bkOfficial: 'autoBackup', insOfficial: 'installments', ew_notAvailable: 'engineeringWorks',
   gen_notAvailable: 'generators', mob_official: 'mobileShop', pay_notAvailable: 'payroll', pl_notAvailable: 'pipeline',

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
 import { FEATURES, lowestPlanAllowing, lowestPlanWith, PAID_PLAN_IDS, PLAN_PRICE_IQD, PLANS, type PaidPlanId } from '@qasa/core';
 import { ApiError } from './api.ts';
 import { errorMessages } from './components.tsx';
@@ -104,4 +105,48 @@ it('the locked page names the smallest plan for its feature too', () => {
       namesOnly(i18n.t('ux_lockedText', { plan: planNeeded(f, i18n) }), lowestPlanWith(f), `${lang} ${f}`);
     }
   }
+});
+
+// 2.0.2 review: a locked message that still wrote a plan name of its own (Bank reconciliation said Pro where Starter has
+// it). Every text that names a paid plan must be one of these: a plan's own name, the plans described side by side
+// (the tour, the companies and users limits), Qasa Relay (Pro and Business only), the database server (Business only)
+// or the paid module as a whole. Any other text naming a plan fails here: give it a {plan} and a PLAN_NOTES entry.
+const NAMES_A_PLAN_ON_PURPOSE = new Set([
+  'plan_starter', 'plan_pro', 'plan_business', 'getPlan', 'bizType', 'bizHelp', 'bc_questionHelp', 'a_starter_list',
+  'usersPlanNote', 'err_plan_limit_users', 'co_unlimited', 'co_upgrade', 'err_phone_limit', 'dbHelp', 'demoLicenseNote', 'lg_pro',
+  'ac_proHeld', 'ac_proHeldFiles', 'ac_proHeldPc',
+  'rl_e_licence_invalid', 'rl_e_relay_needs_licence', 'rl_e_plan_no_relay', 'err_plan_no_relay', 'err_relay_needs_licence',
+  'tour_plan_starter', 'tour_plan_pro', 'tour_plan_business', 'tour_starterAdds', 'tour_proAdds', 'tour_businessAdds'
+]);
+
+it('no other text writes a plan name of its own: a locked message names its plan through {plan}', () => {
+  const files = ['i18n.ts', ...readdirSync(new URL('./i18n/', import.meta.url)).filter((f) => f.endsWith('.ts') && !f.includes('.test.')).map((f) => `i18n/${f}`)];
+  const keys = new Set<string>();
+  for (const file of files) {
+    for (const m of readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/^\s+([A-Za-z_]\w*)(?:__one)?:\s*\[/gm)) if (isKey(m[1]!)) keys.add(m[1]!);
+  }
+  expect(keys.size).toBeGreaterThan(2000);
+  const wrong: string[] = [];
+  for (const lang of LANGS) {
+    const i18n = i18nOf(lang);
+    for (const key of keys) {
+      const text = i18n.t(key as Key);
+      if (!NAMES_A_PLAN_ON_PURPOSE.has(key) && new RegExp(`\\b(${PLAN_NAMES.join('|')})\\b`).test(text)) wrong.push(`${lang} ${key}: ${text}`);
+    }
+  }
+  expect(wrong).toEqual([]);
+  // and the ones fixed in this review name their plan from the table
+  const en = i18nOf('en');
+  expect(planNote('bk_reconPro', en)).toBe('Bank reconciliation needs the Starter plan (165,000 IQD a year) or a larger one.');
+  expect(planNote('cg_planHint', en)).toBe('Consignment goods need the Starter plan (165,000 IQD a year) or a larger one.');
+  expect(planNote('pp_logoLocked', i18nOf('ku'))).toContain('پلانی Starter (165,000 د.ع بۆ ساڵێک) یان گەورەتر');
+  expect(planNote('cw_planHint', i18nOf('ar'))).toContain('خطة Starter (165,000 د.ع في السنة) أو أكبر');
+});
+
+it('the bank reconciliation, clothing, consignment and logo screens show their note through PlanNote', () => {
+  const page = (name: string) => readFileSync(new URL(`./pages/${name}.tsx`, import.meta.url), 'utf8');
+  expect(page('Banking')).toContain('<PlanNote k="bk_reconPro" />');
+  expect(page('Clothing')).toContain('<PlanNote k="cw_planHint" />');
+  expect(page('Consignment')).toContain('<PlanNote k="cg_planHint" />');
+  expect(page('PrintDesign')).toContain('<PlanNote k="pp_logoLocked" />');
 });
