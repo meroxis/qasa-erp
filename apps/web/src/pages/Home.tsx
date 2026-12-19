@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { BUSINESS_FEATURE, dualLines, todayIso, type DualLine } from '@qasa/core';
+import { BUSINESS_FEATURE, dualLines, lowestPlanWith, todayIso, type DualLine } from '@qasa/core';
 import { Amount, DualRateHint, dualLineText, dualRateTitle, OwedTotal, useAmountText, useDual } from '../Amount.tsx';
 import { oweLines } from '../industry/parties-api.ts';
 import { api } from '../api.ts';
@@ -285,7 +285,8 @@ function Launcher({ viewer, user, favourites }: { viewer: NavViewer; user: strin
 function lockOf(item: NavItem, features: readonly string[] | null): string | null {
   const feature = item.business ? BUSINESS_FEATURE[item.business] : null;
   if (!feature || !features || features.includes(feature)) return null;
-  return feature === 'realEstate' ? 'Business' : 'Pro';
+  // the smallest plan that has the page (Starter has the industry packs, Business real estate)
+  return lowestPlanWith(feature);
 }
 
 function LaunchTile({ item, pinned, user, pos, label, locked }: { item: NavItem; pinned: boolean; user: string; pos: boolean; label: string; locked: string | null }) {
@@ -295,7 +296,7 @@ function LaunchTile({ item, pinned, user, pos, label, locked }: { item: NavItem;
       <a href={href(item.path ?? '')}>
         <span className="launch-ico"><Icon name={item.icon} size={22} /></span>
         <span className="launch-label">{label}</span>
-        {locked && <span className="launch-lock">{locked}</span>}
+        {locked && <span className="launch-lock">{t(`plan_${locked}` as Key)}</span>}
       </a>
       <button
         type="button" className={'launch-pin' + (pinned ? ' on' : '')} aria-pressed={pinned}

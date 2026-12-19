@@ -10,7 +10,7 @@ import { PasswordModal, SignIn, Users } from './pages/Users.tsx';
 import { SupportButton } from './industry/SupportButton.tsx';
 import { BranchSwitcher } from './industry/BranchSwitcher.tsx';
 import { BRANCH_EVENT } from './industry/branches-api.ts';
-import { BUSINESS_FEATURE } from '@qasa/core';
+import { BUSINESS_FEATURE, lowestPlanWith } from '@qasa/core';
 import { ADMIN_PAGES, canSee, COMPANY_BOOK_PAGES, navLabel, pageOpen, NO_BOOKS_PAGES, FAVOURITES_EVENT, firstClickOnly, GROUP_GLOW_MS, seesCompanyBooks, favourites, findPage, NAV, navCollapsed, openGroups, openGroupsWith, revealTop, setNavCollapsed, setOpenGroups, toggledGroup, type NavItem, type NavViewer } from './nav.ts';
 import { CommandPalette } from './industry/CommandPalette.tsx';
 import { Tour, TOUR_EVENT, tourDone } from './industry/Tour.tsx';
@@ -874,7 +874,7 @@ export function App() {
     const locked = !!feature && !!plan && !plan.features.includes(feature);
     return (
       <a key={extra + item.key} className={'nav-item' + (active ? ' active' : '')} href={href(item.path)} aria-current={active ? 'page' : undefined} title={t(navLabel(item, viewer))}>
-        <Icon name={item.icon} /><span>{t(navLabel(item, viewer))}</span>{locked && !railed && <span className="soon">{feature === 'realEstate' ? 'Business' : 'Pro'}</span>}
+        <Icon name={item.icon} /><span>{t(navLabel(item, viewer))}</span>{locked && !railed && <span className="soon">{t(`plan_${lowestPlanWith(feature)}`)}</span>}
       </a>
     );
   }

@@ -3,7 +3,7 @@ export const LOYALTY_TEXT = {
   ly_title: ['نقاط الولاء', 'Loyalty points', 'خاڵەکانی دڵسۆزی'],
   f_loyalty: ['نقاط الولاء للزبائن', 'Loyalty points for customers', 'خاڵەکانی دڵسۆزی بۆ کڕیاران'],
   pay_loyalty: ['نقاط الولاء', 'Loyalty points', 'خاڵەکانی دڵسۆزی'],
-  ly_needsPro: ['نقاط الولاء جزء من باقتي Starter وPro وBusiness.', 'Loyalty points are part of Starter, Pro and Business.', 'خاڵەکانی دڵسۆزی بەشێکن لە Starter، Pro و Business.'],
+  ly_needsPro: ['نقاط الولاء تحتاج {plan}.', 'Loyalty points need {plan}.', 'خاڵەکانی دڵسۆزی پێویستیان بە {plan} هەیە.'],
   ly_help: [
     'يكسب الزبون نقاطاً على ما يدفعه (لا على ما يُسجَّل على حسابه)، ويستعملها لاحقاً عند الكاشير أو على فاتورة البيع كجزء من الثمن. تُرحَّل قيمة النقاط المستعملة إلى الحساب المختار أدناه.',
     'Customers earn points on what they pay (not on what goes on their account), and use them later at the till or on a sale invoice as part of the price. The value of points used is posted to the account chosen below.',
@@ -72,5 +72,5 @@ export const LOYALTY_TEXT = {
   err_loyalty_note_required: ['اكتب سبب التصحيح.', 'Write the reason for the correction.', 'هۆکاری ڕاستکردنەوەکە بنووسە.'],
   err_loyalty_return_spent: ['صرف الزبون النقاط التي أعادها هذا المرتجع ({points})؛ لا يمكن إلغاء المرتجع', 'The customer has spent the points this return gave back ({points}); the return can’t be cancelled', 'کڕیار ئەو خاڵانەی خەرج کردووە کە ئەم گەڕاندنەوەیە گەڕاندبوویەوە ({points})؛ گەڕاندنەوەکە هەڵناوەشێتەوە'],
   err_loyalty_moves_are_permanent: ['حركات النقاط لا تُعدّل ولا تُحذف.', 'Points movements can’t be changed or deleted.', 'جووڵەکانی خاڵ ناگۆڕدرێن و ناسڕدرێنەوە.'],
-  err_plan_limit_loyalty: ['نقاط الولاء متاحة في باقة Pro', 'Loyalty points need the Pro plan', 'خاڵەکانی دڵسۆزی پێویستی بە پلانی Pro هەیە']
+  err_plan_limit_loyalty: ['نقاط الولاء تحتاج {plan}', 'Loyalty points need {plan}', 'خاڵەکانی دڵسۆزی پێویستیان بە {plan} هەیە']
 } as const;

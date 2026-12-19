@@ -134,7 +134,7 @@ export const CLOTHING_TEXT = {
   err_cl_variant_missing: ['المقاس {size} ليس في الموديل بهذا اللون.', 'Size {size} is not in the model in this colour.', 'قەبارەی {size} لەم ڕەنگەدا لە مۆدێلەکەدا نییە.'],
   err_cl_exchange_not_till_sale: ['الاستبدال هنا لبيع من نقطة البيع فقط؛ غيره يُرجع من صفحة المرتجعات.', 'An exchange here is for a till sale only; others are returned on the returns page.', 'گۆڕینەوە لێرە تەنها بۆ فرۆشتنی خاڵی فرۆشتنە؛ ئەوانی تر لە پەڕەی گەڕاوەکان دەگەڕێنرێنەوە.'],
   err_cl_exchange_nothing_back: ['اختر ما يعود.', 'Choose what comes back.', 'ئەوەی دەگەڕێتەوە هەڵبژێرە.'],
-  err_plan_limit_clothingShop: ['الملابس والأحذية تحتاج خطة Starter أو Pro أو Business.', 'Clothing and shoes needs the Starter, Pro or Business plan.', 'جل و پێڵاو پلانی Starter، Pro یان Business دەوێت.'],
+  err_plan_limit_clothingShop: ['الملابس والأحذية تحتاج {plan}.', 'Clothing and shoes needs {plan}.', 'جل و پێڵاو پێویستی بە {plan} هەیە.'],
   // the audit log
   e_cl_model: ['موديل ملابس', 'Clothing model', 'مۆدێلی جل'],
   e_cl_color: ['لون', 'Colour', 'ڕەنگ'],

@@ -237,5 +237,5 @@ export const BANK_TEXT = {
   err_bk_statement_difference: ['الفرق ليس صفراً بعد', 'The difference isn’t zero yet', 'جیاوازی هێشتا سفر نییە'],
   err_bk_read_failed: ['تعذرت قراءة الملف. استخدم xlsx أو csv.', 'Couldn’t read the file. Use .xlsx or .csv.', 'فایلەکە نەخوێنرایەوە. xlsx یان csv بەکاربهێنە.'],
   err_supplier_required: ['اختر مجهزاً', 'Choose a supplier', 'دابینکەرێک هەڵبژێرە'],
-  err_plan_limit_bankReconciliation: ['مطابقة كشف البنك متاحة في باقة Pro', 'Bank reconciliation needs the Pro plan', 'هاوتاکردنی کەشفی بانک پێویستی بە پلانی Pro هەیە']
+  err_plan_limit_bankReconciliation: ['مطابقة كشف البنك تحتاج {plan}', 'Bank reconciliation needs {plan}', 'هاوتاکردنی کەشفی بانک پێویستی بە {plan} هەیە']
 } as const satisfies Record<string, readonly [string, string, string]>;

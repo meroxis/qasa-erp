@@ -2,8 +2,8 @@
 export const OFFER_TEXT = {
   of_title: ['العروض الترويجية', 'Offers', 'ئۆفەرەکان'],
   f_promotions: ['العروض: اشترِ واحصل، الحزم، الأسعار الخاصة وساعات الخصم', 'Offers: buy X get Y, bundles, special prices and happy hours', 'ئۆفەر: بکڕە و وەربگرە، کۆمەڵە، نرخی تایبەت و کاتژمێری داشکاندن'],
-  of_needsPlan: ['العروض جزء من باقات Starter وPro وBusiness.', 'Offers are part of Starter, Pro and Business.', 'ئۆفەرەکان بەشێکن لە Starter، Pro و Business.'],
-  err_plan_limit_promotions: ['العروض متاحة في باقات Starter وPro وBusiness', 'Offers need Starter, Pro or Business', 'ئۆفەرەکان پێویستیان بە Starter، Pro یان Business هەیە'],
+  of_needsPlan: ['العروض تحتاج {plan}.', 'Offers need {plan}.', 'ئۆفەرەکان پێویستیان بە {plan} هەیە.'],
+  err_plan_limit_promotions: ['العروض تحتاج {plan}', 'Offers need {plan}', 'ئۆفەرەکان پێویستیان بە {plan} هەیە'],
   of_help: [
     'تُطبَّق العروض وحدها عند الكاشير وعلى فواتير البيع، ويحسبها البرنامج من جديد عند الحفظ. كل قطعة تأخذ عرضاً واحداً فقط: الأعلى أولوية أولاً.',
     'Offers apply by themselves at the till and on sale invoices, and the program works them out again when the sale is saved. Each unit gets one offer only: the highest priority first.',

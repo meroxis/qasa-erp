@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { lineAmount, todayIso } from '@qasa/core';
+import { lineAmount, lowestPlanAllowing, todayIso } from '@qasa/core';
+import { PlanChip } from '../plan-note.tsx';
 import { api, type ItemView, type StockDocInput, type StockDocKind, type StockDocView } from '../api.ts';
 import {
   AccountCombo, AmountInput, ErrorBox, Icon, InvoiceStatusChip, Modal, QtyInput, SearchCombo, useData, useLoad, useMay, useToast, type PickOption
@@ -44,7 +45,7 @@ export function StockDocs() {
         {mayMake && <a className="btn primary" href={href('new-stock-doc/opening')}><Icon name="plus" size={16} />{t('newOpeningStock')}</a>}
         {!mayMake || !warehouses.data ? null
           : offer === 'form' ? <a className="btn" href={href('new-stock-doc/transfer')}><Icon name="swap" size={16} />{t('newTransfer')}</a>
-          : offer === 'plan-link' ? <a className="btn" href={href('plans')} title={t('transferNeedsTwo')}><Icon name="swap" size={16} />{t('newTransfer')} <span className="chip plan-pro">Pro</span></a>
+          : offer === 'plan-link' ? <a className="btn" href={href('plans')} title={t('transferNeedsTwo')}><Icon name="swap" size={16} />{t('newTransfer')} <PlanChip plan={lowestPlanAllowing('warehouses', 1)} /></a>
           : offer === 'add-link' ? <a className="btn" href={href('items/warehouses')} title={t('transferNeedsSecond')}><Icon name="swap" size={16} />{t('transferAddWarehouse')}</a>
           : <span className="muted small">{offer === 'plan-note' ? t('transferNeedsTwo') : t('transferNeedsSecond')}</span>}
         <span className="spacer" />

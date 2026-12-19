@@ -11,7 +11,7 @@ export const WHOLESALE_TEXT = {
   ],
   f_wholesale: ['الجملة والتوزيع: المندوبون والخطوط والسيارات والطلبيات والتحصيل', 'Wholesale: reps, routes, vans, orders and collections', 'جوملە: نوێنەر، ڕێڕەو، ئۆتۆمبێل، داواکاری و کۆکردنەوە'],
   ws_title: ['الجملة والتوزيع', 'Wholesale', 'جوملە'],
-  ws_needsPlan: ['الجملة والتوزيع من مزايا الخطط المدفوعة.', 'Wholesale and distribution is part of the paid plans.', 'جوملە و دابەشکردن بەشێکە لە پلانە پارەدارەکان.'],
+  ws_needsPlan: ['الجملة والتوزيع يحتاج {plan}.', 'Wholesale and distribution needs {plan}.', 'جوملە و دابەشکردن پێویستی بە {plan} هەیە.'],
   ws_tabDay: ['يوم المندوب', 'Rep’s day', 'ڕۆژی نوێنەر'],
   ws_tabOrders: ['الطلبيات', 'Orders', 'داواکارییەکان'],
   ws_tabVans: ['السيارات', 'Vans', 'ئۆتۆمبێلەکان'],
@@ -171,7 +171,7 @@ export const WHOLESALE_TEXT = {
   e_ws_handover: ['تسليم نقد المندوب', 'Rep’s cash handover', 'ڕادەستکردنی پارەی نوێنەر'],
   e_wholesale_settings: ['إعدادات الجملة', 'Wholesale settings', 'ڕێکخستنەکانی جوملە'],
   // errors
-  err_plan_limit_wholesale: ['الجملة والتوزيع من مزايا الخطط المدفوعة — راجع «الخطة والترخيص».', 'Wholesale and distribution is part of the paid plans. See Plan & license.', 'جوملە و دابەشکردن بەشێکە لە پلانە پارەدارەکان — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_wholesale: ['الجملة والتوزيع يحتاج {plan} — راجع «الخطة والترخيص».', 'Wholesale and distribution needs {plan}. See Plan & license.', 'جوملە و دابەشکردن پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   err_ws_rep_taken: ['هذا المستخدم أو هذه السيارة لمندوب آخر.', 'That user or van already belongs to another rep.', 'ئەو بەکارهێنەرە یان ئۆتۆمبێلە هی نوێنەرێکی ترە.'],
   err_ws_cash_taken: ['هذه القاصة لمندوب آخر.', 'That cash account belongs to another rep.', 'ئەو قاسەیە هی نوێنەرێکی ترە.'],
   err_ws_van_same_warehouse: ['تُحمَّل السيارة من مخزن غيرها.', 'A van is loaded from another warehouse than itself.', 'ئۆتۆمبێل لە کۆگایەکی تر باردەکرێت نەک لە خۆی.'],

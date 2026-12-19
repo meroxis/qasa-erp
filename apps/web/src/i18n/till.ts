@@ -19,7 +19,7 @@ export const TILL_TEXT = {
   tl_active: ['يعمل', 'In use', 'لە کاردایە'],
   tl_saved: ['حُفظ الصندوق', 'Till saved', 'سندووقەکە پاشەکەوت کرا'],
   tl_noTills: ['لا صناديق بأسماء بعد: يعمل البيع باسم الصندوق الذي يُكتب عند فتح الوردية.', 'No named tills yet: the till sells under the register name typed when a shift opens.', 'هێشتا سندووقی ناودار نییە: فرۆشتن بە ناوی ئەو سندووقە دەبێت کە لە کردنەوەی شەفتدا دەنووسرێت.'],
-  tl_multiNeedsPlan: ['صندوق واحد في كل خطة؛ الصندوق الثاني وما بعده من مزايا Starter وPro وBusiness.', 'One till on every plan; a second and more are part of Starter, Pro and Business.', 'یەک سندووق لە هەموو پلانێکدا؛ سندووقی دووەم و زیاتر بەشێکن لە Starter و Pro و Business.'],
+  tl_multiNeedsPlan: ['صندوق واحد في كل خطة؛ الصندوق الثاني وما بعده يحتاج {plan}.', 'One till on every plan; a second and more need {plan}.', 'یەک سندووق لە هەموو پلانێکدا؛ سندووقی دووەم و زیاتر پێویستیان بە {plan} هەیە.'],
   f_multiTill: ['عدة صناديق، لكل منها ورديته ودرجه وشاشة زبونه', 'Several tills, each with its own shift, drawer and customer screen', 'چەند سندووقێک، هەریەکە شەفت و چەکمەجە و شاشەی کڕیاری خۆی'],
 
   tl_hold: ['تعليق', 'Hold', 'ڕاگرتن'],
@@ -84,7 +84,7 @@ export const TILL_TEXT = {
   err_till_name_required: ['اكتب اسم الصندوق (حتى 60 حرفاً).', 'Type the till’s name (up to 60 characters).', 'ناوی سندووقەکە بنووسە (تا 60 پیت).'],
   err_till_name_taken: ['يوجد صندوق بهذا الاسم.', 'There is a till with that name.', 'سندووقێک بەو ناوە هەیە.'],
   err_till_has_open_shift: ['على هذا الصندوق وردية مفتوحة: يتغير اسمه وقاصته ومخزنه بعد إغلاقها.', 'This till has an open shift: its name, safe and warehouse change once it closes.', 'ئەم سندووقە شەفتێکی کراوەی هەیە: ناو و قاسە و کۆگاکەی دوای داخستنی دەگۆڕێن.'],
-  err_plan_limit_multiTill: ['صندوق واحد في كل خطة؛ الصندوق الثاني من مزايا Starter وPro وBusiness — راجع «الخطة والترخيص».', 'One till on every plan; a second is part of Starter, Pro and Business. See Plan & license.', 'یەک سندووق لە هەموو پلانێکدا؛ سندووقی دووەم بەشێکە لە Starter و Pro و Business — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_multiTill: ['صندوق واحد في كل خطة؛ الصندوق الثاني يحتاج {plan} — راجع «الخطة والترخيص».', 'One till on every plan; a second needs {plan}. See Plan & license.', 'یەک سندووق لە هەموو پلانێکدا؛ سندووقی دووەم پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   err_pos_usd_cash_not_here: ['أوراق الدولار تُؤخذ لبيع بالدينار يُدفع الآن.', 'Dollar notes are taken on a dinar sale paid now.', 'پارەی دۆلار بۆ فرۆشتنێکی دینار وەردەگیرێت کە ئێستا دەدرێت.'],
   err_pos_usd_cash_invalid: ['مبلغ الدولار غير صحيح.', 'The dollar amount isn’t right.', 'بڕی دۆلارەکە دروست نییە.'],
   err_pos_usd_rate_far: ['سعر الدولار بعيد جداً عن سعر اليوم. صححه.', 'The dollar rate is too far from today’s rate. Correct it.', 'نرخی دۆلار زۆر لە نرخی ئەمڕۆ دوورە. ڕاستی بکەرەوە.'],

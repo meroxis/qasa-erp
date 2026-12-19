@@ -3,8 +3,8 @@ export const MKX_TEXT = {
   // ——— plans and errors ———
   f_delivery: ['طلبات التوصيل: السائقون، حالة كل طلب، والنقد عند الاستلام', 'Delivery orders: drivers, each order’s step, cash on delivery', 'داواکاری گەیاندن: شۆفێران، قۆناغی هەر داواکارییەک، پارە لە کاتی گەیاندن'],
   f_priceChecker: ['شاشات فحص الأسعار قرب الرفوف', 'Price checker screens near the shelves', 'شاشەی پشکنینی نرخ لە نزیک ڕەفەکان'],
-  err_plan_limit_delivery: ['طلبات التوصيل متاحة في باقات Starter وPro وBusiness', 'Delivery orders need Starter, Pro or Business', 'داواکاری گەیاندن پێویستی بە Starter، Pro یان Business هەیە'],
-  err_plan_limit_priceChecker: ['شاشات فحص الأسعار متاحة في باقات Starter وPro وBusiness', 'Price checkers need Starter, Pro or Business', 'شاشەی پشکنینی نرخ پێویستی بە Starter، Pro یان Business هەیە'],
+  err_plan_limit_delivery: ['طلبات التوصيل تحتاج {plan}', 'Delivery orders need {plan}', 'داواکاری گەیاندن پێویستی بە {plan} هەیە'],
+  err_plan_limit_priceChecker: ['شاشات فحص الأسعار تحتاج {plan}', 'Price checkers need {plan}', 'شاشەی پشکنینی نرخ پێویستی بە {plan} هەیە'],
   err_dl_driver_name_required: ['اكتب اسم السائق', 'Type the driver’s name', 'ناوی شۆفێرەکە بنووسە'],
   err_dl_cash_account_invalid: ['اختر قاصة تحت النقود (18)', 'Pick a safe under cash (18)', 'قاسەیەک لە ژێر پارە (18) هەڵبژێرە'],
   err_dl_user_invalid: ['المستخدم غير موجود', 'That user does not exist', 'ئەم بەکارهێنەرە بوونی نییە'],
@@ -61,7 +61,7 @@ export const MKX_TEXT = {
     'Take the orders that come by phone or WhatsApp and follow each one from preparing to delivered. Stock and the books don’t change until it is delivered: then an ordinary sale invoice is made.',
     'ئەو داواکارییانە تۆمار بکە کە بە تەلەفۆن یان واتسئاپ دێن، و هەر یەکێک لە ئامادەکردنەوە تا گەیاندن بەدوادا بچۆ. کۆگا و دەفتەرەکان ناگۆڕێن تا دەگات: ئەوکات پسوولەیەکی فرۆشتنی ئاسایی دروست دەبێت.'
   ],
-  mx_deliveryNeedsPlan: ['طلبات التوصيل جزء من باقات Starter وPro وBusiness.', 'Delivery orders are part of Starter, Pro and Business.', 'داواکاری گەیاندن بەشێکە لە Starter، Pro و Business.'],
+  mx_deliveryNeedsPlan: ['طلبات التوصيل تحتاج {plan}.', 'Delivery orders need {plan}.', 'داواکاری گەیاندن پێویستی بە {plan} هەیە.'],
   mx_tabBoard: ['اللوحة', 'Board', 'تەختە'],
   mx_tabDrivers: ['السائقون', 'Drivers', 'شۆفێران'],
   mx_tabHandovers: ['تسليم النقد', 'Cash handovers', 'ڕادەستکردنی پارە'],
@@ -205,7 +205,7 @@ export const MKX_TEXT = {
     'A tablet or an old PC near the shelves: the customer scans a barcode and sees the name, picture, price and offer. No cost, no stock, no other page.',
     'تابلێت یان کۆمپیوتەرێکی کۆن لە نزیک ڕەفەکان: کڕیار بارکۆد دەخوێنێتەوە و ناو، وێنە، نرخ و ئۆفەر دەبینێت. نە تێچوو، نە کۆگا، نە پەڕەیەکی تر.'
   ],
-  mx_pcNeedsPlan: ['شاشات فحص الأسعار جزء من باقات Starter وPro وBusiness.', 'Price checkers are part of Starter, Pro and Business.', 'شاشەی پشکنینی نرخ بەشێکە لە Starter، Pro و Business.'],
+  mx_pcNeedsPlan: ['شاشات فحص الأسعار تحتاج {plan}.', 'Price checkers need {plan}.', 'شاشەی پشکنینی نرخ پێویستی بە {plan} هەیە.'],
   mx_pcAdd: ['إضافة جهاز', 'Add a device', 'زیادکردنی ئامێر'],
   mx_pcNone: ['لا أجهزة بعد.', 'No devices yet.', 'هێشتا هیچ ئامێرێک نییە.'],
   mx_pcLastSeen: ['آخر استعمال', 'Last used', 'دوایین بەکارهێنان'],

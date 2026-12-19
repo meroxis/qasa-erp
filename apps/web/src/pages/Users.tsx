@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { htmlLang, todayIso } from '@qasa/core';
+import { htmlLang, lowestPlanWith, todayIso } from '@qasa/core';
+import { PlanChip } from '../plan-note.tsx';
 import { api, request, ROLES, type Me, type Role, type UserView } from '../api.ts';
 import { ErrorBox, Icon, Logo, Modal, useData, useLoad, useToast } from '../components.tsx';
 import { VoucherApprovalSetting } from '../industry/VoucherApproval.tsx';
@@ -230,7 +231,7 @@ export function Users({ me, onMeChanged }: { me: Me; onMeChanged(me: Me | null):
       <div className="card pad stack">
         <div className="row">
           <h2>{t('separateDutiesTitle')}</h2>
-          {!hasRoles && <a className="chip plan-pro" href={href('plans')}>Pro</a>}
+          {!hasRoles && <PlanChip plan={lowestPlanWith('roles')} link />}
           <span className="spacer" />
           <label className="row small" style={{ gap: 6 }}>
             <input type="checkbox" checked={me.separateDuties} disabled={busy || (!hasRoles && !me.separateDuties)}

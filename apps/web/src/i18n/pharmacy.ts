@@ -7,9 +7,9 @@ export const PHARMACY_TEXT = {
     'ناوی زانستی و شێوەی دەرمان، دەرمانی بە ڕەچەتە و ژێر چاودێری، جێگرەوەکان، و بەسەرچوون بۆ هەر وەجبەیەک.'
   ],
   f_pharmacy: ['الصيدلية: الاسم العلمي والبدائل والأدوية الخاضعة للرقابة', 'Pharmacy: generic names, alternatives and controlled medicines', 'دەرمانخانە: ناوی زانستی، جێگرەوەکان و دەرمانی ژێر چاودێری'],
-  err_plan_limit_pharmacy: ['الصيدلية من مزايا Pro — راجع «الخطة والترخيص».', 'The pharmacy pack is part of Pro. See Plan & license.', 'دەرمانخانە بەشێکە لە Pro — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_pharmacy: ['الصيدلية تحتاج {plan} — راجع «الخطة والترخيص».', 'The pharmacy pack needs {plan}. See Plan & license.', 'دەرمانخانە پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   phm_title: ['الصيدلية', 'Pharmacy', 'دەرمانخانە'],
-  phm_needsPro: ['الصيدلية من مزايا Pro. الوحدات والوجبات والصلاحية تعمل في كل الخطط.', 'The pharmacy pack is part of Pro. Units, batches and expiry dates work on every plan.', 'دەرمانخانە بەشێکە لە Pro. یەکە و وەجبە و بەسەرچوون لە هەموو پلانەکاندا کار دەکەن.'],
+  phm_needsPro: ['الصيدلية تحتاج {plan}. الوحدات والوجبات والصلاحية تعمل في كل الخطط.', 'The pharmacy pack needs {plan}. Units, batches and expiry dates work on every plan.', 'دەرمانخانە پێویستی بە {plan} هەیە. یەکە و وەجبە و بەسەرچوون لە هەموو پلانەکاندا کار دەکەن.'],
   ph_medicines: ['الأدوية', 'Medicines', 'دەرمانەکان'],
   ph_alternatives: ['البدائل', 'Alternatives', 'جێگرەوەکان'],
   ph_nearExpiry: ['قريبة الانتهاء', 'Near expiry', 'نزیک لە بەسەرچوون'],

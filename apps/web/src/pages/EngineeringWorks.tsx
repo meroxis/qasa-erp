@@ -11,6 +11,7 @@ import {
 import { go, href } from '../router.ts';
 import { printDocument } from '../industry/printing.ts';
 import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * الأعمال الهندسية (Pro): job orders for welding, steelwork, aluminium, MDF, doors and windows — the measured quote, the
@@ -40,7 +41,7 @@ const isAbsent = (e: unknown) => e instanceof ApiError && e.status === 404 && !(
 
 function NotAvailable() {
   const { t } = useI18n();
-  return <div className="alert info">{t('ew_notAvailable')}</div>;
+  return <div className="alert info"><PlanNote k="ew_notAvailable" /></div>;
 }
 
 /* ---------- the jobs ---------- */
@@ -98,7 +99,7 @@ export function EngineeringWorks() {
   return (
     <div className="stack">
       <p className="muted" style={{ margin: 0 }}>{t(worksHelpKey(seesBooks !== false))}</p>
-      {summary && !summary.available && <div className="alert">{t('ew_needsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {summary && !summary.available && <div className="alert"><PlanNote k="ew_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       {summary && (
         <div className="grid-4">
           {tiles.map((tile) => (

@@ -10,6 +10,7 @@ import { branchesApi } from '../industry/branches-api.ts';
 import { offersApi, type OfferInput, type OfferView } from '../industry/offers-api.ts';
 import { wholeOf } from '../industry/Loyalty.tsx';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * العروض — offers a sale gets by itself at the till and on sale invoices (1.7, Starter and up): the list with what is
@@ -91,7 +92,7 @@ function OffersPage({ admin, tab }: { admin: boolean; tab: 'list' | 'report' }) 
   return (
     <div className="stack">
       <p className="muted no-print" style={{ margin: 0 }}>{t('of_help')}</p>
-      {data && !available && <div className="alert info small" role="status">{t('of_needsPlan')}</div>}
+      {data && !available && <div className="alert info small" role="status"><PlanNote k="of_needsPlan" /></div>}
       <div className="row no-print">
         <div className="tabs">
           <button type="button" aria-pressed={tab === 'list'} onClick={() => go('offers')}>{t('of_list')}</button>

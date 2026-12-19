@@ -9,6 +9,7 @@ import { deliveryMessage } from '../industry/market-messages.ts';
 import { deliveryApi, type DeliveryOrderSummary, type DeliveryStatus, type Driver, type DriverInput } from '../industry/market-extras-api.ts';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
 import { Paper, PrintPart, PrintPartButton } from '../industry/PrintPart.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * طلبات التوصيل — delivery orders taken by phone or WhatsApp (2.0, Starter and up). Route: delivery/<tab> (board,
@@ -43,7 +44,7 @@ function DeliveryPage({ tab = 'board' }: { tab?: DeliveryTab }) {
   return (
     <div className="stack">
       <p className="muted no-print" style={{ margin: 0 }}>{t('mx_deliveryHelp')}</p>
-      {plan && !available && <div className="alert info small" role="status">{t('mx_deliveryNeedsPlan')}</div>}
+      {plan && !available && <div className="alert info small" role="status"><PlanNote k="mx_deliveryNeedsPlan" /></div>}
       <div className="row no-print">
         <div className="tabs">
           {DELIVERY_TABS.filter((x) => x !== 'handovers' || seesBooks !== false).map((x) => (

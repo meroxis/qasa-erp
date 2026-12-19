@@ -3,6 +3,9 @@ import { expect, it } from 'vitest';
 import { PLAN_IDS, PLAN_PRICE_IQD, PLANS, type Feature } from '@qasa/core';
 import { isKey, makeI18n, type Key } from '../i18n.ts';
 import { ROWS } from './Plans.tsx';
+import { planNote } from '../plan-needed.ts';
+import { errorMessages } from '../components.tsx';
+import { ApiError } from '../api.ts';
 
 // The Starter plan on the Plan page and in Settings: four plans, Starter's own column, and what it leaves to Pro.
 const LANGS = ['ar', 'en', 'ku'] as const;
@@ -53,16 +56,20 @@ it('ticks in the table exactly what the plans themselves include', () => {
 });
 
 it('says on Starter that Qasa Relay and the cloud backup come with Pro, in every language', () => {
+  // (the notes name the smallest plan from the plan table: plan-needed.ts fills it in)
+  const shown = (key: Key) => key === 'rl_needsPro' || key === 'cl_needsPro' ? LANGS.map((l) => planNote(key, i18n(l)))
+    : key === 'err_plan_limit_cloudBackup' ? LANGS.map((l) => errorMessages(new ApiError(409, 'plan_limit', { limit: 'cloudBackup' }), i18n(l))[0]!) : all(key);
   for (const key of ['rl_needsPro', 'rl_e_plan_no_relay', 'err_plan_no_relay', 'cl_needsPro', 'err_plan_limit_cloudBackup', 'tour_starterAdds'] as Key[]) {
     expect(isKey(key), key).toBe(true);
-    const texts = all(key);
+    const texts = shown(key);
     expect(new Set(texts).size, key).toBe(3);
     for (const text of texts) expect(text, key).toContain('Pro');
   }
   for (const text of all('rl_needsPro')) expect(text).toContain('Qasa Relay');
   expect(new Set(all('tour_plan_starter')).size).toBe(3);
   // the texts that name the plans a feature needs include Starter where Starter has the feature, and not for Qasa Relay
-  for (const key of ['netNeedsPro', 'bkNeedsPro', 'getPlan'] as Key[]) for (const text of all(key)) expect(text, key).toContain('Starter');
+  for (const key of ['netNeedsPro', 'bkNeedsPro'] as const) for (const l of LANGS) expect(planNote(key, i18n(l)), key).toContain('Starter');
+  for (const text of all('getPlan')) expect(text).toContain('Starter');
   for (const key of ['rl_e_licence_invalid', 'err_relay_needs_licence'] as Key[]) for (const text of all(key)) expect(text, key).not.toContain('Starter');
   // a full user list on any plan no longer reads as if the plan were Free
   expect(i18n('en').t('err_plan_limit_users')).toContain('Starter 2');
@@ -73,8 +80,9 @@ it('offers no Relay switch and no cloud sign-in on a plan without them', () => {
   const relay = settings.slice(settings.indexOf('function RelaySection'), settings.indexOf('function DatabaseServer') > 0 ? settings.indexOf('function DatabaseServer') : undefined);
   // the note comes before, and instead of, the switch
   expect(relay.indexOf('status.relayAvailable === false')).toBeGreaterThan(0);
-  expect(relay.indexOf("t('rl_needsPro')")).toBeLessThan(relay.indexOf("t('rl_turnOn')"));
-  expect(settings).toContain("{!status.provider && !status.available && <div className=\"alert\">{t('cl_needsPro')}");
+  expect(relay.indexOf('<PlanNote k="rl_needsPro" />')).toBeGreaterThan(0);
+  expect(relay.indexOf('<PlanNote k="rl_needsPro" />')).toBeLessThan(relay.indexOf("t('rl_turnOn')"));
+  expect(settings).toContain('{!status.provider && !status.available && <div className="alert"><PlanNote k="cl_needsPro" />');
 });
 
 it('tells a user over the plan\'s number of users how many it allows, and the admin who can\'t sign in', async () => {

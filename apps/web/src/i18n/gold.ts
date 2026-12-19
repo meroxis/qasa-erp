@@ -10,9 +10,9 @@ export const GOLD_TEXT = {
     'خشڵ بە کێش و عەیار و کرێی دروستکردن، تابلۆی نرخی ڕۆژانەی زێڕ، کڕین و تواندنەوەی زێڕی شکاو، و دابینکەران بە زێڕ.'
   ],
   f_goldShop: ['محلات الذهب: الوزن والعيار وأجور الصياغة، لوحة الأسعار، الذهب الكسر، المجهزون بالذهب', 'Gold shops: weight, karat and making, the gold board, old gold, suppliers in gold', 'زێڕنگری: کێش و عەیار و کرێی دروستکردن، تابلۆی نرخ، زێڕی شکاو، دابینکەران بە زێڕ'],
-  err_plan_limit_goldShop: ['محل الذهب من مزايا الخطط المدفوعة.', 'The gold shop is part of the paid plans.', 'زێڕنگری بەشێکە لە پلانە پارەدارەکان.'],
+  err_plan_limit_goldShop: ['محل الذهب يحتاج {plan}.', 'The gold shop needs {plan}.', 'زێڕنگری پێویستی بە {plan} هەیە.'],
   gd_title: ['الذهب والمجوهرات', 'Gold and jewellery', 'زێڕ و خشڵ'],
-  gd_needsPlan: ['محل الذهب من مزايا الخطط المدفوعة.', 'The gold shop is part of the paid plans.', 'زێڕنگری بەشێکە لە پلانە پارەدارەکان.'],
+  gd_needsPlan: ['محل الذهب يحتاج {plan}.', 'The gold shop needs {plan}.', 'زێڕنگری پێویستی بە {plan} هەیە.'],
   gd_tabBoard: ['لوحة الأسعار', 'Gold board', 'تابلۆی نرخ'],
   gd_tabPieces: ['المصوغات', 'Pieces', 'خشڵەکان'],
   gd_tabOld: ['الذهب الكسر', 'Old gold', 'زێڕی شکاو'],

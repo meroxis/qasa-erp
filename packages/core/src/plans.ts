@@ -92,6 +92,26 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
   business: { id: 'business', limits: { companies: null, users: null, warehouses: null }, features: [...PRO_FEATURES, 'onlineEdition', 'branches', 'databaseServer', 'realEstate'] }
 };
 
+/** Every feature a plan can include (Business includes them all). */
+export const FEATURES: readonly Feature[] = PLANS.business.features;
+
+export function isFeature(value: unknown): value is Feature {
+  return typeof value === 'string' && (FEATURES as readonly string[]).includes(value);
+}
+
+/**
+ * The smallest paid plan that includes a feature: what every "needs a plan" message names, with its price, so a
+ * message never sends someone to a bigger plan than they need (read from PLANS, never written per screen).
+ */
+export function lowestPlanWith(feature: Feature): PaidPlanId {
+  return PAID_PLAN_IDS.find((id) => PLANS[id].features.includes(feature)) ?? 'business';
+}
+
+/** The smallest paid plan whose limit allows more than `count` (null = unlimited), e.g. a second warehouse. */
+export function lowestPlanAllowing(limit: LimitName, count: number): PaidPlanId {
+  return PAID_PLAN_IDS.find((id) => { const max = PLANS[id].limits[limit]; return max === null || max > count; }) ?? 'business';
+}
+
 /** Length of the free trial (every paid feature), once per company and PC; it starts by itself on the first run. */
 export const TRIAL_DAYS = 30;
 /** Days after a license's last day during which it keeps working (with a reminder), to allow for renewal. */

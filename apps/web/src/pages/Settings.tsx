@@ -33,6 +33,9 @@ import { TillSettings } from '../industry/TillSettings.tsx';
 import { TillRulesSettings } from '../pos/TillRulesSettings.tsx';
 import { CloseAskSetting } from '../industry/CloseAsk.tsx';
 import { dataPlaceLine, inWindowsApp, officeText, useDataPlace, type DataPlace } from '../industry/data-place.ts';
+import { PlanChip, PlanNote } from '../plan-note.tsx';
+import { planNeeded } from '../plan-needed.ts';
+import { lowestPlanWith } from '@qasa/core';
 
 /** One section of Settings: its address (#/settings/<id>), icon, name and the line under the name. */
 export interface SettingsSection {
@@ -570,8 +573,8 @@ function OfficeNetworkCard() {
         {status && <span className={'chip ' + (status.on ? 'ok' : '')}>{status.on ? t('switchedOn') : t('switchedOff')}</span>}
       </div>
       <p className="muted" style={{ margin: 0 }}>{t('netHelp')}</p>
-      {absent && <div className="alert">{t('netOfficial')}</div>}
-      {status && !status.available && <div className="alert">{t('netNeedsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {absent && <div className="alert"><PlanNote k="netOfficial" /></div>}
+      {status && !status.available && <div className="alert"><PlanNote k="netNeedsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       {status && status.available && !status.signInRequired && <div className="alert">{t('netNeedsSignIn')} <a href={href('users')}>{t('users')}</a></div>}
       {status?.on && (
         <div className="stack" style={{ gap: 10 }}>
@@ -664,9 +667,9 @@ function RelaySection({ status, onChange }: { status: NetworkStatus & RelayField
       <div className="stack" style={{ gap: 10, borderBlockStart: '1px solid var(--line)', paddingBlockStart: 14, marginBlockStart: 4 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h3 style={{ margin: 0 }}>{t('rl_title')}</h3>
-          <a className="chip plan-pro" href={href('plans')}>Pro</a>
+          <PlanChip plan={lowestPlanWith('relay')} link />
         </div>
-        <div className="alert">{t('rl_needsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>
+        <div className="alert"><PlanNote k="rl_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>
       </div>
     );
   }
@@ -822,7 +825,7 @@ function DatabaseCard() {
       {status.kind === 'file' && (
         <>
           <p className="muted" style={{ margin: 0 }}>{t('dbHelp')}</p>
-          {!status.available && <div className="alert">{t('dbNeedsBusiness')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+          {!status.available && <div className="alert"><PlanNote k="dbNeedsBusiness" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
           {status.available && !open && <div><button type="button" className="btn" onClick={() => setOpen(true)}>{t('dbMoveOpen')}</button></div>}
           {status.available && open && (
             <div className="stack" style={{ gap: 10, padding: 12, border: '1px solid var(--line)', borderRadius: 10 }}>
@@ -891,7 +894,8 @@ function DatabaseCard() {
 
 /** Year-end closing: each fiscal year's result and state; an admin closes a year that has ended, or reopens it. */
 function YearEndCard({ onChanged }: { onChanged(): void }) {
-  const { t, digitsOf } = useI18n();
+  const i18n = useI18n();
+  const { t, digitsOf } = i18n;
   const toast = useToast();
   const { settings } = useData();
   const data = useLoad(() => api.yearEnd(), []);
@@ -919,7 +923,7 @@ function YearEndCard({ onChanged }: { onChanged(): void }) {
   const why = (y: Year, b: Year['blockers'][number]) =>
     b.code === 'year_not_ended' ? t('bl_year_not_ended', { d: y.to })
       : b.code === 'close_previous_year_first' ? t('bl_close_previous_year_first', { y: String(b.year ?? '') })
-        : isKey(`bl_${b.code}`) ? t(`bl_${b.code}` as 'bl_plan_limit', { n: String(b.count ?? '') }) : b.code;
+        : isKey(`bl_${b.code}`) ? t(`bl_${b.code}` as 'bl_plan_limit', { n: String(b.count ?? ''), plan: planNeeded('finalAccountsExport', i18n) }) : b.code;
 
   return (
     <div className="card pad stack">
@@ -1098,12 +1102,12 @@ function ThisPcBackupCard() {
         {status?.available && <span className={'chip ' + (status.on ? 'ok' : '')}>{status.on ? t('switchedOn') : t('switchedOff')}</span>}
       </div>
       <p className="muted" style={{ margin: 0 }}>{t('bkHelp')}</p>
-      {absent && <div className="alert">{t('bkOfficial')} {t(inWindowsApp() ? 'bkManual' : 'bkManualBrowser')}</div>}
+      {absent && <div className="alert"><PlanNote k="bkOfficial" /> {t(inWindowsApp() ? 'bkManual' : 'bkManualBrowser')}</div>}
       {absent && <CloseAskSetting />}
       {restarting && <div className="alert ok" role="status">{t('bkRestarting')}</div>}
       {status && (
         <>
-          {!status.available && <div className="alert">{t('bkNeedsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+          {!status.available && <div className="alert"><PlanNote k="bkNeedsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
           <div className="grid-2">
             <div className="field">
               <span>{t('bkFolder')}</span>
@@ -1324,7 +1328,7 @@ function CloudBackup({ encrypted, disabled, onRestarting }: { encrypted: boolean
       </div>
       <div className="muted small">{t('cl_help')}</div>
 
-      {!status.provider && !status.available && <div className="alert">{t('cl_needsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {!status.provider && !status.available && <div className="alert"><PlanNote k="cl_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       {!status.provider && status.available && status.needsPassword && <div className="alert warn" role="status">{t('cl_needsPassword')}</div>}
 
       {!status.provider && status.available && !status.needsPassword && !status.connecting && (
@@ -1669,7 +1673,7 @@ export function PhonesCard({ ready = PHONE_APP_READY }: { ready?: boolean }) {
         {ready ? status && <span className="chip">{digitsOf(String(status.devices.length))}</span> : <span className="chip">{t('soon')}</span>}
       </div>
       <p className="muted" style={{ margin: 0 }}>{ready ? t('ph_help') : t('ph_soonNote')}</p>
-      {ready && status && !status.available && <div className="alert">{t('ph_needsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {ready && status && !status.available && <div className="alert"><PlanNote k="ph_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       {ready && status?.available && !pairing && <GetPhoneApp />}
       {status?.devices.length ? (
         <table className="table">

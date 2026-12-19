@@ -8,6 +8,9 @@ import { PeriodPicker, yearStart } from './Reports.tsx';
 import { printDocument } from '../industry/printing.ts';
 import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { Amount, DualRateHint } from '../Amount.tsx';
+import { PlanChip, PlanNote } from '../plan-note.tsx';
+import { lowestPlanWith } from '@qasa/core';
+import { planNote } from '../plan-needed.ts';
 
 /** Financial-statement style: losses and deductions in parentheses. */
 function amountText(i18n: I18n, value: number): string {
@@ -68,12 +71,12 @@ export function FinalAccounts() {
             <button type="button" className="btn" onClick={() => void printDocument('report')} disabled={!data}><Icon name="printer" size={16} />{t('print')}</button>
           </>
         ) : (
-          <a className="btn" href={href('plans')} title={t('exportNeedsPro')}>
-            <Icon name="printer" size={16} />{t('print')} · {t('exportExcel')} <span className="chip plan-pro">Pro</span>
+          <a className="btn" href={href('plans')} title={planNote('exportNeedsPro', i18n)}>
+            <Icon name="printer" size={16} />{t('print')} · {t('exportExcel')} <PlanChip plan={lowestPlanWith('finalAccountsExport')} />
           </a>
         )}
       </div>
-      <div className="muted small no-print">{t('finalAccountsNote')}{!canExport && <> {t('exportNeedsPro')}</>}</div>
+      <div className="muted small no-print">{t('finalAccountsNote')}{!canExport && <> <PlanNote k="exportNeedsPro" /></>}</div>
       <DualRateHint />
       <ErrorBox error={error} />
 
@@ -146,7 +149,7 @@ export function FinalAccounts() {
             </div>
           </section>
           {canExport && <CompanyPrintFooter />}
-          {!canExport && <div className="print-only muted small">{t('exportNeedsPro')}</div>}
+          {!canExport && <div className="print-only muted small"><PlanNote k="exportNeedsPro" /></div>}
         </div>
       )}
     </div>

@@ -6,6 +6,8 @@ import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { href } from '../router.ts';
 import { loyaltyApi, type InvoiceLoyaltyView, type PartyLoyaltyView } from './loyalty-api.ts';
 import { branchesApi } from './branches-api.ts';
+import { PlanChip, PlanNote } from '../plan-note.tsx';
+import { lowestPlanWith } from '@qasa/core';
 
 /**
  * Loyalty points (Pro) on the screens: the rules (Settings), a customer's points and their ledger (the customer page),
@@ -77,10 +79,10 @@ export function LoyaltySettingsCard() {
     <div className="card pad stack">
       <div className="card-head">
         <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="star" size={18} />{t('ly_title')}</h2>
-        <span className="chip info">Pro</span>
+        <PlanChip plan={lowestPlanWith('loyalty')} className="chip info plan-" />
       </div>
       <p className="muted small" style={{ margin: 0 }}>{t('ly_help')}</p>
-      {!data.available && <div className="alert info">{t('ly_needsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {!data.available && <div className="alert info"><PlanNote k="ly_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       <label className="row" style={{ gap: 8 }}>
         <input type="checkbox" checked={rules.on} disabled={!data.available && !rules.on} onChange={(e) => setRules({ ...rules, on: e.target.checked })} />
         {t('ly_on')}
