@@ -75,7 +75,7 @@ export const MKX_TEXT = {
   mx_to_out: ['أرسله مع السائق', 'Send out with a driver', 'لەگەڵ شۆفێر بینێرە'],
   mx_to_delivered: ['وصل', 'Delivered', 'گەیشت'],
   mx_to_cancelled: ['إلغاء', 'Cancel', 'هەڵوەشاندنەوە'],
-  mx_openCount: ['{n} طلبات مفتوحة', '{n} open orders', '{n} داواکاری کراوە'],
+  mx_openCount: ['{n} طلباً مفتوحاً', '{n} open orders', '{n} داواکاری کراوە'],
   mx_refresh: ['تحديث', 'Refresh', 'نوێکردنەوە'],
   mx_newOrder: ['طلب توصيل جديد', 'New delivery order', 'داواکاری گەیاندنی نوێ'],
   mx_editOrder: ['تعديل الطلب', 'Edit the order', 'دەستکاریکردنی داواکاری'],

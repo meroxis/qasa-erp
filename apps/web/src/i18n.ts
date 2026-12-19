@@ -51,7 +51,7 @@ import { SALES14_TEXT } from './i18n/sales14.ts';
 import { AUDIT_TEXT } from './i18n/audit.ts';
 import { SHELL14_TEXT } from './i18n/shell14.ts';
 import { PRINT14_TEXT } from './i18n/print14.ts';
-import { AR_DUAL, COUNT_TEXT, COUNT_VAR, countOf } from './i18n/counts.ts';
+import { AR_DUAL, AR_FEW, COUNT_TEXT, COUNT_VAR, arPlural, countOf } from './i18n/counts.ts';
 import { DOC_APPROVAL_TEXT } from './i18n/doc-approval.ts';
 import { AMOUNTS_TEXT } from './i18n/amounts.ts';
 import { POS_USE_TEXT } from './i18n/pos-use.ts';
@@ -478,8 +478,8 @@ const BASE = {
   a_signin_off: ['إيقاف تسجيل الدخول', 'Sign-in switched off', 'چوونەژوورەوە ناچالاک کرا'],
   err_unauthorized: ['انتهت الجلسة — سجّل الدخول من جديد', 'Your session ended — please sign in again', 'کاتی چوونەژوورەوەکەت تەواو بوو — دووبارە بچۆ ژوورەوە'],
   err_forbidden: ['ليست لديك صلاحية لهذا العمل', 'You don’t have permission to do this', 'دەسەڵاتی ئەم کارەت نییە'],
-  err_plan_user_limit: ['خطة هذه الشركة تسمح بـ {n} مستخدمين، وعدد المستخدمين الفعّالين أكثر. اطلب من المدير إيقاف مستخدمين آخرين ليبقى مكان لك، أو ترقية الخطة.', 'This company’s plan allows {n} users, and it has more active users than that. Ask an admin to make other users inactive so there is room for you, or to upgrade the plan.', 'پلانی ئەم کۆمپانیایە ڕێگە بە {n} بەکارهێنەر دەدات، و ژمارەی بەکارهێنەرە چالاکەکان زیاترە. داوا لە بەڕێوەبەر بکە بەکارهێنەرانی تر ناچالاک بکات تا شوێنت بۆ بمێنێتەوە، یان پلانەکە بەرز بکاتەوە.'],
-  usersOverLimit: ['خطتك تسمح بـ {n} مستخدمين، وعندك {m} فعّالين. لا يستطيع الدخول إلا المدراء أولاً ثم الأقدم إنشاءً، حتى {k}. الباقون (عليهم علامة «فوق حد الخطة») لا يدخلون إلى أن توقف مستخدمين آخرين أو ترقّي الخطة. لا يُحذف شيء.', 'Your plan allows {n} users and you have {m} active. Only {k} can sign in: admins first, then the earliest made. The others (marked “Over the plan”) can’t sign in until you make other users inactive or upgrade the plan. Nothing is deleted.', 'پلانەکەت ڕێگە بە {n} بەکارهێنەر دەدات و {m} چالاکت هەیە. تەنها {k} دەتوانن بچنە ژوورەوە: سەرەتا بەڕێوەبەران، پاشان ئەوانەی زووتر دروست کراون. ئەوانی تر (نیشانەی «سەروو سنووری پلان»یان لەسەرە) ناتوانن بچنە ژوورەوە تا بەکارهێنەرانی تر ناچالاک نەکەیت یان پلانەکە بەرز نەکەیتەوە. هیچ شتێک ناسڕدرێتەوە.'],
+  err_plan_user_limit: ['خطة هذه الشركة تسمح بـ {n} مستخدماً، وعدد المستخدمين الفعّالين أكثر. اطلب من المدير إيقاف مستخدمين آخرين ليبقى مكان لك، أو ترقية الخطة.', 'This company’s plan allows {n} users, and it has more active users than that. Ask an admin to make other users inactive so there is room for you, or to upgrade the plan.', 'پلانی ئەم کۆمپانیایە ڕێگە بە {n} بەکارهێنەر دەدات، و ژمارەی بەکارهێنەرە چالاکەکان زیاترە. داوا لە بەڕێوەبەر بکە بەکارهێنەرانی تر ناچالاک بکات تا شوێنت بۆ بمێنێتەوە، یان پلانەکە بەرز بکاتەوە.'],
+  usersOverLimit: ['خطتك تسمح بـ {n} مستخدماً، وعندك {m} فعّالين. لا يستطيع الدخول إلا المدراء أولاً ثم الأقدم إنشاءً، حتى {k}. الباقون (عليهم علامة «فوق حد الخطة») لا يدخلون إلى أن توقف مستخدمين آخرين أو ترقّي الخطة. لا يُحذف شيء.', 'Your plan allows {n} users and you have {m} active. Only {k} can sign in: admins first, then the earliest made. The others (marked “Over the plan”) can’t sign in until you make other users inactive or upgrade the plan. Nothing is deleted.', 'پلانەکەت ڕێگە بە {n} بەکارهێنەر دەدات و {m} چالاکت هەیە. تەنها {k} دەتوانن بچنە ژوورەوە: سەرەتا بەڕێوەبەران، پاشان ئەوانەی زووتر دروست کراون. ئەوانی تر (نیشانەی «سەروو سنووری پلان»یان لەسەرە) ناتوانن بچنە ژوورەوە تا بەکارهێنەرانی تر ناچالاک نەکەیت یان پلانەکە بەرز نەکەیتەوە. هیچ شتێک ناسڕدرێتەوە.'],
   userOverLimit: ['فوق حد الخطة', 'Over the plan', 'سەروو سنووری پلان'],
   err_invalid_login: ['اسم المستخدم أو كلمة المرور غير صحيحة', 'Wrong username or password', 'ناوی بەکارهێنەر یان وشەی نهێنی هەڵەیە'],
   err_too_many_attempts: ['محاولات كثيرة — انتظر قليلاً ثم حاول', 'Too many attempts — wait a little and try again', 'هەوڵی زۆر — کەمێک چاوەڕێ بکە و دووبارە هەوڵ بدەرەوە'],
@@ -1139,10 +1139,12 @@ export function makeI18n(lang: Lang, digits: DigitStyle, setLang: (l: Lang) => v
   const ltr = (text: string) => (rtl ? ltrIsolate(text) : text);
   const signed = (text: string, number = text) => (hasLeadingSign(number) ? ltr(text) : text);
   const plus = (text: string, value: number, opts?: { plus?: boolean }) => (opts?.plus && value > 0 ? '+' + text : text);
-  // a text of a count reads right for one ("1 item", not "1 items") and, in Arabic, for two (the dual): see i18n/counts.ts
+  // a text of a count reads right for one ("1 item", not "1 items") and, in Arabic, for two (the dual) and for 3 to 10
+  // (the plural, "5 أيام"): see i18n/counts.ts
   const form = (key: Key, vars?: Record<string, string | number>): string => {
     const n = vars ? countOf(vars[COUNT_VAR[key] ?? 'n']) : undefined;
     if (n === 2 && lang === 'ar' && AR_DUAL[key]) return AR_DUAL[key];
+    if (n !== undefined && lang === 'ar' && AR_FEW[key] && arPlural(n) === 'few') return AR_FEW[key];
     const one = `${key}__one`;
     if (n === 1 && isKey(one)) return D[one][index] ?? D[one][1];
     return D[key][index] ?? D[key][1];

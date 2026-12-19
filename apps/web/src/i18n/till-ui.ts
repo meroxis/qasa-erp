@@ -26,7 +26,7 @@ export const TILL_UI_TEXT = {
   tu_lines: ['{n} صنف', '{n} items', '{n} کاڵا'],
   tu_lines__one: ['صنف واحد', '{n} item', '{n} کاڵا'],
   // F4 / Clear on a basket of two lines or more asks first (2.0.2)
-  tu_clearQ: ['تفريغ {n} أصناف؟', 'Clear {n} items?', 'پاککردنەوەی {n} کاڵا؟'],
+  tu_clearQ: ['تفريغ {n} صنفاً؟', 'Clear {n} items?', 'پاککردنەوەی {n} کاڵا؟'],
   tu_clearYes: ['تفريغ', 'Clear', 'پاککردنەوە'],
   tu_clearKeys: ['Enter للتفريغ، Esc للرجوع إلى البيع', 'Enter clears, Esc goes back to the sale', 'Enter پاکی دەکاتەوە، Esc دەتگەڕێنێتەوە بۆ فرۆشتنەکە'],
   // a credit receipt (and its WhatsApp message): the customer's debt before this sale and now (2.0.2)
@@ -163,7 +163,7 @@ export const TILL_UI_TEXT = {
   tu_pinSaved: ['حُفظ الرمز', 'PIN saved', 'پین پاشەکەوت کرا'],
   tu_pinRule: ['من 6 إلى 8 أرقام، ليس 123456 ولا أرقاماً متكررة', '6 to 8 digits, not 123456 or one digit repeated', '٦ تا ٨ ژمارە، نە ١٢٣٤٥٦ و نە یەک ژمارەی دووبارە'],
   tu_pinShort: ['رمزك أقصر من 6 أرقام؛ اختر رمزاً جديداً', 'Your PIN is shorter than 6 digits; please set a new one', 'پینەکەت لە ٦ ژمارە کەمترە؛ تکایە پینێکی نوێ دابنێ'],
-  tu_pinAlert: ['رموز مشرف خاطئة من {name} ({n} مرات) أوقفت موافقاته مؤقتاً — {at}', 'Wrong supervisor PINs from {name} ({n} times) locked their approvals for a while — {at}', 'پینی هەڵەی سەرپەرشتیار لە {name} ({n} جار) ڕەزامەندییەکانی بۆ ماوەیەک ڕاگرت — {at}'],
+  tu_pinAlert: ['رموز مشرف خاطئة من {name} ({n} مرة) أوقفت موافقاته مؤقتاً — {at}', 'Wrong supervisor PINs from {name} ({n} times) locked their approvals for a while — {at}', 'پینی هەڵەی سەرپەرشتیار لە {name} ({n} جار) ڕەزامەندییەکانی بۆ ماوەیەک ڕاگرت — {at}'],
   tu_pinAlertAll: ['رموز مشرف خاطئة كثيرة ({n}) أوقفت الموافقات في كل الكاشيرات مؤقتاً، آخرها من {name} — {at}', 'Many wrong supervisor PINs ({n}) locked approvals at every till for a while, the last from {name} — {at}', 'پینی هەڵەی زۆر ({n}) ڕەزامەندی لە هەموو کاشێرەکان بۆ ماوەیەک ڕاگرت، دوایینیان لە {name} — {at}'],
   helloResetTitle: ['إعادة تعيين كلمة مرور المدير بـ Windows Hello', "Resetting an admin's password with Windows Hello", 'گەڕاندنەوەی وشەی نهێنی بەڕێوەبەر بە Windows Hello'],
   helloResetAdmins: ['الآن: لأي حساب ويندوز مدير لهذا الحاسوب. اربطه بحسابك ليقتصر عليك.', "Now: any Windows account that is an administrator of this PC. Bind it to your account so only you can.", 'ئێستا: هەر هەژمارێکی ویندۆز کە بەڕێوەبەری ئەم کۆمپیوتەرەیە. بیبەستە بە هەژمارەکەت تا تەنها خۆت بتوانیت.'],

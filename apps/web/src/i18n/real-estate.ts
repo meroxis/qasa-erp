@@ -47,7 +47,7 @@ export const REAL_ESTATE_TEXT = {
   re_kind_office: ['مكتب', 'Office', 'نووسینگە'],
   re_kind_land: ['قطعة أرض', 'Land plot', 'پارچە زەوی'],
   re_bedrooms: ['غرف النوم', 'Bedrooms', 'ژووری نوستن'],
-  re_bedroomsShort: ['{n} غرف', '{n} BR', '{n} ژوور'],
+  re_bedroomsShort: ['{n} غرفة', '{n} BR', '{n} ژوور'],
   re_area: ['المساحة (م²)', 'Area (m²)', 'ڕووبەر (م²)'],
   re_view: ['الإطلالة', 'View', 'دیمەن'],
   re_askingPrice: ['السعر المطلوب', 'Asking price', 'نرخی داواکراو'],
