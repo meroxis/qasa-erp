@@ -12,6 +12,11 @@ export function planPhrase(plan: PaidPlanId, i18n: I18n): string {
   return i18n.t(plan === 'business' ? 'plan_needOnly' : 'plan_needFrom', { plan: i18n.t(`plan_${plan}` as Key), price: i18n.int(PLAN_PRICE_IQD[plan]) });
 }
 
+/** A plan and its price, for a sentence that starts with it: "Starter (165,000 IQD a year)". */
+export function planShort(plan: PaidPlanId, i18n: I18n): string {
+  return i18n.t('plan_short', { plan: i18n.t(`plan_${plan}` as Key), price: i18n.int(PLAN_PRICE_IQD[plan]) });
+}
+
 export function planNeeded(feature: Feature, i18n: I18n): string {
   return planPhrase(lowestPlanWith(feature), i18n);
 }

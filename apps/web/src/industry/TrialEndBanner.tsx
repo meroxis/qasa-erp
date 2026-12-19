@@ -1,0 +1,52 @@
+import { useState } from 'react';
+import { addDays, daysBetween, lowestPlanWith, PLAN_PRICE_IQD, todayIso } from '@qasa/core';
+import type { PlanStatus } from '../api.ts';
+import { Icon, useData } from '../components.tsx';
+import { useI18n, type Key } from '../i18n.ts';
+import { href } from '../router.ts';
+
+/**
+ * The free month's end, on the home page, for admins (never a cashier): from day TRIAL_NOTICE_DAY of the trial to its
+ * last day it says when the month ends and what keeps the work going, with the plans one click away. Put away, it
+ * stays away for the rest of that day only (kept in this browser), so it comes back once a day until the month ends.
+ */
+
+/** The trial's day (1 = the day it started) from which the notice shows: the last week of a 30-day month. */
+export const TRIAL_NOTICE_DAY = 23;
+const KEY = 'qasa.trialEndHidden';
+
+export interface TrialEnd { ends: string; daysLeft: number }
+
+/** The trial's last day when today is from its notice day to its end, else null (a licence, Free, or before day 23). */
+export function trialEndNotice(plan: Pick<PlanStatus, 'source' | 'trialActive' | 'trialStarted' | 'trialEnds'> | null | undefined, today: string): TrialEnd | null {
+  if (!plan || plan.source !== 'trial' || !plan.trialActive || !plan.trialStarted || !plan.trialEnds) return null;
+  if (today < addDays(plan.trialStarted, TRIAL_NOTICE_DAY - 1) || today > plan.trialEnds) return null;
+  return { ends: plan.trialEnds, daysLeft: daysBetween(today, plan.trialEnds) };
+}
+
+function hiddenOn(): string | null {
+  try { return localStorage.getItem(KEY); } catch { return null; }
+}
+
+export function TrialEndBanner({ admin, today = todayIso() }: { admin: boolean; today?: string }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const { plan } = useData();
+  const [hidden, setHidden] = useState(hiddenOn);
+  const notice = trialEndNotice(plan, today);
+  if (!admin || !notice || hidden === today) return null;
+  const hide = () => {
+    try { localStorage.setItem(KEY, today); } catch { /* shown again next time */ }
+    setHidden(today);
+  };
+  // the plan that keeps the industry pages, the office network and the team: the smallest one with them (Starter)
+  const keep = lowestPlanWith('officeNetwork');
+  return (
+    <div className="alert info no-print plan-banner" role="status">
+      <Icon name="star" size={18} />
+      <span style={{ flex: 1 }}>{t('tr_endNotice', { d: i18n.date(notice.ends), plan: t(`plan_${keep}` as Key), price: i18n.int(PLAN_PRICE_IQD[keep]) })}</span>
+      <a className="btn primary small" href={href('plans')}>{t('seePlans')}</a>
+      <button type="button" className="btn small ghost" onClick={hide}>{t('tr_endLater')}</button>
+    </div>
+  );
+}

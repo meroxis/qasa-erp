@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { daysBetween, localDay, PLAN_IDS, PLAN_PRICE_IQD, PLANS, TRIAL_DAYS, todayIso, type Feature } from '@qasa/core';
+import { daysBetween, FREED_SEAT_MAX_DAYS, localDay, PLAN_IDS, PLAN_PCS, PLAN_PRICE_IQD, PLANS, QUICK_MOVE_DAYS, TRIAL_DAYS, todayIso, type Feature } from '@qasa/core';
 import { api, request, type PlanStatus } from '../api.ts';
 import { ErrorBox, Icon, useBuildHas, useData, useToast } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
@@ -28,6 +28,8 @@ export const ROWS: Row[] = [
   { label: 'f_warehouses', cells: limits('warehouses') },
   { label: 'f_branding', cells: ['v_shown', 'v_removed', 'v_removed', 'v_removed'] },
   { label: 'f_users', cells: limits('users') },
+  // the PCs a licence is activated on (the portal's seats); the office network's other PCs need none and count as users
+  { label: 'f_pcs', cells: ['v_onePc', { key: 'v_upTo', n: PLAN_PCS.starter }, { key: 'v_upTo', n: PLAN_PCS.pro }, { key: 'v_upTo', n: PLAN_PCS.business }] },
   // Starter: on the office's own network only
   { label: 'f_network', cells: has('officeNetwork') },
   // Qasa Relay needs an activated Pro or Business licence (the free month leaves it out, as its label says)
@@ -80,7 +82,7 @@ function cellText(cell: Cell, i18n: I18n) {
   if (typeof cell === 'string') return t(cell);
   if ('limit' in cell) return cell.limit === null ? t('unlimited') : i18n.int(cell.limit);
   if ('price' in cell) return <span className="num">{t('v_priceYear', { n: i18n.int(cell.price) })}</span>;
-  return t(cell.key, { n: cell.n });
+  return t(cell.key, { n: i18n.int(cell.n) });
 }
 
 /** Where the licence stands on this PC: activated (until when offline), waiting for activation, or stopped and why. */
@@ -317,6 +319,12 @@ export function Plans() {
             </tbody>
           </table>
         </div>
+        <p className="muted small" style={{ margin: 0, padding: '8px 16px 14px' }}>{t('f_pcsNote')}</p>
+      </div>
+
+      <div className="card pad stack">
+        <h2>{t('pcDiesQ')}</h2>
+        <p style={{ margin: 0 }}>{t('pcDiesA', { q: i18n.int(QUICK_MOVE_DAYS), m: i18n.int(FREED_SEAT_MAX_DAYS) })}</p>
       </div>
 
       <div className="card pad stack">

@@ -92,6 +92,18 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
   business: { id: 'business', limits: { companies: null, users: null, warehouses: null }, features: [...PRO_FEATURES, 'onlineEdition', 'branches', 'databaseServer', 'realEstate'] }
 };
 
+/**
+ * PCs a licence key can be activated on at a time (the customer portal keeps one seat per PC: Activations::DEFAULT_SEATS
+ * in the portal, which a licence's own number of PCs replaces). A PC is the one that keeps the company file; the other
+ * PCs on the office network connect to it and need no activation of their own (they count as users). Free needs no
+ * licence and no activation: one user on one PC.
+ */
+export const PLAN_PCS: Readonly<Record<PaidPlanId, number>> = { starter: 2, pro: 2, business: 5 };
+/** A freed PC's seat is free at once for one move every this many days (a PC replaced or lost), portal QUICK_MOVE_DAYS. */
+export const QUICK_MOVE_DAYS = 90;
+/** Otherwise a freed PC keeps its seat until its last activation runs out: the check-in days plus the offline days. */
+export const FREED_SEAT_MAX_DAYS = 30 + 14;
+
 /** Every feature a plan can include (Business includes them all). */
 export const FEATURES: readonly Feature[] = PLANS.business.features;
 
