@@ -17,6 +17,8 @@ const { I18nContext, makeI18n } = await import('../i18n.ts');
 const { DataContext } = await import('../components.tsx');
 const { Receipt } = await import('../pos/Receipt.tsx');
 const { choosePaperLang, paperLangFor } = await import('./paper-lang.ts');
+const { DesignedPrint } = await import('./PrintDocument.tsx');
+const { sampleModel } = await import('./print-model.ts');
 
 afterEach(() => choosePaperLang(null));
 
@@ -63,6 +65,28 @@ describe("the paper's language", () => {
     expect(printed(sale('ku'), 'ar')).toContain('Sales receipt');
     choosePaperLang(null);
     expect(printed(sale('ku'), 'ar')).toContain('وەسڵی فرۆشتن');
+  });
+
+  it('prints an invoice paper in the customer’s language whoever is at the PC, and in the one picked in the WhatsApp dialog', () => {
+    const invoicePaper = (customerLang: 'ar' | 'en' | 'ku' | null, screen: 'ar' | 'en' | 'ku' = 'en') => renderToStaticMarkup(
+      <I18nContext.Provider value={makeI18n(screen, 'western', () => {}, () => {})}>
+        <DataContext.Provider value={{ settings: null, plan: null } as never}>
+          <DesignedPrint model={sampleModel('sale', 'en')} customerLang={customerLang} />
+        </DataContext.Provider>
+      </I18nContext.Provider>
+    );
+    const ku = invoicePaper('ku', 'en');
+    expect(ku).toContain('پسوولەی فرۆشتن');
+    expect(ku).toContain('dir="rtl"');
+    expect(ku).not.toContain('Sales invoice');
+    expect(invoicePaper('ar', 'ku')).toContain('فاتورة مبيعات');
+    // no customer language: the screen's
+    const en = invoicePaper(null, 'en');
+    expect(en).toContain('Sales invoice');
+    expect(en).not.toContain('dir="rtl"');
+    // the WhatsApp dialog's choice wins while it is open
+    choosePaperLang('en');
+    expect(invoicePaper('ku', 'ar')).toContain('Sales invoice');
   });
 
   it('is given to the invoice papers and set by the WhatsApp dialog', () => {
