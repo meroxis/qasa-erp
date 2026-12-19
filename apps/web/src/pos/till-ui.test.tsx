@@ -377,6 +377,9 @@ describe('a credit receipt shows the customer\u2019s debt (2.0.2)', () => {
     expect(owedOnReceipt({ partyId: 'p1', settlement, loyalty: { earned: 0, redeemed: 50, value: 5_000, balance: 0 } })?.before).toBe(50_000);
     // a customer who had paid ahead: never below zero
     expect(owedOnReceipt({ partyId: 'p1', settlement: { ...settlement, received: 0, owed: 10_000 } })?.before).toBe(0);
+    // a cashier limited to some branches reads only part of the account: no debt figures on the customer's paper
+    expect(owedOnReceipt({ partyId: 'p1', settlement: { ...settlement, partial: true } })).toBeNull();
+    expect(owedOnReceipt({ partyId: 'p1', settlement: { ...settlement, partial: false } })).toEqual({ before: 45_000, now: 65_000, currency: 'IQD' });
     // a cash sale, a walk-in, a kept offline receipt or a server from before: none
     expect(owedOnReceipt({ partyId: 'p1', settlement: null })).toBeNull();
     expect(owedOnReceipt({ partyId: null, settlement })).toBeNull();

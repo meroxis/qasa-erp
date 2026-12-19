@@ -147,6 +147,11 @@ export interface InvoiceSettlement {
    * books do not say which one it paid, and `open` is the most that can still be open on this one
    */
   unsure: boolean;
+  /**
+   * 2.0.2: the reader may read only some branches, so `owed` is what those branches' books show, not the party's whole
+   * account; a customer's receipt then prints no debt figures
+   */
+  partial: boolean;
 }
 
 export interface InvoiceView extends InvoiceSummary {
@@ -455,7 +460,7 @@ export function invoiceSettlement(
   const unsure = want > 0 && position + slack < want + others;
   return {
     currency: r.currency, total: own.total, returned: own.returned, received: own.received, waiting: own.waiting,
-    open, toCollect: Math.max(0, open - own.waiting), owed: Math.max(0, position), unsure
+    open, toCollect: Math.max(0, open - own.waiting), owed: Math.max(0, position), unsure, partial: branch !== null
   };
 }
 

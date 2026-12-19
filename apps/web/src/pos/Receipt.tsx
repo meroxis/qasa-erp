@@ -31,6 +31,8 @@ export interface OwedLines { before: number; now: number; currency: CurrencyCode
 export function owedOnReceipt(invoice: Pick<InvoiceView, 'partyId' | 'settlement' | 'loyalty'>): OwedLines | null {
   const s = invoice.settlement;
   if (!invoice.partyId || !s || typeof s.owed !== 'number') return null;
+  // a cashier limited to some branches reads only their part of the account: never print that as the customer's debt
+  if (s.partial) return null;
   // loyalty points (Pro, dinars) that paid part of it went on no account either
   const points = s.currency === 'IQD' && invoice.loyalty && invoice.loyalty.redeemed > 0 ? invoice.loyalty.value : 0;
   const added = Math.max(0, s.total - s.returned - s.received - points);
