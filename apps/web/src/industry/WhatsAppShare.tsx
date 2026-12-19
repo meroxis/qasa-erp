@@ -54,7 +54,7 @@ export const withAttachment = (i18n: I18n, message: string): string => `${messag
 export function receiptMessage(i18n: I18n, company: string, r: {
   number: string | null; date: string; total: number; currency: CurrencyCode; partyName?: string | null;
   payments?: readonly { kind: string; method: string; amount: number; currency: CurrencyCode }[];
-}): string {
+}, owed?: { before: number; now: number; currency: CurrencyCode } | null): string {
   const { t } = i18n;
   const paid = (r.payments ?? []).filter((p) => p.kind === 'pos').map((p) => `${t(`pay_${p.method}` as Key)} ${i18n.money(p.amount, p.currency)}`);
   return [
@@ -63,6 +63,9 @@ export function receiptMessage(i18n: I18n, company: string, r: {
     t('wp_receipt', { n: r.number ? i18n.digitsOf(r.number) : '—', d: i18n.date(r.date) }),
     `${t('br_total')}: ${i18n.money(r.total, r.currency)}`,
     paid.length > 1 ? t('wp_paidBy', { m: paid.join('، ') }) : null,
+    // 2.0.2: a sale on credit to a named customer: what was owed before it and what is owed now (pos/Receipt.tsx)
+    owed ? `${t('tu_owedBefore')}: ${i18n.money(owed.before, owed.currency)}` : null,
+    owed ? `${t('tu_owedNow')}: ${i18n.money(owed.now, owed.currency)}` : null,
     t('br_thanks')
   ].filter(Boolean).join('\n');
 }

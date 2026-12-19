@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { todayIso } from '@qasa/core';
+import { lowestPlanWith, todayIso } from '@qasa/core';
 import { ErrorBox, Icon, Modal, useBuildHas, useLoad, useToast } from '../components.tsx';
 import { useI18n, type Key } from '../i18n.ts';
 import { href } from '../router.ts';
 import { STORE_SCOPES, webApiClient, type NetworkForWeb, type OnlineMethod, type WebEvent, type WebScope } from '../industry/webapi-api.ts';
+import { PlanChip, PlanNote } from '../plan-note.tsx';
 
 const SCOPE_KEYS: Record<WebScope, Key> = {
   'items:read': 'wa_scope_items', 'stock:read': 'wa_scope_stock', 'customers:write': 'wa_scope_customers', 'orders:write': 'wa_scope_orders',
@@ -158,10 +159,10 @@ export function WebsiteApi() {
       <div className="card pad stack">
         <div className="row">
           <h2>{t('wa_title')}</h2>
-          {!data.available && <a className="chip plan-pro" href={href('plans')}>Pro</a>}
+          {!data.available && <PlanChip plan={lowestPlanWith('websiteApi')} link />}
         </div>
         <p className="muted" style={{ margin: 0 }}>{t('wa_intro')}</p>
-        {!data.available && <div className="alert info">{t('wa_needsPro')}</div>}
+        {!data.available && <div className="alert info"><PlanNote k="wa_needsPro" /></div>}
       </div>
 
       <ConnectCard

@@ -3,6 +3,7 @@ import { SIZE_SCALES, todayIso, type CurrencyCode, type Names } from '@qasa/core
 import { api } from '../api.ts';
 import { AmountInput, ErrorBox, Icon, Modal, SearchCombo, useData, useLoad, usePageNav, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type Key } from '../i18n.ts';
+import { PlanNote } from '../plan-note.tsx';
 import { go, href } from '../router.ts';
 import { categoriesApi } from '../industry/categories-api.ts';
 import { clothingApi, type ColorView, type ModelView } from '../industry/clothing-api.ts';
@@ -36,7 +37,7 @@ function ClothingPage({ tab = 'models', canEdit }: { tab?: ClothingTab; canEdit:
   return (
     <div className="stack">
       <p className="muted" style={{ margin: 0 }}>{t('cw_help')}</p>
-      {!available && <div className="alert">{t('cw_planHint')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {!available && <div className="alert"><PlanNote k="cw_planHint" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       <div className="row no-print" style={{ flexWrap: 'wrap' }}>
         <div className="track" role="tablist">
           {CLOTHING_TABS.map((x) => (

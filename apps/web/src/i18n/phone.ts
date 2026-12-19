@@ -6,7 +6,7 @@ export const PHONE_TEXT = {
     'Scan barcodes with the phone camera, check prices and stock, add an item with its photo, count stock, send a sale (cash or on credit) as a draft or an order, and take money from customers — from the Qasa app on the phone, each with the permissions of the user the phone works as. With the phone app 1.1: approving vouchers, the dollar rate, the end of day, expenses with a photo of the receipt, invoices and statements as PDF, and moving and receiving stock. The link is encrypted from the phone to this PC.',
     'بارکۆد بە کامێرای مۆبایل بخوێنەوە، نرخ و بڕی کۆگا ببینە، کاڵا بە وێنەکەیەوە زیاد بکە، جەردی کۆگا بکە، فرۆشتن (نەقد یان قەرز) وەک ڕەشنووس یان داواکاری بنێرە، و پارە لە کڕیاران وەربگرە — لە ئەپی قاسە لەسەر مۆبایل، هەر یەکەیان بە دەسەڵاتی ئەو بەکارهێنەرەی مۆبایلەکە بە ناوییەوە کار دەکات. لەگەڵ ئەپی مۆبایل 1.1: پەسەندکردنی سەنەدەکان، نرخی دۆلار، داخستنی ڕۆژ، خەرجی لەگەڵ وێنەی وەسڵ، پسوولە و کەشفی هەژمار وەک PDF، و گواستنەوە و وەرگرتنی کاڵا. پەیوەندییەکە لە مۆبایلەوە تا ئەم کۆمپیوتەرە شفرەکراوە.'
   ],
-  ph_needsPro: ['تطبيق الهاتف من مزايا Starter وPro وBusiness.', 'The phone app is part of Starter, Pro and Business.', 'ئەپی مۆبایل بەشێکە لە Starter، Pro و Business.'],
+  ph_needsPro: ['تطبيق الهاتف يحتاج {plan}.', 'The phone app needs {plan}.', 'ئەپی مۆبایل پێویستی بە {plan} هەیە.'],
   // shown only when PHONE_APP_READY is false (1.0 to 1.4.1 shipped without the phone app)
   ph_soonNote: [
     'تطبيق قاصة للهاتف قادم قريباً. عند صدوره يمكنك ربط الهواتف بهذا الحاسوب من هنا.',
@@ -78,7 +78,7 @@ export const PHONE_TEXT = {
     'The phone link port is used by another program on this PC.',
     'بەرنامەیەکی تر لەسەر ئەم کۆمپیوتەرە پۆرتی بەستنەوەی مۆبایل بەکاردەهێنێت.'
   ],
-  err_plan_limit_phoneApp: ['تطبيق الهاتف من مزايا Starter وPro وBusiness — راجع «الخطة والترخيص».', 'The phone app is part of Starter, Pro and Business. See Plan & license.', 'ئەپی مۆبایل بەشێکە لە Starter، Pro و Business — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_phoneApp: ['تطبيق الهاتف يحتاج {plan} — راجع «الخطة والترخيص».', 'The phone app needs {plan}. See Plan & license.', 'ئەپی مۆبایل پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   a_phone_pair_start: ['بدء ربط هاتف', 'Phone pairing started', 'دەستپێکردنی بەستنەوەی مۆبایل'],
   a_phone_paired: ['ربط هاتف', 'Phone paired', 'مۆبایل بەسترایەوە'],
   a_phone_remove: ['حذف هاتف', 'Phone removed', 'مۆبایل لابرا'],

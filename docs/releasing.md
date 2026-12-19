@@ -280,6 +280,18 @@ carries the unreleased 2.1 (restaurants). 2.0.0 and 2.0.1 open the same company 
 3. **The website** shows 1.6.0 and goes straight to 2.0.1 when it is next deployed.
 4. **The phone app** has a clearer message on this branch that reaches phones with its next build.
 
+## Release day for 2.0.2 (a patch of 2.0.1; the company file stays at schema 22)
+
+2.0.2 is built from the branch `release/2.0.2`, made from the tag `v2.0.1` on the app and on Pro, because `main` carries
+the unreleased 2.1 (restaurants). 2.0.0, 2.0.1 and 2.0.2 open the same company file. The first time 2.0.2 opens a company
+it makes the saved brand and medicine search keys again once (`refoldSearchKeys`), which older versions read as before.
+
+1. **Tag Pro, then the app**, both on `release/2.0.2`. Then merge both branches into `main`.
+2. **The Store** gets the 2.0.2 `microsoft-store-package` artifact with the 2.0.2 "What's new", the new first line of the
+   description and the new search terms in `store-listing.json`. The manifest now declares a startup task (off at first).
+   What was submitted for 2.0.1 is kept in `apps/desktop/release-notes/store-2.0.1.json` for the tests.
+3. **The website** shows 2.0.2 when it is next deployed.
+
 ## Release day for 2.1.0 (restaurants and cafés, recipes, waiters' phones, counting a shelf at a time; schema 23)
 
 2.1 comes **after 2.0.0**: its branch (`release/2.1` in the app and in Pro) is `feature/supermarket` with

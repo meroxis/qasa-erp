@@ -76,6 +76,10 @@ describe('a return at the till', () => {
     expect(found.statusCode, found.body).toBe(200);
     expect(found.json().lines[0]).toMatchObject({ lineNo: 1, qtyMilli: 2_000, returnedQtyMilli: 0 });
     expect((await get(`/api/pos/shifts/${shift.id}/sale?q=INV-NONE`, who.las!)).statusCode).toBe(404);
+    // 2.0.2: the number as the receipt's barcode scans it (spaces around it), or typed in Arabic digits, finds the same sale
+    expect((await get(`/api/pos/shifts/${shift.id}/sale?q=${encodeURIComponent(` ${number} `)}`, who.las!)).json().id).toBe(found.json().id);
+    const eastern = number.replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]!);
+    expect((await get(`/api/pos/shifts/${shift.id}/sale?q=${encodeURIComponent(eastern)}`, who.las!)).json().id).toBe(found.json().id);
 
     // the rules ask for a supervisor on refunds: without an approval the server refuses
     expect((await put('/api/pos/pin', { pin: '407163' }, who.raz!)).statusCode).toBe(200);

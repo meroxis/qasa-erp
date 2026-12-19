@@ -3,6 +3,7 @@ import { api, type AccountView, type UserView, type WarehouseView } from '../api
 import { EmptyState, ErrorBox, Icon, Modal, useLoad, usePageNav, useToast } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { branchesApi, type BranchView } from '../industry/branches-api.ts';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * System → Branches (Business): make branches, give each its warehouses and safes, and limit users to branches.
@@ -26,7 +27,7 @@ export function Branches() {
   return (
     <div className="stack" style={{ maxWidth: 1100 }}>
       <p className="muted" style={{ margin: 0 }}>{t('bn_help')}</p>
-      {!available && data.data && <div className="alert">{t('bn_needsBusiness')}</div>}
+      {!available && data.data && <div className="alert"><PlanNote k="bn_needsBusiness" /></div>}
       <ErrorBox error={data.error} />
       <div className="row">
         <button type="button" className="btn primary" disabled={!available} onClick={() => setEditing('new')}><Icon name="plus" size={16} />{t('bn_new')}</button>

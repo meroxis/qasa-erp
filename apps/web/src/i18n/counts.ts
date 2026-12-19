@@ -18,9 +18,9 @@ export const COUNT_TEXT = {
   ],
   trialEnds__one: ['تنتهي التجربة في {d} — بقي يوم واحد.', 'The trial ends on {d} ({n} day left).', 'تاقیکردنەوە لە {d} کۆتایی دێت ({n} ڕۆژ ماوە).'],
   nudgeText__one: [
-    'رحّلت فاتورة مبيعات واحدة هذا الشهر. Pro يضيف فريق عمل على شبكة المكتب والتقسيط والرواتب والنسخ الاحتياطي.',
-    'You posted {n} sales invoice this month. Pro adds a team on the office network, installments, payroll and backups.',
-    'ئەم مانگە {n} پسوولەی فرۆشتنت پۆست کردووە. Pro تیمێک لەسەر تۆڕی نووسینگە، قیست، مووچە و باکئەپ زیاد دەکات.'
+    'رحّلت فاتورة مبيعات واحدة هذا الشهر. {p} يضيف فريق عمل على شبكة المكتب والتقسيط والرواتب والنسخ الاحتياطي.',
+    'You posted {n} sales invoice this month. {p} adds a team on the office network, installments, payroll and backups.',
+    'ئەم مانگە {n} پسوولەی فرۆشتنت پۆست کردووە. {p} تیمێک لەسەر تۆڕی نووسینگە، قیست، مووچە و باکئەپ زیاد دەکات.'
   ],
   bkCopies__one: ['نسخة واحدة', '{n} copy', '{n} کۆپی'],
   bl_unfinished_entries__one: [
@@ -124,7 +124,13 @@ export const COUNT_TEXT = {
   sl_everyN__one: ['كل شهر', 'Every month', 'هەموو مانگێک'],
   cat_updated__one: ['تغيّر تصنيف مادة واحدة', '{n} item moved', 'پۆلی {n} کاڵا گۆڕا'],
   chq_lateDays__one: ['متأخر يوماً واحداً', '{n} day late', '{n} ڕۆژ دواکەوتوو'],
-  pn_waiting__one: ['سند واحد بانتظار مصادقتك', '{n} voucher waiting for your approval', '{n} سەنەد چاوەڕێی پەسەندکردنی تۆیە']
+  pn_waiting__one: ['سند واحد بانتظار مصادقتك', '{n} voucher waiting for your approval', '{n} سەنەد چاوەڕێی پەسەندکردنی تۆیە'],
+  tu_clearQ__one: ['تفريغ صنف واحد؟', 'Clear {n} item?', 'پاککردنەوەی {n} کاڵا؟'],
+  mx_rm_text__one: [
+    'السلام عليكم {name}، نذكّركم بأن المبلغ المستحق عليكم {amount} منذ يوم واحد. شكراً لتعاملكم معنا. {company}',
+    'Hello {name}, a friendly reminder that {amount} has been due for {days} day. Thank you for your business. {company}',
+    'سڵاو {name}، بیرخستنەوەیەکی دۆستانە کە {amount} ماوەی {days} ڕۆژە لەسەرتانە. سوپاس بۆ مامەڵەکردنتان. {company}'
+  ]
 } as const satisfies Record<`${string}__one`, readonly [string, string, string]>;
 
 /** Arabic's dual: the form for exactly two, by the key of the text's many form. */
@@ -133,7 +139,7 @@ export const AR_DUAL: Readonly<Record<string, string>> = {
   usersOverLimit: 'خطتك تسمح بمستخدمَين، وعندك {m} فعّالين. لا يستطيع الدخول إلا المدراء أولاً ثم الأقدم إنشاءً، حتى {k}. الباقون (عليهم علامة «فوق حد الخطة») لا يدخلون إلى أن توقف مستخدمين آخرين أو ترقّي الخطة. لا يُحذف شيء.',
   trialEnds: 'تنتهي التجربة في {d} — بقي يومان.',
   pn_waiting: 'سندان بانتظار مصادقتك',
-  nudgeText: 'رحّلت فاتورتَي مبيعات هذا الشهر. Pro يضيف فريق عمل على شبكة المكتب والتقسيط والرواتب والنسخ الاحتياطي.',
+  nudgeText: 'رحّلت فاتورتَي مبيعات هذا الشهر. {p} يضيف فريق عمل على شبكة المكتب والتقسيط والرواتب والنسخ الاحتياطي.',
   bkCopies: 'نسختان',
   bl_unfinished_entries: 'سندان أو قيدان لم يُصادقا بعد: صادِقهما أو احذفهما.',
   bl_unfinished_documents: 'فاتورتان أو مستندان لا يزالان مسودة: رحّلهما أو احذفهما.',
@@ -199,7 +205,108 @@ export const AR_DUAL: Readonly<Record<string, string>> = {
   sl_serialsCount: 'رقمان',
   sl_everyN: 'كل شهرين',
   cat_updated: 'تغيّر تصنيف مادتين',
-  chq_lateDays: 'متأخر يومين'
+  chq_lateDays: 'متأخر يومين',
+  tu_clearQ: 'تفريغ صنفين؟',
+  mx_rm_text: 'السلام عليكم {name}، نذكّركم بأن المبلغ المستحق عليكم {amount} منذ يومين. شكراً لتعاملكم معنا. {company}'
+};
+
+/**
+ * Arabic's plural for 3 to 10 (Intl.PluralRules('ar') "few", so 103 to 110 too): the noun in its plural, "3 نسخ", "5 أيام".
+ * The text's own (many) form keeps the noun singular, as Arabic says it from 11 on ("12 مستخدماً", "15 مادة").
+ */
+export const AR_FEW: Readonly<Record<string, string>> = {
+  err_plan_user_limit: 'خطة هذه الشركة تسمح بـ {n} مستخدمين، وعدد المستخدمين الفعّالين أكثر. اطلب من المدير إيقاف مستخدمين آخرين ليبقى مكان لك، أو ترقية الخطة.',
+  usersOverLimit: 'خطتك تسمح بـ {n} مستخدمين، وعندك {m} فعّالين. لا يستطيع الدخول إلا المدراء أولاً ثم الأقدم إنشاءً، حتى {k}. الباقون (عليهم علامة «فوق حد الخطة») لا يدخلون إلى أن توقف مستخدمين آخرين أو ترقّي الخطة. لا يُحذف شيء.',
+  trialEnds: 'تنتهي التجربة في {d} — بقي {n} أيام.',
+  nudgeText: 'رحّلت {n} فواتير مبيعات هذا الشهر. {p} يضيف فريق عمل على شبكة المكتب والتقسيط والرواتب والنسخ الاحتياطي.',
+  bkCopies: '{n} نسخ',
+  dbHasCompany: 'في قاعدة البيانات هذه شركة: {name} ({n} قيود). يمكن لهذا الحاسوب العمل عليها؛ ويُحفظ ملف الشركة على هذا الحاسوب جانباً ولا يُدمج معها.',
+  lateDays: 'متأخر {n} أيام',
+  adj_applied: 'تمت قراءة {n} أسطر.',
+  adj_countedSummary: '{n} مواد معدودة',
+  adj_diffSummary: '{n} فروق',
+  fa_lifeYears: '{n} سنوات',
+  fa_months: '{n} أشهر',
+  bk_countCheques: '{n} صكوك',
+  bk_daysLeft: 'بعد {n} أيام',
+  bk_daysLate: 'متأخر {n} أيام',
+  bk_preview: 'معاينة: {n} حركات، المجموع {s}',
+  bk_skipped: 'تم تجاهل {n} صفوف غير صالحة',
+  bk_matchedN: 'طوبقت {n} حركات',
+  ex_daysAgo: 'منذ {n} أيام',
+  br_invoicesCount: '{n} فواتير',
+  br_cashAccounts: 'في {n} حسابات',
+  br_owesSince: 'مدين منذ {n} أيام',
+  br_lateDays: 'متأخر {n} أيام',
+  br_waitingApprovals: '{n} سندات بانتظار التدقيق أو المصادقة',
+  br_days: '{n} أيام',
+  ro_count: '{n} مواد عند حدها الأدنى أو تحته',
+  rn_days: 'ينتهي ترخيصك بعد {n} أيام.',
+  rn_grace: 'انتهى ترخيصك؛ يبقى يعمل {n} أيام أخرى، ثم تعود الشركة إلى الخطة المجانية (تبقى البيانات كما هي).',
+  cw_willMake: 'ستُصنع {n} مواد (مقاس × لون).',
+  dc_returnsCount: '{n} مرتجعات',
+  dc_lowStockCount: '{n} مواد عند حد إعادة الطلب أو نفدت',
+  ew_tileBilled: '{n} أعمال مفوترة',
+  ew_validity: 'هذا العرض صالح لمدة {n} أيام من تاريخه.',
+  ew_lateDays: 'متأخر {n} أيام',
+  gen_tileOwing: '{n} مشتركين مدينين',
+  gen_monthsN: '{n} أشهر',
+  gen_bulkCount: '{n} مشتركين جاهزين',
+  gen_addedN: 'أُضيف {n} مشتركين',
+  gen_subscribersN: '{n} مشتركين',
+  gen_cutOffTitle: 'قائمة القطع — متأخر {n} أشهر أو أكثر',
+  gen_debtsTotal: '{n} مشتركين · {a}',
+  gen_waText: 'السلام عليكم {n}، نود تذكيركم بأن عليكم لمولدة {c} مبلغ {a} ({m} أشهر). نرجو التسديد للجابي. شكراً لكم.',
+  gd_repriced: 'حُفظت الأسعار، وتغيّر سعر {n} قطع.',
+  lb_total: '{n} ملصقات',
+  ly_points: '{n} نقاط',
+  ly_available: 'لدى الزبون {n} نقاط (تساوي {v})',
+  ly_example: 'مثال: بيع بـ {a} يكسب {p} نقاط، وتساوي {v} عند استعمالها.',
+  ly_expiring: '{p} نقاط تنتهي في {d}',
+  mx_openCount: '{n} طلبات مفتوحة',
+  mx_rmOver: 'أكثر من {n} أيام',
+  mx_rm_text: 'السلام عليكم {name}، نذكّركم بأن المبلغ المستحق عليكم {amount} منذ {days} أيام. شكراً لتعاملكم معنا. {company}',
+  md_rowsN: '{n} صفوف',
+  md_andMore: 'و{n} صفوف أخرى',
+  mob_registered: 'سُجّلت {n} أجهزة',
+  mob_assigned: 'رُبطت {n} أجهزة بالفاتورة',
+  pay_employeesCount: '{n} موظفين',
+  ps_litresN: '{n} لترات',
+  ph_lines: '{n} مواد',
+  pn_waiting: '{n} سندات بانتظار مصادقتك',
+  re_expiredCount: '{n} حجوزات انتهى موعدها',
+  re_unitsN: '{n} وحدات',
+  re_willMake: 'ستُنشأ {n} وحدات.',
+  re_bedroomsShort: '{n} غرف',
+  re_unitsAdded: 'أُضيفت {n} وحدات',
+  adj_countResumed: 'هذا جرد محفوظ لهذا المخزن ({n} مواد)، آخر تعديل عليه من {who} في {when}. تابع من حيث توقفت.',
+  so_err_too_many_attempts: 'محاولات كثيرة؛ أعد المحاولة بعد {s} ثوانٍ.',
+  sl_tileSystems: '{n} منظومات مباعة',
+  sl_sysPanels: '{n} ألواح',
+  sl_sysUnits: '{n} أجهزة',
+  sl_sysUsable: '{kwh} kWh قابلة للاستخدام · {n} بطاريات',
+  sl_serialsCount: '{n} أرقام',
+  sl_everyN: 'كل {n} أشهر',
+  sl_pending: 'بانتظار البيع · ضمان {m} أشهر',
+  cat_updated: 'تغيّر تصنيف {n} مواد',
+  smr_daysN: '{n} أيام',
+  smr_totalTied: '{n} أصناف، قيمتها {v}',
+  smr_totalItems: '{n} أصناف',
+  smr_changedCount: '{n} ملصقات بانتظار الطباعة',
+  tu_lines: '{n} أصناف',
+  tu_clearQ: 'تفريغ {n} أصناف؟',
+  tu_pinAlert: 'رموز مشرف خاطئة من {name} ({n} مرات) أوقفت موافقاته مؤقتاً — {at}',
+  tu_cashMore: 'و{n} مستندات أخرى',
+  dc_giftExpired: '{n} قسائم منتهية ما زال فيها {a}',
+  tl_heldFull: 'في هذا الصندوق {n} سلال معلّقة، وهو الحد. أكمل إحداها أولاً.',
+  tl_heldAtClose: 'في هذه الوردية {n} سلال معلّقة ستُحذف عند الإغلاق. أكملها أولاً إن كانت لزبائن ينتظرون.',
+  ux_fullCountZeroes: 'جرد كامل: {n} مواد لم تُعدّ ولها رصيد ستصبح صفراً. هل تتابع؟',
+  chq_lateDays: 'متأخر {n} أيام',
+  ws_overdue: 'متأخر {n} أيام',
+  pd_size_custom: 'حجم آخر ({n} نقاط)',
+  // 2.1: counting a shelf at a time
+  adj_recountN: '{n} مواد تغيّر مخزونها بين رف وآخر: أعِد عدّها قبل إنهاء الجرد.',
+  err_count_again: 'تغيّر مخزون {n} مواد بين رف وآخر أثناء الجرد ({c})؛ أعِد عدّها كلها ثم أنهِ الجرد.'
 };
 
 /** The placeholder that holds the count, where it is not `{n}` (in gen_waText `{n}` is the subscriber's name). */
@@ -208,8 +315,16 @@ export const COUNT_VAR: Readonly<Record<string, string>> = {
   gen_waText: 'm',
   ly_example: 'p',
   ly_expiring: 'p',
-  sl_pending: 'm'
+  sl_pending: 'm',
+  mx_rm_text: 'days'
 };
+
+const AR_RULES = new Intl.PluralRules('ar');
+
+/** The Arabic plural category of a count: zero, one, two, few (3–10), many (11–99) or other (100, 101, …). */
+export function arPlural(n: number): Intl.LDMLPluralRule {
+  return AR_RULES.select(n);
+}
 
 /** A count from a placeholder's value: a number, or digits as a screen shows them (Eastern digits, separators, isolates). */
 export function countOf(value: unknown): number | undefined {

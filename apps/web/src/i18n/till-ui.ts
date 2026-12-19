@@ -25,6 +25,13 @@ export const TILL_UI_TEXT = {
   tu_saved: ['وفّرت {n}', 'You saved {n}', '{n}ت پاشەکەوت کرد'],
   tu_lines: ['{n} صنف', '{n} items', '{n} کاڵا'],
   tu_lines__one: ['صنف واحد', '{n} item', '{n} کاڵا'],
+  // F4 / Clear on a basket of two lines or more asks first (2.0.2)
+  tu_clearQ: ['تفريغ {n} صنفاً؟', 'Clear {n} items?', 'پاککردنەوەی {n} کاڵا؟'],
+  tu_clearYes: ['تفريغ', 'Clear', 'پاککردنەوە'],
+  tu_clearKeys: ['Enter للتفريغ، Esc للرجوع إلى البيع', 'Enter clears, Esc goes back to the sale', 'Enter پاکی دەکاتەوە، Esc دەتگەڕێنێتەوە بۆ فرۆشتنەکە'],
+  // a credit receipt (and its WhatsApp message): the customer's debt before this sale and now (2.0.2)
+  tu_owedBefore: ['الدين السابق', 'Owed before', 'قەرزی پێشوو'],
+  tu_owedNow: ['الدين الآن', 'Owed now', 'قەرزی ئێستا'],
   tu_exact: ['المبلغ نفسه', 'Exact', 'ڕێک'],
   tu_keypad: ['لوحة الأرقام', 'Keypad', 'تەختەی ژمارە'],
   tu_padCash: ['النقد المستلم', 'Cash handed over', 'پارەی وەرگیراو'],
@@ -130,7 +137,7 @@ export const TILL_UI_TEXT = {
   tu_gvPayFrom: ['القاصة التي يُدفع منها مبلغ قسيمة أصدرها مرتجع', 'The safe that pays back a voucher a refund made', 'ئەو قاسەیەی پارەی کوپۆنێک دەداتەوە کە گەڕاندنەوەیەک دروستی کردووە'],
   // rounding
   tu_rounding: ['التقريب', 'Rounding', 'خڕکردنەوە'],
-  tu_cashToPay: ['المطلوب نقداً', 'Cash to pay', 'پارەی نەخت بۆ دان'],
+  tu_cashToPay: ['المطلوب نقداً', 'Cash to pay', 'پارەی نەقد بۆ دان'],
   // the rules (Settings)
   tu_rules: ['قواعد الصندوق', 'Till rules', 'یاساکانی سندووق'],
   tu_rulesHelp: ['كل قاعدة متوقفة إلى أن تشغّلها', 'Each rule is off until you turn it on', 'هەر یاسایەک ناچالاکە تا خۆت چالاکی دەکەیت'],
@@ -142,9 +149,12 @@ export const TILL_UI_TEXT = {
   tu_mode_down: ['للأسفل', 'Down', 'بۆ خوارەوە'],
   tu_roundAccount: ['حساب التقريب', 'Rounding account', 'هەژماری خڕکردنەوە'],
   tu_roundAccountDefault: ['إيرادات أو مصروفات أخرى (تلقائي)', 'Other revenue or expenses (automatic)', 'داهات یان خەرجی تر (خۆکار)'],
-  tu_roundHelp: ['يُقرَّب النقد فقط؛ البيع الآجل يبقى بمبلغه', 'Only cash is rounded; a sale on account keeps its exact amount', 'تەنها نەخت خڕ دەکرێتەوە؛ فرۆشتنی قەرز بە بڕی خۆی دەمێنێتەوە'],
+  tu_roundHelp: ['يُقرَّب النقد فقط؛ البيع الآجل يبقى بمبلغه', 'Only cash is rounded; a sale on account keeps its exact amount', 'تەنها نەقد خڕ دەکرێتەوە؛ فرۆشتنی قەرز بە بڕی خۆی دەمێنێتەوە'],
   tu_blind: ['إغلاق أعمى', 'Blind close', 'داخستنی کوێر'],
   tu_blindHelp: ['يعدّ الكاشير الدرج دون أن يرى المبلغ المتوقع؛ يرى المشرف الفرق', 'The cashier counts the drawer without seeing the expected amount; a supervisor sees the difference', 'کاشێر چەکمەجەکە دەژمێرێت بێ بینینی بڕی چاوەڕوانکراو؛ سەرپەرشتیار جیاوازییەکە دەبینێت'],
+  // 2.0.2: one owner switch for the anti-theft rules (each stays adjustable below)
+  tu_protect: ['احمِ صندوقي', 'Protect my till', 'سندووقەکەم بپارێزە'],
+  tu_protectHelp: ['مفتاح واحد يشغّل رمز المشرف لإلغاء السلة والاسترجاع وحذف الأسطر، مع الإغلاق الأعمى؛ ثم «حفظ القواعد»', "One switch for a supervisor's PIN on voids, refunds and deleted lines, plus the blind close; then Save the rules", 'یەک دوگمە بۆ پینی سەرپەرشتیار لە هەڵوەشاندنەوەی سەبەتە و گەڕاندنەوەی پارە و لابردنی دێڕ، لەگەڵ داخستنی کوێر؛ پاشان «پاشەکەوتکردنی یاساکان»'],
   tu_supTitle: ['يحتاج رمز المشرف', "Needs a supervisor's PIN", 'پێویستی بە پینی سەرپەرشتیارە'],
   tu_supDiscount: ['خصم أكبر من (%)', 'A discount over (%)', 'داشکاندنی سەرووی (%)'],
   tu_supHelp: ['المشرف: مستخدم بدور «مشرف الصندوق» أو المدير، ويضع رمزه من هنا', 'A supervisor: a user with the Till supervisor role or an admin, who sets their PIN here', 'سەرپەرشتیار: بەکارهێنەرێک بە ڕۆڵی «سەرپەرشتیاری سندووق» یان بەڕێوەبەر، پینەکەی لێرە دادەنێت'],
@@ -153,7 +163,7 @@ export const TILL_UI_TEXT = {
   tu_pinSaved: ['حُفظ الرمز', 'PIN saved', 'پین پاشەکەوت کرا'],
   tu_pinRule: ['من 6 إلى 8 أرقام، ليس 123456 ولا أرقاماً متكررة', '6 to 8 digits, not 123456 or one digit repeated', '٦ تا ٨ ژمارە، نە ١٢٣٤٥٦ و نە یەک ژمارەی دووبارە'],
   tu_pinShort: ['رمزك أقصر من 6 أرقام؛ اختر رمزاً جديداً', 'Your PIN is shorter than 6 digits; please set a new one', 'پینەکەت لە ٦ ژمارە کەمترە؛ تکایە پینێکی نوێ دابنێ'],
-  tu_pinAlert: ['رموز مشرف خاطئة من {name} ({n} مرات) أوقفت موافقاته مؤقتاً — {at}', 'Wrong supervisor PINs from {name} ({n} times) locked their approvals for a while — {at}', 'پینی هەڵەی سەرپەرشتیار لە {name} ({n} جار) ڕەزامەندییەکانی بۆ ماوەیەک ڕاگرت — {at}'],
+  tu_pinAlert: ['رموز مشرف خاطئة من {name} ({n} مرة) أوقفت موافقاته مؤقتاً — {at}', 'Wrong supervisor PINs from {name} ({n} times) locked their approvals for a while — {at}', 'پینی هەڵەی سەرپەرشتیار لە {name} ({n} جار) ڕەزامەندییەکانی بۆ ماوەیەک ڕاگرت — {at}'],
   tu_pinAlertAll: ['رموز مشرف خاطئة كثيرة ({n}) أوقفت الموافقات في كل الكاشيرات مؤقتاً، آخرها من {name} — {at}', 'Many wrong supervisor PINs ({n}) locked approvals at every till for a while, the last from {name} — {at}', 'پینی هەڵەی زۆر ({n}) ڕەزامەندی لە هەموو کاشێرەکان بۆ ماوەیەک ڕاگرت، دوایینیان لە {name} — {at}'],
   helloResetTitle: ['إعادة تعيين كلمة مرور المدير بـ Windows Hello', "Resetting an admin's password with Windows Hello", 'گەڕاندنەوەی وشەی نهێنی بەڕێوەبەر بە Windows Hello'],
   helloResetAdmins: ['الآن: لأي حساب ويندوز مدير لهذا الحاسوب. اربطه بحسابك ليقتصر عليك.', "Now: any Windows account that is an administrator of this PC. Bind it to your account so only you can.", 'ئێستا: هەر هەژمارێکی ویندۆز کە بەڕێوەبەری ئەم کۆمپیوتەرەیە. بیبەستە بە هەژمارەکەت تا تەنها خۆت بتوانیت.'],

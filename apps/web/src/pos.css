@@ -87,6 +87,9 @@
   .pos-r-sep { border-top: 1px dashed #000; margin: 4px 0; }
   .pos-r-line { margin: 2px 0; }
   .pos-r-total { font-weight: 700; font-size: 13pt; }
+  /* 2.0.2: the receipt number's Code 128 barcode: the roll's width (72 mm, or 48 mm on a 58 mm roll), 10 mm high */
+  .pos-r-barcode { margin: 4px 0 2px; }
+  .pos-r-barcode svg { display: block; inline-size: 100%; block-size: 10mm; }
 }
 
 /* Settings → Printers: a 58 mm roll chosen for receipts draws the receipt narrower while it prints (printing.ts) */

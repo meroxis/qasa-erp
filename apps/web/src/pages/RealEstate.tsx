@@ -8,6 +8,7 @@ import {
 } from '../industry/real-estate-api.ts';
 import { go, href } from '../router.ts';
 import { UnitDeposits } from '../industry/RealEstateDeposits.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * العقارات (Business): projects and their units on a map — available, reserved for a customer, or sold — with reserving,
@@ -44,12 +45,12 @@ function whatsappNumber(phone: string): string | null {
 
 function NotAvailable() {
   const { t } = useI18n();
-  return <div className="alert info">{t('re_official')}</div>;
+  return <div className="alert info"><PlanNote k="re_official" /></div>;
 }
 
 function NeedsBusiness() {
   const { t } = useI18n();
-  return <div className="alert">{t('re_needsBusiness')} <a href={href('plans')}>{t('planLicense')}</a></div>;
+  return <div className="alert"><PlanNote k="re_needsBusiness" /> <a href={href('plans')}>{t('planLicense')}</a></div>;
 }
 
 export function UnitStatusChip({ unit }: { unit: Pick<ReUnitView, 'status' | 'expired'> }) {

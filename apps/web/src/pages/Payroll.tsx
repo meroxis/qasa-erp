@@ -11,6 +11,7 @@ import {
 import { ReverseModal } from '../industry/ReverseModal.tsx';
 import { printDocument } from '../industry/printing.ts';
 import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * الرواتب (Pro, admins only): employees, a payroll sheet per month (prepared in one click, edited, posted as one journal
@@ -34,7 +35,7 @@ export function RunChip({ status }: { status: RunStatus }) {
 /** The API answers 404 without the Pro module and 403 to anyone but an admin. */
 function Unavailable({ error }: { error: unknown }) {
   const { t } = useI18n();
-  if (error instanceof ApiError && error.status === 404) return <div className="alert info">{t('pay_notAvailable')}</div>;
+  if (error instanceof ApiError && error.status === 404) return <div className="alert info"><PlanNote k="pay_notAvailable" /></div>;
   if (error instanceof ApiError && error.status === 403) return <div className="alert info">{t('pay_adminOnly')}</div>;
   return <ErrorBox error={error} />;
 }
@@ -52,7 +53,7 @@ export function Payroll({ tab = 'months' }: { tab?: PayrollTab }) {
   return (
     <div className="stack">
       <p className="muted" style={{ margin: 0 }}>{t('pay_help')}</p>
-      {s && !s.available && <div className="alert">{t('pay_needsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {s && !s.available && <div className="alert"><PlanNote k="pay_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       {s && <Tiles s={s} />}
       <div className="row">
         <div className="track" role="tablist">

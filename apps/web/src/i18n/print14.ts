@@ -77,9 +77,9 @@ export const PRINT14_TEXT = {
     'لۆگۆکە لاببرێت؟ پلانەکەت ڕێگە بە زیادکردنی لۆگۆ نادات، بۆیە تا پلانێکی پارەدار چالاک نەبێت ناگەڕێتەوە. بۆ هێشتنەوەی بەبێ چاپکردنی، لای مەبە؛ تەنها نیشانەی «لۆگۆ چاپ بکە» لاببە.'
   ],
   pp_logoLocked: [
-    'شعار الشركة على المطبوعات من مزايا Starter وPro وBusiness.',
-    'Your company logo on printed papers is part of Starter, Pro and Business.',
-    'لۆگۆی کۆمپانیا لەسەر چاپکراوەکان بەشێکە لە Starter، Pro و Business.'
+    'شعار الشركة على المطبوعات يحتاج {plan}.',
+    'Your company logo on printed papers needs {plan}.',
+    'لۆگۆی کۆمپانیا لەسەر چاپکراوەکان پێویستی بە {plan} هەیە.'
   ],
   // in the logo's box, while the plan does not hand the saved logo out
   pp_logoKeptBox: ['الشعار محفوظ', 'Logo kept', 'لۆگۆکە هەڵگیراوە'],
@@ -88,11 +88,7 @@ export const PRINT14_TEXT = {
     'Your saved logo is kept and prints again once a paid plan is active.',
     'لۆگۆ پاشەکەوتکراوەکەت دەمێنێتەوە و دووبارە چاپ دەکرێت کاتێک پلانێکی پارەدار چالاک بێت.'
   ],
-  err_plan_limit_companyLogo: [
-    'شعار الشركة على المطبوعات من مزايا Starter وPro وBusiness — راجع «الخطة والترخيص».',
-    'Your company logo on printed papers is part of Starter, Pro and Business. See Plan & license.',
-    'لۆگۆی کۆمپانیا لەسەر چاپکراوەکان بەشێکە لە Starter، Pro و Business — «پلان و مۆڵەت» ببینە.'
-  ],
+  err_plan_limit_companyLogo: ['شعار الشركة على المطبوعات يحتاج {plan} — راجع «الخطة والترخيص».', 'Your company logo on printed papers needs {plan}. See Plan & license.', 'لۆگۆی کۆمپانیا لەسەر چاپکراوەکان پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   err_pp_logo_too_wide: [
     'الشعار أكبر من 2000 بكسل في العرض أو الارتفاع.',
     'The logo is over 2000 pixels wide or high.',

@@ -6,6 +6,7 @@ import { useI18n, type Key } from '../i18n.ts';
 import { tillsApi, type PosAccounts, type TillInput, type TillView } from './pos-api.ts';
 import { keepScalePrefixes, keepScaleDigits } from './till.ts';
 import { CustomerScreenCard } from './CustomerScreenControl.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * Settings → Tills and till rules (2.0; its own section since 2.0.0), for admins: the shop's named tills, the accounts card and wallet payments
@@ -42,7 +43,7 @@ function TillsCard() {
             </div>
           ))}
           {!editing && <div><button type="button" className="btn small" onClick={() => setEditing('new')}><Icon name="plus" size={14} />{t('tl_add')}</button></div>}
-          {data && !data.multiTill && tills.filter((x) => x.active).length >= 1 && <p className="small muted" style={{ margin: 0 }}>{t('tl_multiNeedsPlan')}</p>}
+          {data && !data.multiTill && tills.filter((x) => x.active).length >= 1 && <p className="small muted" style={{ margin: 0 }}><PlanNote k="tl_multiNeedsPlan" /></p>}
           {editing && (
             <TillForm till={editing === 'new' ? null : editing} warehouses={warehouses ?? []}
               onDone={() => { setEditing(null); reload(); toast(t('tl_saved')); }} onCancel={() => setEditing(null)} />

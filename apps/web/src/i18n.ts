@@ -51,7 +51,7 @@ import { SALES14_TEXT } from './i18n/sales14.ts';
 import { AUDIT_TEXT } from './i18n/audit.ts';
 import { SHELL14_TEXT } from './i18n/shell14.ts';
 import { PRINT14_TEXT } from './i18n/print14.ts';
-import { AR_DUAL, COUNT_TEXT, COUNT_VAR, countOf } from './i18n/counts.ts';
+import { AR_DUAL, AR_FEW, COUNT_TEXT, COUNT_VAR, arPlural, countOf } from './i18n/counts.ts';
 import { DOC_APPROVAL_TEXT } from './i18n/doc-approval.ts';
 import { AMOUNTS_TEXT } from './i18n/amounts.ts';
 import { POS_USE_TEXT } from './i18n/pos-use.ts';
@@ -479,8 +479,8 @@ const BASE = {
   a_signin_off: ['إيقاف تسجيل الدخول', 'Sign-in switched off', 'چوونەژوورەوە ناچالاک کرا'],
   err_unauthorized: ['انتهت الجلسة — سجّل الدخول من جديد', 'Your session ended — please sign in again', 'کاتی چوونەژوورەوەکەت تەواو بوو — دووبارە بچۆ ژوورەوە'],
   err_forbidden: ['ليست لديك صلاحية لهذا العمل', 'You don’t have permission to do this', 'دەسەڵاتی ئەم کارەت نییە'],
-  err_plan_user_limit: ['خطة هذه الشركة تسمح بـ {n} مستخدمين، وعدد المستخدمين الفعّالين أكثر. اطلب من المدير إيقاف مستخدمين آخرين ليبقى مكان لك، أو ترقية الخطة.', 'This company’s plan allows {n} users, and it has more active users than that. Ask an admin to make other users inactive so there is room for you, or to upgrade the plan.', 'پلانی ئەم کۆمپانیایە ڕێگە بە {n} بەکارهێنەر دەدات، و ژمارەی بەکارهێنەرە چالاکەکان زیاترە. داوا لە بەڕێوەبەر بکە بەکارهێنەرانی تر ناچالاک بکات تا شوێنت بۆ بمێنێتەوە، یان پلانەکە بەرز بکاتەوە.'],
-  usersOverLimit: ['خطتك تسمح بـ {n} مستخدمين، وعندك {m} فعّالين. لا يستطيع الدخول إلا المدراء أولاً ثم الأقدم إنشاءً، حتى {k}. الباقون (عليهم علامة «فوق حد الخطة») لا يدخلون إلى أن توقف مستخدمين آخرين أو ترقّي الخطة. لا يُحذف شيء.', 'Your plan allows {n} users and you have {m} active. Only {k} can sign in: admins first, then the earliest made. The others (marked “Over the plan”) can’t sign in until you make other users inactive or upgrade the plan. Nothing is deleted.', 'پلانەکەت ڕێگە بە {n} بەکارهێنەر دەدات و {m} چالاکت هەیە. تەنها {k} دەتوانن بچنە ژوورەوە: سەرەتا بەڕێوەبەران، پاشان ئەوانەی زووتر دروست کراون. ئەوانی تر (نیشانەی «سەروو سنووری پلان»یان لەسەرە) ناتوانن بچنە ژوورەوە تا بەکارهێنەرانی تر ناچالاک نەکەیت یان پلانەکە بەرز نەکەیتەوە. هیچ شتێک ناسڕدرێتەوە.'],
+  err_plan_user_limit: ['خطة هذه الشركة تسمح بـ {n} مستخدماً، وعدد المستخدمين الفعّالين أكثر. اطلب من المدير إيقاف مستخدمين آخرين ليبقى مكان لك، أو ترقية الخطة.', 'This company’s plan allows {n} users, and it has more active users than that. Ask an admin to make other users inactive so there is room for you, or to upgrade the plan.', 'پلانی ئەم کۆمپانیایە ڕێگە بە {n} بەکارهێنەر دەدات، و ژمارەی بەکارهێنەرە چالاکەکان زیاترە. داوا لە بەڕێوەبەر بکە بەکارهێنەرانی تر ناچالاک بکات تا شوێنت بۆ بمێنێتەوە، یان پلانەکە بەرز بکاتەوە.'],
+  usersOverLimit: ['خطتك تسمح بـ {n} مستخدماً، وعندك {m} فعّالين. لا يستطيع الدخول إلا المدراء أولاً ثم الأقدم إنشاءً، حتى {k}. الباقون (عليهم علامة «فوق حد الخطة») لا يدخلون إلى أن توقف مستخدمين آخرين أو ترقّي الخطة. لا يُحذف شيء.', 'Your plan allows {n} users and you have {m} active. Only {k} can sign in: admins first, then the earliest made. The others (marked “Over the plan”) can’t sign in until you make other users inactive or upgrade the plan. Nothing is deleted.', 'پلانەکەت ڕێگە بە {n} بەکارهێنەر دەدات و {m} چالاکت هەیە. تەنها {k} دەتوانن بچنە ژوورەوە: سەرەتا بەڕێوەبەران، پاشان ئەوانەی زووتر دروست کراون. ئەوانی تر (نیشانەی «سەروو سنووری پلان»یان لەسەرە) ناتوانن بچنە ژوورەوە تا بەکارهێنەرانی تر ناچالاک نەکەیت یان پلانەکە بەرز نەکەیتەوە. هیچ شتێک ناسڕدرێتەوە.'],
   userOverLimit: ['فوق حد الخطة', 'Over the plan', 'سەروو سنووری پلان'],
   err_invalid_login: ['اسم المستخدم أو كلمة المرور غير صحيحة', 'Wrong username or password', 'ناوی بەکارهێنەر یان وشەی نهێنی هەڵەیە'],
   err_too_many_attempts: ['محاولات كثيرة — انتظر قليلاً ثم حاول', 'Too many attempts — wait a little and try again', 'هەوڵی زۆر — کەمێک چاوەڕێ بکە و دووبارە هەوڵ بدەرەوە'],
@@ -496,7 +496,7 @@ const BASE = {
   err_same_person: ['من نظّم السند أو التسوية لا يدققه ولا يصادقه ولا يرحّله؛ يقوم بذلك شخص آخر (فصل المهام).', 'Whoever prepared a voucher or adjustment can’t check, approve or post it; someone else does that (separate duties).', 'ئەوەی سەنەد یان ڕاستکردنەوەیەکی کۆگای ئامادە کردووە ناتوانێت وردبینی یان پەسەندی بکات یان پۆستی بکات؛ کەسێکی تر ئەوە دەکات (جیاکردنەوەی ئەرکەکان).'],
   err_demo_unavailable: ['غير متاح في النسخة التجريبية', 'Not available in the demo', 'لە وەشانی تاقیکردنەوەدا بەردەست نییە'],
   err_plan_limit_users: ['بلغت عدد المستخدمين في خطتك: المجانية مستخدم واحد، وStarter مستخدمان، وPro حتى 5، وBusiness بلا حد — راجع «الخطة والترخيص».', 'Your plan’s users are all in use: Free has 1, Starter 2, Pro up to 5 and Business has no limit. See Plan & license.', 'گەیشتیتە ژمارەی بەکارهێنەرانی پلانەکەت: بەخۆڕایی یەک، Starter دوو، Pro تا 5 و Business بێ سنوور — «پلان و مۆڵەت» ببینە.'],
-  err_plan_limit_roles: ['فصل المهام من مزايا Pro — راجع «الخطة والترخيص».', 'Separate duties is part of Pro. See Plan & license.', 'جیاکردنەوەی ئەرکەکان بەشێکە لە Pro — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_roles: ['فصل المهام يحتاج {plan} — راجع «الخطة والترخيص».', 'Separate duties needs {plan}. See Plan & license.', 'جیاکردنەوەی ئەرکەکان پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
 
   sale_return: ['مردودات مبيعات', 'Sales return', 'گەڕاوەی فرۆشتن'],
   purchase_return: ['مردودات مشتريات', 'Purchase return', 'گەڕاندنەوەی کڕین'],
@@ -572,7 +572,7 @@ const BASE = {
 
   finalAccounts: ['الحسابات الختامية', 'Final accounts', 'هەژمارە کۆتاییەکان'],
   finalAccountsNote: ['تُبنى من القيود المُرحّلة فقط، وفق تبويب النظام المحاسبي الموحد. راجعها مع محاسبك قبل اعتمادها.', 'Built from posted entries only, in the layout of the Iraqi Unified Accounting System. Review them with your accountant before relying on them.', 'تەنها لە قەیدە پۆستکراوەکان دروست دەکرێن، بەپێی ڕیزبەندیی سیستەمی ژمێریاریی یەکگرتووی عێراق. پێش پشتپێبەستن لەگەڵ ژمێریارەکەت پێیاندا بچۆرەوە.'],
-  exportNeedsPro: ['الطباعة والتصدير إلى Excel للحسابات الختامية من مزايا Pro، والعرض على الشاشة مجاني.', 'Printing and Excel export of the final accounts are part of Pro; viewing them on screen is free.', 'چاپکردنی هەژمارە کۆتاییەکان و ناردنیان بۆ Excel بەشێکن لە Pro؛ بینینیان لەسەر شاشە بەخۆڕاییە.'],
+  exportNeedsPro: ['الطباعة والتصدير إلى Excel للحسابات الختامية تحتاج {plan}، والعرض على الشاشة مجاني.', 'Printing and Excel export of the final accounts need {plan}; viewing them on screen is free.', 'چاپکردنی هەژمارە کۆتاییەکان و ناردنیان بۆ Excel پێویستیان بە {plan} هەیە؛ بینینیان لەسەر شاشە بەخۆڕاییە.'],
   showSubAccounts: ['إظهار الحسابات الفرعية', 'Show sub-accounts', 'پیشاندانی هەژمارە لاوەکییەکان'],
   asAt: ['كما في {d}', 'As at {d}', 'تا {d}'],
   less: ['ينزل:', 'Less:', 'کەم دەکرێتەوە:'],
@@ -621,6 +621,10 @@ const BASE = {
   plan_starter: ['Starter', 'Starter', 'Starter'],
   plan_pro: ['Pro', 'Pro', 'Pro'],
   plan_business: ['Business', 'Business', 'Business'],
+  // the smallest plan that includes a feature, with its price (plan-needed.ts fills {plan} in every "needs" message)
+  plan_needFrom: ['خطة {plan} ({price} د.ع في السنة) أو أكبر', 'the {plan} plan ({price} IQD a year) or a larger one', 'پلانی {plan} ({price} د.ع بۆ ساڵێک) یان گەورەتر'],
+  plan_needOnly: ['خطة {plan} ({price} د.ع في السنة)', 'the {plan} plan ({price} IQD a year)', 'پلانی {plan} ({price} د.ع بۆ ساڵێک)'],
+  err_plan_limit_feature: ['هذا يحتاج {plan} — راجع «الخطة والترخيص».', 'That needs {plan}. See Plan & license.', 'ئەمە پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   planTrialChip: ['الشهر المجاني', 'Free month', 'مانگی بەخۆڕایی'],
   yourPlan: ['خطتك', 'Your plan', 'پلانەکەت'],
   freePlanNote: ['كل الحسابات والفواتير والمخزن لشركة واحدة على حاسوب واحد، مجاناً وبلا مدة.', 'All accounting, invoices and stock for one company on one PC, free and with no time limit.', 'هەموو ژمێریاری و پسوولە و کۆگا بۆ یەک کۆمپانیا لەسەر یەک کۆمپیوتەر، بەخۆڕایی و بێ سنووری کات.'],
@@ -653,6 +657,22 @@ const BASE = {
   unlimited: ['بلا حد', 'Unlimited', 'بێ سنوور'],
   f_companies: ['الشركات', 'Companies', 'کۆمپانیاکان'],
   f_users: ['المستخدمون', 'Users', 'بەکارهێنەران'],
+  f_pcs: ['الحواسيب التي يُفعَّل عليها الترخيص', 'PCs the licence is activated on', 'ئەو کۆمپیوتەرانەی مۆڵەتیان لەسەر چالاک دەکرێت'],
+  v_onePc: ['حاسوب واحد، بلا تفعيل', 'One PC, no activation', 'یەک کۆمپیوتەر، بێ چالاککردن'],
+  v_upTo: ['حتى {n}', 'Up to {n}', 'تا {n}'],
+  f_pcsNote: ['يُفعَّل الترخيص على كل حاسوب يحفظ ملف الشركة، حتى العدد أعلاه (وقد يسمح ترخيصك بأكثر). أما الحواسيب الأخرى على شبكة المكتب فتتصل بذلك الحاسوب ولا تحتاج تفعيلاً: تُحسب مستخدمين فقط.', 'A licence is activated on each PC that keeps the company file, up to the number above (your licence may allow more). The other PCs on the office network connect to that PC and need no activation: they count only as users.', 'مۆڵەت لەسەر هەر کۆمپیوتەرێک چالاک دەکرێت کە فایلی کۆمپانیاکە هەڵدەگرێت، تا ئەو ژمارەیەی سەرەوە (لەوانەیە مۆڵەتەکەت ڕێگە بە زیاتر بدات). کۆمپیوتەرەکانی تری سەر تۆڕی نووسینگە پەیوەندی بەو کۆمپیوتەرەوە دەکەن و پێویستیان بە چالاککردن نییە: تەنها وەک بەکارهێنەر دەژمێردرێن.'],
+  pcDiesQ: ['ماذا لو تعطّل حاسوبي؟', 'What if my PC dies?', 'ئەگەر کۆمپیوتەرەکەم تێکچوو چی؟'],
+  pcDiesA: ['لا يضيع ترخيصك. على الحاسوب القديم، إن كان لا يزال يعمل، اختر «نقل الترخيص إلى حاسوب آخر»؛ وإلا فادخل إلى my.qasaerp.com وحرّر الحاسوب القديم من هناك. ثم أدخل المفتاح نفسه على الحاسوب الجديد وفعّله. يُحرَّر الحاسوب فوراً مرة كل {q} يوماً؛ وأي نقل آخر ينتظر حتى تنتهي آخر مراجعة للحاسوب القديم ({m} يوماً على الأكثر)، إلا إن حرّره دعم قاصة أبكر. أما بياناتك ففي نسخك الاحتياطية: استرجع أحدثها على الحاسوب الجديد.', 'Your licence is not lost. On the old PC, if it still starts, choose “Move the licence to another PC”; otherwise sign in at my.qasaerp.com and free the old PC there. Then enter the same key on the new PC and activate it. A PC is freed at once for one move every {q} days; another move waits until the old PC’s last check-in runs out (at most {m} days), unless Qasa support frees it sooner. Your data is in your backups: restore the latest one on the new PC.', 'مۆڵەتەکەت ون نابێت. لە کۆمپیوتەرە کۆنەکە، ئەگەر هێشتا کار بکات، «گواستنەوەی مۆڵەت بۆ کۆمپیوتەرێکی تر» هەڵبژێرە؛ ئەگەرنا بچۆ ناو my.qasaerp.com و کۆمپیوتەرە کۆنەکە لەوێ ئازاد بکە. پاشان هەمان کلیل لە کۆمپیوتەرە نوێیەکەدا بنووسە و چالاکی بکە. هەر {q} ڕۆژ جارێک کۆمپیوتەرێک یەکسەر ئازاد دەکرێت؛ گواستنەوەیەکی تر چاوەڕێ دەکات تا دوایین پشکنینی کۆمپیوتەرە کۆنەکە کۆتایی دێت (زۆرترین {m} ڕۆژ)، مەگەر پشتگیریی قاسە زووتر ئازادی بکات. داتاکانت لە باکئەپەکانتدان: نوێترین باکئەپ لە کۆمپیوتەرە نوێیەکەدا بگەڕێنەرەوە.'],
+  // Settings → Office network, on the office server PC (StartWithWindows.tsx)
+  sw_title: ['تشغيل قاصة ERP مع ويندوز', 'Start Qasa with Windows', 'قاسە ERP لەگەڵ ویندۆز دەست پێبکات'],
+  sw_help: ['يفتح قاصة ERP وحده عند تشغيل ويندوز على هذا الحاسوب، فتعمل الحواسيب الأخرى دون انتظار أحد ليفتحه.', 'Qasa ERP then opens by itself when Windows starts on this PC, so the other PCs can work without waiting for someone to open it.', 'قاسە ERP خۆی دەکرێتەوە کاتێک ویندۆز لەسەر ئەم کۆمپیوتەرە دەست پێدەکات، بۆیە کۆمپیوتەرەکانی تر بێ چاوەڕوانی کەسێک کار دەکەن.'],
+  sw_store: ['يطلب ويندوز أن تشغّل هذا بنفسك: افتح إعدادات بدء التشغيل في ويندوز، وابحث عن Qasa ERP وفعّله.', 'Windows asks you to switch this on yourself: open Windows’ startup settings, find Qasa ERP and turn it on.', 'ویندۆز داوا دەکات خۆت ئەمە هەڵبکەیت: ڕێکخستنەکانی دەستپێکردنی ویندۆز بکەرەوە، Qasa ERP بدۆزەرەوە و هەڵیبکە.'],
+  sw_openSettings: ['افتح إعدادات بدء التشغيل في ويندوز', 'Open Windows’ startup settings', 'ڕێکخستنەکانی دەستپێکردنی ویندۆز بکەرەوە'],
+  sw_notOpened: ['تعذّر فتح إعدادات ويندوز. افتحها من الإعدادات ← التطبيقات ← بدء التشغيل.', 'Windows’ settings could not be opened. Open them from Settings → Apps → Startup.', 'ڕێکخستنەکانی ویندۆز نەکرانەوە. لە Settings ← Apps ← Startup بیانکەرەوە.'],
+  // the free month's last week (TrialEndBanner): once a day, for admins
+  tr_endNotice: ['ينتهي شهرك المجاني في {d}. لتبقى مزايا عملك المدفوعة، تبدأ الخطط من {plan} بسعر {price} د.ع في السنة.', 'Your free month ends on {d}. To keep the paid features of your work, plans start at {plan} for {price} IQD a year.', 'مانگە بەخۆڕاییەکەت لە {d} کۆتایی دێت. بۆ ئەوەی تایبەتمەندییە پارەدارەکانی کارەکەت بمێنن، پلانەکان لە {plan} دەست پێدەکەن بە {price} د.ع بۆ ساڵێک.'],
+  tr_endLater: ['ذكّرني غداً', 'Remind me tomorrow', 'سبەینێ بیرم بخەرەوە'],
+  plan_short: ['{plan} ({price} د.ع في السنة)', '{plan} ({price} IQD a year)', '{plan} ({price} د.ع بۆ ساڵێک)'],
   f_network: ['شبكة المكتب: عدة حواسيب على ملف الشركة نفسه', 'Office network: several PCs on one company file', 'تۆڕی نووسینگە: چەند کۆمپیوتەرێک لەسەر هەمان فایلی کۆمپانیا'],
   f_price: ['السعر في السنة', 'Price per year', 'نرخی ساڵێک'],
   v_priceYear: ['{n} د.ع', '{n} IQD', '{n} د.ع'],
@@ -685,7 +705,7 @@ const BASE = {
   v_supportPro: ['واتساب وبريد إلكتروني', 'WhatsApp and email', 'واتسئەپ و ئیمەیڵ'],
   v_supportBusiness: ['أولوية، عبر واتساب والبريد الإلكتروني', 'Priority, by WhatsApp and email', 'لەپێشینە، بە واتسئەپ و ئیمەیڵ'],
   nudgeTitle: ['عملك يكبر', 'Your business is growing', 'کارەکەت گەورە دەبێت'],
-  nudgeText: ['رحّلت {n} فاتورة مبيعات هذا الشهر. Pro يضيف فريق عمل على شبكة المكتب والتقسيط والرواتب والنسخ الاحتياطي.', 'You posted {n} sales invoices this month. Pro adds a team on the office network, installments, payroll and backups.', 'ئەم مانگە {n} پسوولەی فرۆشتنت پۆست کردووە. Pro تیمێک لەسەر تۆڕی نووسینگە، قیست، مووچە و باکئەپ زیاد دەکات.'],
+  nudgeText: ['رحّلت {n} فاتورة مبيعات هذا الشهر. {p} يضيف فريق عمل على شبكة المكتب والتقسيط والرواتب والنسخ الاحتياطي.', 'You posted {n} sales invoices this month. {p} adds a team on the office network, installments, payroll and backups.', 'ئەم مانگە {n} پسوولەی فرۆشتنت پۆست کردووە. {p} تیمێک لەسەر تۆڕی نووسینگە، قیست، مووچە و باکئەپ زیاد دەکات.'],
   seePlans: ['اعرض الخطط', 'See plans', 'پلانەکان ببینە'],
   demoLicenseNote: ['في النسخة التجريبية يمكنك تجربة Pro؛ مفاتيح الترخيص تُفعّل في برنامج ويندوز.', 'In the demo you can try Pro; license keys are activated in the Windows app.', 'لە وەشانی تاقیکردنەوەدا دەتوانیت Pro تاقی بکەیتەوە؛ کلیلی مۆڵەت لە بەرنامەی ویندۆزدا چالاک دەکرێت.'],
   e_license: ['ترخيص', 'License', 'مۆڵەتی بەرنامە'],
@@ -694,7 +714,7 @@ const BASE = {
   a_remove: ['إزالة', 'Removed', 'لابرا'],
   a_start: ['بدء', 'Started', 'دەستی پێکرد'],
   err_plan_limit: ['هذا يتجاوز حدود خطتك الحالية — راجع «الخطة والترخيص».', 'That goes beyond your current plan. See Plan & license.', 'ئەمە لە سنووری پلانەکەت زیاترە — «پلان و مۆڵەت» ببینە.'],
-  err_plan_limit_warehouses: ['الخطة المجانية تشمل مخزناً واحداً، وPro يضيف ما تحتاجه من مخازن — راجع «الخطة والترخيص».', 'The Free plan includes one warehouse; Pro adds as many as you need. See Plan & license.', 'پلانی بەخۆڕایی یەک کۆگای تێدایە و Pro هەر چەند کۆگایەک پێویستت بێت زیاد دەکات — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_warehouses: ['الخطة المجانية تشمل مخزناً واحداً، والمزيد يحتاج {plan} — راجع «الخطة والترخيص».', 'The Free plan includes one warehouse; more need {plan}. See Plan & license.', 'پلانی بەخۆڕایی یەک کۆگای تێدایە؛ بۆ زیاتر پێویستت بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   err_license_invalid: ['مفتاح الترخيص غير صحيح. انسخه كاملاً كما وصلك.', 'That license key isn’t valid. Copy it in full, exactly as you received it.', 'کلیلی مۆڵەت دروست نییە. بە تەواوی و وەک خۆی کۆپی بکە.'],
   err_license_module_missing: ['تعذّر على قاصة ERP فحص التراخيص على هذا الحاسوب: جزء من البرنامج لم يُحمَّل. المفتاح ليس السبب. ثبّت قاصة ERP من جديد، وإن بقي الأمر ثبّت Microsoft Visual C++ Redistributable (x64) ثم افتح البرنامج مرة أخرى.', 'Qasa ERP cannot check licences on this PC: a part of the program did not load. The key is not the cause. Install Qasa ERP again; if it stays, install Microsoft Visual C++ Redistributable (x64) and open the app again.', 'قاسە ERP ناتوانێت لەسەر ئەم کۆمپیوتەرە مۆڵەتەکان بپشکنێت: بەشێکی بەرنامەکە بار نەبوو. کلیلەکە هۆکار نییە. قاسە ERP دووبارە دابمەزرێنە؛ ئەگەر مایەوە، Microsoft Visual C++ Redistributable (x64) دابمەزرێنە و بەرنامەکە دووبارە بکەرەوە.'],
   err_license_expired: ['انتهت مدة هذا الترخيص — اطلب تجديده.', 'This license has already ended. Ask us for a renewal.', 'ماوەی ئەم مۆڵەتە تەواو بووە — داوای نوێکردنەوە بکە.'],
@@ -793,8 +813,8 @@ const BASE = {
   // the office network (Settings)
   netTitle: ['شبكة المكتب', 'Office network', 'تۆڕی نووسینگە'],
   netHelp: ['يمكن لحواسيب أخرى في المكتب العمل على ملف هذه الشركة في الوقت نفسه، كل شخص باسم مستخدمه. يبقى الملف على هذا الحاسوب، فأبقِه يعمل وقاصة ERP مفتوحاً أثناء عمل الآخرين.', 'Other PCs in the office can work on this company file at the same time, each person with their own user. The file stays on this PC: keep it on, with Qasa ERP open, while others work.', 'کۆمپیوتەرەکانی تری نووسینگە دەتوانن لە هەمان کاتدا لەسەر فایلی ئەم کۆمپانیایە کار بکەن، هەر کەسێک بە بەکارهێنەری خۆی. فایلەکە لەسەر ئەم کۆمپیوتەرە دەمێنێتەوە: کاتێک ئەوانی تر کار دەکەن، ئەم کۆمپیوتەرە مەکوژێنەوە و قاسە ERP بە کراوەیی بهێڵەوە.'],
-  netOfficial: ['شبكة المكتب جزء من Pro في تطبيق قاصة ERP لويندوز.', 'The office network comes with Pro in the Qasa ERP app for Windows.', 'تۆڕی نووسینگە بەشێکە لە Pro لە بەرنامەی قاسە ERP بۆ ویندۆز.'],
-  netNeedsPro: ['تحتاج شبكة المكتب إلى خطة Starter أو Pro أو Business.', 'The office network needs the Starter, Pro or Business plan.', 'تۆڕی نووسینگە پێویستی بە پلانی Starter، Pro یان Business هەیە.'],
+  netOfficial: ['شبكة المكتب تأتي مع {plan} في تطبيق قاصة ERP لويندوز.', 'The office network comes with {plan} in the Qasa ERP app for Windows.', 'تۆڕی نووسینگە لەگەڵ {plan} لە بەرنامەی قاسە ERP بۆ ویندۆز دێت.'],
+  netNeedsPro: ['تحتاج شبكة المكتب إلى {plan}.', 'The office network needs {plan}.', 'تۆڕی نووسینگە پێویستی بە {plan} هەیە.'],
   netNeedsSignIn: ['شغّل «تسجيل الدخول» أولاً في صفحة المستخدمين: على الشبكة يدخل كل شخص باسمه وكلمة مروره.', 'First switch on sign-in on the Users page: on the network, everyone signs in with their own user and password.', 'سەرەتا «چوونەژوورەوە» لە پەڕەی بەکارهێنەران هەڵبکە: لەسەر تۆڕ، هەر کەسێک بە بەکارهێنەر و وشەی نهێنیی خۆی دەچێتە ژوورەوە.'],
   netTurnOn: ['تشغيل شبكة المكتب', 'Switch on the office network', 'هەڵکردنی تۆڕی نووسینگە'],
   netTurnOff: ['إيقاف شبكة المكتب', 'Switch off the office network', 'کوژاندنەوەی تۆڕی نووسینگە'],
@@ -812,17 +832,17 @@ const BASE = {
   netSignedIn: ['مسجّلو الدخول الآن: {n}', 'Signed in now: {n}', 'ئێستا لە ژوورەوەن: {n}'],
   err_network_needs_signin: ['شبكة المكتب تحتاج «تسجيل الدخول» مفعّلاً، ولا يمكن إيقافه ما دامت الشبكة تعمل.', 'The office network needs sign-in switched on, and sign-in can’t be switched off while the network is on.', 'تۆڕی نووسینگە پێویستی بەوەیە «چوونەژوورەوە» هەڵکرابێت، و تا تۆڕەکە کار بکات «چوونەژوورەوە» ناکوژێنرێتەوە.'],
   err_network_port_busy: ['برنامج آخر على هذا الحاسوب يستخدم منفذ شبكة المكتب (47420). أغلقه ثم حاول مجدداً.', 'Another program on this PC uses the office network’s port (47420). Close it and try again.', 'بەرنامەیەکی تر لەسەر ئەم کۆمپیوتەرە پۆرتی تۆڕی نووسینگە (47420) بەکاردەهێنێت. دایبخە و دووبارە هەوڵ بدەرەوە.'],
-  err_plan_limit_officeNetwork: ['شبكة المكتب من مزايا Pro — راجع «الخطة والترخيص».', 'The office network is part of Pro. See Plan & license.', 'تۆڕی نووسینگە بەشێکە لە Pro — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_officeNetwork: ['شبكة المكتب تحتاج {plan} — راجع «الخطة والترخيص».', 'The office network needs {plan}. See Plan & license.', 'تۆڕی نووسینگە پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   a_network_on: ['تشغيل شبكة المكتب', 'Office network switched on', 'تۆڕی نووسینگە هەڵکرا'],
   a_network_off: ['إيقاف شبكة المكتب', 'Office network switched off', 'تۆڕی نووسینگە کوژایەوە'],
   // backups (Settings)
   bkTitle: ['النسخ الاحتياطية', 'Backups', 'باکئەپەکان'],
   bkHelp: ['نسخة من ملف الشركة كل يوم في مجلد تختاره. اختر مجلد OneDrive أو Google Drive أو قرص USB لتبقى نسخة سليمة حتى لو تعطّل هذا الحاسوب.', 'A copy of the company file every day, in a folder you choose. Pick a OneDrive, Google Drive or USB folder, so a copy stays safe even if this PC fails.', 'هەموو ڕۆژێک کۆپییەکی فایلی کۆمپانیا لەو بوخچەیەدا دادەنرێت کە هەڵیدەبژێریت. بوخچەیەکی OneDrive یان Google Drive یان USB هەڵبژێرە، تا ئەگەر ئەم کۆمپیوتەرە تێکچوو کۆپییەکی سەلامەت بمێنێت.'],
-  bkOfficial: ['النسخ الاحتياطي التلقائي جزء من Pro في تطبيق قاصة ERP لويندوز.', 'Automatic backups come with Pro in the Qasa ERP app for Windows.', 'باکئەپی خۆکار بەشێکە لە Pro لە بەرنامەی قاسە ERP بۆ ویندۆز.'],
+  bkOfficial: ['النسخ الاحتياطي التلقائي يأتي مع {plan} في تطبيق قاصة ERP لويندوز.', 'Automatic backups come with {plan} in the Qasa ERP app for Windows.', 'باکئەپی خۆکار لەگەڵ {plan} لە بەرنامەی قاسە ERP بۆ ویندۆز دێت.'],
   // the same in a browser: it has no File menu, and the file is on the PC that runs Qasa ERP
   bkManualBrowser: ['ملف الشركة على الحاسوب الذي يعمل عليه قاصة ERP: يُنسخ من هناك، في تطبيق ويندوز، من قائمة «ملف» ← «فتح مجلد البيانات».', 'The company file is on the PC that runs Qasa ERP. It is copied there, in the Windows app: File → Open data folder.', 'فایلی کۆمپانیا لەسەر ئەو کۆمپیوتەرەیە کە قاسە ERP ی لەسەر کار دەکات. لەوێ کۆپی دەکرێت، لە بەرنامەی ویندۆز: «فایل» ← «کردنەوەی بوخچەی داتا».'],
   bkManual: ['ويمكنك دائماً نسخ ملف الشركة بنفسك: قائمة «ملف» ← «فتح مجلد البيانات».', 'You can always copy the company file yourself: File → Open data folder.', 'هەمیشە دەتوانیت فایلی کۆمپانیا خۆت کۆپی بکەیت: «فایل» ← «کردنەوەی بوخچەی داتا».'],
-  bkNeedsPro: ['النسخ التلقائي اليومي يحتاج خطة Starter أو Pro أو Business. أما «احفظ نسخة احتياطية الآن» واسترجاع النسخ فمتاحان في كل الخطط.', 'Automatic daily backups need the Starter, Pro or Business plan. Save a backup now and restoring copies work on every plan.', 'باکئەپی خۆکاری ڕۆژانە پێویستی بە پلانی Starter، Pro یان Business هەیە. «ئێستا باکئەپێک پاشەکەوت بکە» و گەڕاندنەوەی کۆپییەکان لە هەموو پلانەکاندا کار دەکەن.'],
+  bkNeedsPro: ['النسخ التلقائي اليومي يحتاج {plan}. أما «احفظ نسخة احتياطية الآن» واسترجاع النسخ فمتاحان في كل الخطط.', 'Automatic daily backups need {plan}. Save a backup now and restoring copies work on every plan.', 'باکئەپی خۆکاری ڕۆژانە پێویستی بە {plan} هەیە. «ئێستا باکئەپێک پاشەکەوت بکە» و گەڕاندنەوەی کۆپییەکان لە هەموو پلانەکاندا کار دەکەن.'],
   bkFolder: ['المجلد', 'Folder', 'بوخچە'],
   bkChooseFolder: ['اختيار المجلد…', 'Choose folder…', 'هەڵبژاردنی بوخچە…'],
   bkKeep: ['الاحتفاظ بآخر', 'Keep the last', 'هێشتنەوەی دوایین'],
@@ -841,7 +861,7 @@ const BASE = {
   bkRestarting: ['جارٍ الاسترجاع… يُعاد تشغيل قاصة ERP.', 'Restoring… Qasa ERP restarts.', 'گەڕاندنەوە… قاسە ERP دەستپێدەکاتەوە.'],
   a_backup: ['نسخة احتياطية', 'Backed up', 'باکئەپ کرا'],
   a_restore: ['استرجاع نسخة', 'Backup restored', 'باکئەپ گەڕێندرایەوە'],
-  err_plan_limit_cloudBackup: ['النسخ إلى السحابة من مزايا Pro وBusiness — راجع «الخطة والترخيص».', 'Cloud backup comes with Pro and Business. See Plan & license.', 'باکئەپ بۆ هەور لەگەڵ Pro و Business دێت — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_cloudBackup: ['النسخ إلى السحابة يحتاج {plan} — راجع «الخطة والترخيص».', 'Cloud backup needs {plan}. See Plan & license.', 'باکئەپ بۆ هەور پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   err_backup_failed: ['تعذر إنشاء النسخة. تأكد أن المجلد موجود ويمكن الكتابة فيه.', 'The backup couldn’t be made. Check that the folder exists and can be written to.', 'باکئەپەکە نەکرا. دڵنیابە بوخچەکە هەیە و دەکرێت تێیدا بنووسرێت.'],
   err_backup_invalid: ['هذا الملف ليس نسخة سليمة من ملف شركة قاصة ERP يمكن لهذا الإصدار فتحها.', 'That file isn’t a sound Qasa ERP company file that this version can open.', 'ئەو فایلە کۆپییەکی سەلامەتی فایلی کۆمپانیای قاسە ERP نییە کە ئەم وەشانە بتوانێت بیکاتەوە.'],
   // year-end closing
@@ -864,13 +884,13 @@ const BASE = {
   ye_done: ['أُقفلت السنة', 'The year is closed', 'ساڵەکە داخرا'],
   ye_reopened: ['أُعيد فتح السنة', 'The year is reopened', 'ساڵەکە کرایەوە'],
   ye_none: ['لا توجد قيود مرحّلة بعد.', 'No posted entries yet.', 'هێشتا هیچ قەیدێکی پۆستکراو نییە.'],
-  bl_plan_limit: ['إقفال السنة من مزايا Pro.', 'Year-end closing is part of Pro.', 'داخستنی ساڵ بەشێکە لە Pro.'],
+  bl_plan_limit: ['إقفال السنة يحتاج {plan}.', 'Year-end closing needs {plan}.', 'داخستنی ساڵ پێویستی بە {plan} هەیە.'],
   bl_year_not_ended: ['تُقفل السنة بعد انتهائها في {d}.', 'It can be closed after it ends on {d}.', 'دوای کۆتایی هاتنی لە {d} دادەخرێت.'],
   bl_close_previous_year_first: ['أقفل السنة {y} أولاً.', 'Close {y} first.', 'سەرەتا ساڵی {y} دابخە.'],
   bl_unfinished_entries: ['{n} من السندات والقيود لم تُصادق بعد: صادِقها أو احذفها.', '{n} vouchers or entries are not approved yet: approve or delete them.', '{n} سەنەد یان قەید هێشتا پەسەند نەکراون: پەسەندیان بکە یان بیانسڕەوە.'],
   bl_unfinished_documents: ['{n} من الفواتير والمستندات لا تزال مسودة: رحّلها أو احذفها.', '{n} invoices or documents are still drafts: post or delete them.', '{n} پسوولە یان بەڵگە هێشتا ڕەشنووسن: پۆستیان بکە یان بیانسڕەوە.'],
   bl_nothing_to_close: ['لا توجد إيرادات أو مصروفات لإقفالها.', 'There are no revenues or expenses to close.', 'هیچ داهات یان خەرجییەک نییە بۆ داخستن.'],
-  err_plan_limit_yearEnd: ['إقفال السنة من مزايا Pro — راجع «الخطة والترخيص».', 'Year-end closing is part of Pro. See Plan & license.', 'داخستنی ساڵ بەشێکە لە Pro — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_yearEnd: ['إقفال السنة يحتاج {plan} — راجع «الخطة والترخيص».', 'Year-end closing needs {plan}. See Plan & license.', 'داخستنی ساڵ پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   err_year_closed: ['هذه السنة مُقفلة.', 'That year is already closed.', 'ئەو ساڵە پێشتر داخراوە.'],
   err_year_not_ended: ['لم تنتهِ هذه السنة بعد.', 'That year hasn’t ended yet.', 'ئەو ساڵە هێشتا کۆتایی نەهاتووە.'],
   err_close_previous_year_first: ['أقفل السنة السابقة أولاً.', 'Close the earlier year first.', 'سەرەتا ساڵی پێشوو دابخە.'],
@@ -913,7 +933,7 @@ const BASE = {
   dbOnFile: ['ملف على هذا الحاسوب', 'A file on this PC', 'فایلێک لەسەر ئەم کۆمپیوتەرە'],
   dbOnServer: ['على خادم قاعدة بيانات', 'On a database server', 'لەسەر سێرڤەری بنکەدراوە'],
   dbHelp: ['بيانات الشركة في ملف على هذا الحاسوب. مع خطة Business يمكن أن تكون على خادم MariaDB أو MySQL خاص بشركتك (MariaDB 10.6 أو أحدث، MySQL 8.0.16 أو أحدث)، مع نسخه الاحتياطية ورعايته. يعمل حاسوب واحد على الخادم، وتتصل الحواسيب الأخرى به عبر شبكة المكتب كما الآن.', 'The company’s data is in a file on this PC. With the Business plan it can live on your company’s own MariaDB or MySQL server instead (MariaDB 10.6 or newer, MySQL 8.0.16 or newer), with that server’s backups and care. One PC works on the server; the other PCs connect to it through the office network, as now.', 'داتای کۆمپانیا لە فایلێکدایە لەسەر ئەم کۆمپیوتەرە. بە پلانی Business دەکرێت لەسەر سێرڤەری تایبەتی کۆمپانیاکەت بێت (MariaDB 10.6 یان نوێتر، MySQL 8.0.16 یان نوێتر)، لەگەڵ باکئەپ و چاودێریی ئەو سێرڤەرە. یەک کۆمپیوتەر لەسەر سێرڤەرەکە کار دەکات؛ کۆمپیوتەرەکانی تر وەک ئێستا لە ڕێگەی تۆڕی نووسینگەوە پەیوەندی پێوە دەکەن.'],
-  dbNeedsBusiness: ['يحتاج خادم قاعدة البيانات إلى خطة Business.', 'A database server needs the Business plan.', 'سێرڤەری بنکەدراوە پێویستی بە پلانی Business هەیە.'],
+  dbNeedsBusiness: ['يحتاج خادم قاعدة البيانات إلى {plan}.', 'A database server needs {plan}.', 'سێرڤەری بنکەدراوە پێویستی بە {plan} هەیە.'],
   dbMoveOpen: ['نقل الشركة إلى خادم قاعدة بيانات…', 'Move the company to a database server…', 'گواستنەوەی کۆمپانیا بۆ سێرڤەری بنکەدراوە…'],
   dbFormHelp: ['أنشئ على الخادم قاعدة بيانات فارغة خاصة بقاصة ERP، ومستخدماً له كل الصلاحيات عليها وحدها. تُحفظ كلمة المرور على هذا الحاسوب محميةً لمستخدم ويندوز هذا.', 'On the server, create an empty database just for Qasa ERP, and a user with all rights on that database only. The password is kept on this PC, protected for this Windows user.', 'لەسەر سێرڤەرەکە بنکەدراوەیەکی بەتاڵ تەنها بۆ قاسە ERP دروست بکە، و بەکارهێنەرێک کە هەموو مافەکانی تەنها لەسەر ئەو بنکەدراوەیە هەبێت. وشەی نهێنی لەسەر ئەم کۆمپیوتەرە هەڵدەگیرێت، پارێزراو بۆ ئەم بەکارهێنەرەی ویندۆز.'],
   dbHost: ['عنوان الخادم', 'Server address', 'ناونیشانی سێرڤەر'],
@@ -969,7 +989,7 @@ const BASE = {
   err_already_on_server: ['الشركة على خادم قاعدة بيانات بالفعل.', 'The company is on a database server already.', 'کۆمپانیاکە پێشتر لەسەر سێرڤەری بنکەدراوەیە.'],
   err_not_on_server: ['الشركة ليست على خادم قاعدة بيانات.', 'The company isn’t on a database server.', 'کۆمپانیاکە لەسەر سێرڤەری بنکەدراوە نییە.'],
   err_database_not_checked: ['افحص الخادم مرة أخرى.', 'Check the server again.', 'دووبارە سێرڤەرەکە بپشکنە.'],
-  err_plan_limit_databaseServer: ['خادم قاعدة البيانات من مزايا Business — راجع «الخطة والترخيص».', 'A database server is part of Business. See Plan & license.', 'سێرڤەری بنکەدراوە بەشێکە لە Business — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_databaseServer: ['خادم قاعدة البيانات يحتاج {plan} — راجع «الخطة والترخيص».', 'A database server needs {plan}. See Plan & license.', 'سێرڤەری بنکەدراوە پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   err_restore_on_server: ['الشركة على خادم قاعدة بيانات، والاسترجاع يعيد ملف شركة: أعد الشركة أولاً إلى ملف على هذا الحاسوب (الإعدادات ← قاعدة بيانات الشركة).', 'The company is on a database server, and a restore puts back a company file: first move the company back to a file on this PC (Settings → Company database).', 'کۆمپانیاکە لەسەر سێرڤەری بنکەدراوەیە و گەڕاندنەوە فایلێکی کۆمپانیا دادەنێتەوە: سەرەتا کۆمپانیاکە بگەڕێنەرەوە بۆ فایلێک لەسەر ئەم کۆمپیوتەرە (ڕێکخستنەکان ← بنکەدراوەی کۆمپانیا).'],
   err_database_unavailable: ['خادم قاعدة البيانات لا يجيب الآن. تأكد من الخادم والشبكة، ثم حاول مجدداً.', 'The database server doesn’t answer right now. Check the server and the network, then try again.', 'سێرڤەری بنکەدراوە ئێستا وەڵام ناداتەوە. سێرڤەر و تۆڕەکە بپشکنە، پاشان دووبارە هەوڵ بدەرەوە.'],
   err_db_host: ['اكتب عنوان الخادم، مثل 192.168.1.30 أو db.example.com.', 'Enter the server’s address, like 192.168.1.30 or db.example.com.', 'ناونیشانی سێرڤەرەکە بنووسە، وەک 192.168.1.30 یان db.example.com.'],
@@ -988,8 +1008,8 @@ const BASE = {
   // installment sales (Pro)
   insHelp: ['عقود البيع بالتقسيط: جدول أقساط لكل عقد، وكفيل، واستلام الأقساط بسند قبض، ومتابعة المتأخر منها.', 'Installment sale contracts: a schedule for each, a guarantor, installments collected with a receipt voucher, and what is overdue.', 'گرێبەستەکانی فرۆشتن بە قیست: خشتەی قیست بۆ هەر یەکێکیان، کەفیل، وەرگرتنی قیست بە سەنەدی وەرگرتن، و بەدواداچوونی دواکەوتووەکان.'],
   insNew: ['عقد تقسيط جديد', 'New installment contract', 'گرێبەستی قیستی نوێ'],
-  insOfficial: ['البيع بالتقسيط جزء من Pro في تطبيق قاصة ERP لويندوز.', 'Installment sales come with Pro in the Qasa ERP app for Windows.', 'فرۆشتن بە قیست بەشێکە لە Pro لە بەرنامەی قاسە ERP بۆ ویندۆز.'],
-  insNeedsPro: ['العقود الجديدة تحتاج خطة Starter أو Pro أو Business. العقود الموجودة تبقى تعمل، واستلام أقساطها متاح دائماً.', 'New contracts need the Starter, Pro or Business plan. Existing contracts keep working, and their installments can always be collected.', 'گرێبەستی نوێ پێویستی بە پلانی Starter، Pro یان Business هەیە. گرێبەستە هەبووەکان کار دەکەن، و وەرگرتنی قیستەکانیان هەمیشە بەردەستە.'],
+  insOfficial: ['البيع بالتقسيط يأتي مع {plan} في تطبيق قاصة ERP لويندوز.', 'Installment sales come with {plan} in the Qasa ERP app for Windows.', 'فرۆشتن بە قیست لەگەڵ {plan} لە بەرنامەی قاسە ERP بۆ ویندۆز دێت.'],
+  insNeedsPro: ['العقود الجديدة تحتاج {plan}. العقود الموجودة تبقى تعمل، واستلام أقساطها متاح دائماً.', 'New contracts need {plan}. Existing contracts keep working, and their installments can always be collected.', 'گرێبەستی نوێ پێویستی بە {plan} هەیە. گرێبەستە هەبووەکان کار دەکەن، و وەرگرتنی قیستەکانیان هەمیشە بەردەستە.'],
   activeContracts: ['عقود نشطة', 'Active contracts', 'گرێبەستی چالاک'],
   dueWeek: ['أقساط هذا الأسبوع', 'Due this week', 'قیستی ئەم هەفتەیە'],
   overdueTile: ['أقساط متأخرة', 'Overdue', 'قیستی دواکەوتوو'],
@@ -1084,7 +1104,7 @@ const BASE = {
   err_amount_over_remaining: ['المبلغ أكبر من المتبقي على العقد.', 'The amount is more than is left on the contract.', 'بڕەکە زیاترە لەوەی لەسەر گرێبەستەکە ماوە.'],
   err_date_before_contract: ['التاريخ قبل تاريخ العقد.', 'The date is before the contract date.', 'بەروارەکە پێش بەرواری گرێبەستە.'],
   err_amount_invalid: ['المبلغ غير صحيح.', 'The amount isn’t valid.', 'بڕەکە دروست نییە.'],
-  err_plan_limit_installments: ['البيع بالتقسيط من مزايا Pro — راجع «الخطة والترخيص».', 'Installment sales are part of Pro. See Plan & license.', 'فرۆشتن بە قیست بەشێکە لە Pro — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_installments: ['البيع بالتقسيط يحتاج {plan} — راجع «الخطة والترخيص».', 'Installment sales need {plan}. See Plan & license.', 'فرۆشتن بە قیست پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   err_installment_contract_is_permanent: ['شروط العقد وجدوله وسندات قبضه لا تتغير؛ يمكن إلغاؤه فقط.', 'A contract’s terms, schedule and receipts don’t change; it can only be cancelled.', 'مەرج و خشتە و سەنەدەکانی گرێبەست ناگۆڕدرێن؛ تەنها دەکرێت هەڵبوەشێنرێتەوە.'],
   err_party_inactive: ['هذا الزبون أو المجهز موقوف.', 'That customer or supplier is switched off.', 'ئەم کڕیار یان دابینکەرە ناچالاک کراوە.'],
   a_collect: ['استلام قسط', 'Installment collected', 'قیست وەرگیرا'],
@@ -1140,10 +1160,12 @@ export function makeI18n(lang: Lang, digits: DigitStyle, setLang: (l: Lang) => v
   const ltr = (text: string) => (rtl ? ltrIsolate(text) : text);
   const signed = (text: string, number = text) => (hasLeadingSign(number) ? ltr(text) : text);
   const plus = (text: string, value: number, opts?: { plus?: boolean }) => (opts?.plus && value > 0 ? '+' + text : text);
-  // a text of a count reads right for one ("1 item", not "1 items") and, in Arabic, for two (the dual): see i18n/counts.ts
+  // a text of a count reads right for one ("1 item", not "1 items") and, in Arabic, for two (the dual) and for 3 to 10
+  // (the plural, "5 أيام"): see i18n/counts.ts
   const form = (key: Key, vars?: Record<string, string | number>): string => {
     const n = vars ? countOf(vars[COUNT_VAR[key] ?? 'n']) : undefined;
     if (n === 2 && lang === 'ar' && AR_DUAL[key]) return AR_DUAL[key];
+    if (n !== undefined && lang === 'ar' && AR_FEW[key] && arPlural(n) === 'few') return AR_FEW[key];
     const one = `${key}__one`;
     if (n === 1 && isKey(one)) return D[one][index] ?? D[one][1];
     return D[key][index] ?? D[key][1];

@@ -6,6 +6,7 @@ import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { OPEN_STAGES, pipelineApi, type DealInput, type DealView, type PipelineSummaryView, type Stage } from '../industry/pipeline-api.ts';
 import { quotesApi } from '../industry/quotes-api.ts';
 import { href } from '../router.ts';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * متابعة المبيعات (Pro): the sales pipeline as a board — a column per stage from lead to negotiating, cards you drag (or
@@ -40,7 +41,7 @@ export function Pipeline() {
   useEffect(() => { void loadSummary(); }, []);
   const refresh = () => { deals.reload(); void loadSummary(); };
 
-  if (absent) return <div className="alert info">{t('pl_notAvailable')}</div>;
+  if (absent) return <div className="alert info"><PlanNote k="pl_notAvailable" /></div>;
 
   async function move(d: DealView, stage: Stage) {
     if (stage === d.stage) return;
@@ -58,7 +59,7 @@ export function Pipeline() {
   return (
     <div className="stack">
       <p className="muted" style={{ margin: 0 }}>{t('pl_help')}</p>
-      {s && !s.available && <div className="alert">{t('pl_needsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {s && !s.available && <div className="alert"><PlanNote k="pl_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       {s && (
         <div className="grid-4">
           <div className="card pad tile"><div className="label">{t('pl_tileOpen')}</div><div className="value num">{i18n.int(s.open)}</div><div className="small muted num">{money2(i18n, s.openValue)}</div></div>

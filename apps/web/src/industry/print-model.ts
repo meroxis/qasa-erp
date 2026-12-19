@@ -363,7 +363,7 @@ export function sampleModel(doc: PrintDoc, lang: Lang = 'ar', source: SampleSour
       // as entryModel builds a real voucher: the party by name only
       party: sale.party && { name: sale.party.name, code: null, phone: null, address: null },
       accountLines: [
-        { accountCode: '1811', accountName: names('الصندوق الرئيسي', 'Main safe', 'قاسەی سەرەکی'), description: '', debit: 85_000, credit: 0 },
+        { accountCode: '1811', accountName: names('القاصة الرئيسية', 'Main safe', 'قاسەی سەرەکی'), description: '', debit: 85_000, credit: 0 },
         { accountCode: '1611', accountName: names('العملاء', 'Customers', 'کڕیاران'), description: '', debit: 0, credit: 85_000 }
       ],
       subtotal: 85_000, discount: 0, total: 85_000, baseTotal: 1_207_000, verifyInvoiceId: null,

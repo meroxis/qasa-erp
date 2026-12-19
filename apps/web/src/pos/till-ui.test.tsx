@@ -6,7 +6,8 @@ import { DEFAULT_PREFS, padPress, readPrefs, writePrefs, TILL_PREFS_KEY } from '
 import * as feedback from './feedback.ts';
 import { DEFAULT_SCALE, hexBytes, parseScaleText, readScaleSettings, validPattern } from './scale.ts';
 import { PaymentPanel, type PaySummary } from './PaymentPanel.tsx';
-import { Keypad, ShortcutsHelp, TILL_KEYS } from './Dialogs.tsx';
+import { askBeforeClear, ClearDialog, Keypad, ShortcutsHelp, TILL_KEYS } from './Dialogs.tsx';
+import { protectTill, tillProtected, type SupervisorRules } from './rules-api.ts';
 import { CartLines } from './Cart.tsx';
 import { TILL_UI_TEXT } from '../i18n/till-ui.ts';
 import { tillPart, tillSource } from '../till-source.ts';
@@ -285,12 +286,131 @@ describe('a return at the till (2.0.0)', () => {
     expect(dialog).toContain('await p.ask({ invoiceId: sale.id, lines: picked })');
     // sent once (send-once.ts, through posApi.giveBack): the same return again goes with the same key and approval
     expect(dialog).toContain('posApi.giveBack(p.shiftId, { invoiceId: sale.id, lines: picked, ...(approvals ? { approvals } : {}) })');
-    expect(dialog).toContain('posApi.findSale(p.shiftId, q.trim())');
+    expect(dialog).toContain('posApi.findSale(p.shiftId, toWesternDigits(q).trim())');
   });
 
   it('only lets back what is left of each line', async () => {
     const { returnable } = await import('./TillReturn.tsx');
     expect(returnable({ lines: [{ lineNo: 1, qtyMilli: 3_000, returnedQtyMilli: 1_000 }, { lineNo: 2, qtyMilli: 1_000, returnedQtyMilli: 1_000 }] } as never))
       .toEqual([{ lineNo: 1, leftMilli: 2_000 }, { lineNo: 2, leftMilli: 0 }]);
+  });
+});
+
+describe('the next customer after a dollar sale (2.0.2)', () => {
+  it('goes back to dinars whenever the basket is cleared: after a sale, a hold, a delivery or F4', () => {
+    const register = tillPart('Register.tsx');
+    const clearNow = register.slice(register.indexOf('const clearNow = () => {'), register.indexOf('focusSearch();\n  };', register.indexOf('const clearNow = () => {')));
+    expect(clearNow).toContain("setCart([]);");
+    expect(clearNow).toContain("setCurrency('IQD');");
+  });
+
+  it('a dollar basket held and brought back keeps its changed or approved prices (the till went to dinars meanwhile)', () => {
+    const register = tillPart('Register.tsx');
+    const resume = register.slice(register.indexOf('const resume = (id: string) => {'), register.indexOf('focusSearch();\n  };', register.indexOf('const resume = (id: string) => {')));
+    // the held unit prices go back on the lines as they were
+    expect(resume).toContain('unitPrice: l.unitPrice');
+    // and the prices effect is told to leave them once, only when it will really run (currency or rate changed)
+    expect(resume).toContain("const repriced = basket.currency !== currency || priceRateFor(basket.currency, heldRateX100, settings?.defaultRateX100) !== priceRate;");
+    expect(resume).toContain('if (repriced) { resumedDiscount.current = basket.discount; resumedPrices.current = true; } else setDiscount(basket.discount);');
+    const effect = register.slice(register.indexOf('if (resumedPrices.current) resumedPrices.current = false;'));
+    expect(effect.slice(0, 260)).toMatch(/^if \(resumedPrices\.current\) resumedPrices\.current = false;\s+else setCart\(/);
+    expect(effect.slice(0, 400)).toContain('}, [currency, priceRate]);');
+  });
+});
+
+describe('F4 / Clear asks first (2.0.2)', () => {
+  it('asks "Clear N items?" only for two lines or more', () => {
+    expect(askBeforeClear(0)).toBe(false);
+    expect(askBeforeClear(1)).toBe(false);
+    expect(askBeforeClear(2)).toBe(true);
+    expect(askBeforeClear(12)).toBe(true);
+  });
+
+  it('shows the question in the till\u2019s dialog, Enter on the focused Clear button, Esc or Cancel back, in three languages', () => {
+    const en = wrap(<ClearDialog lines={3} onYes={() => {}} onClose={() => {}} />);
+    expect(en).toContain('Clear 3 items?');
+    expect(en).toMatch(/<button type="submit" class="btn danger pos-touch"[^>]*autofocus/i);
+    expect(en).toContain('Cancel');
+    expect(wrap(<ClearDialog lines={3} onYes={() => {}} onClose={() => {}} />, 'ar')).toContain('تفريغ 3 أصناف؟');
+    expect(wrap(<ClearDialog lines={3} onYes={() => {}} onClose={() => {}} />, 'ku')).toContain('پاککردنەوەی 3 کاڵا؟');
+    // Arabic: the dual for 2 and the singular from 11
+    expect(wrap(<ClearDialog lines={2} onYes={() => {}} onClose={() => {}} />, 'ar')).toContain('تفريغ صنفين؟');
+    expect(wrap(<ClearDialog lines={12} onYes={() => {}} onClose={() => {}} />, 'ar')).toContain('تفريغ 12 صنفاً؟');
+    const register = tillPart('Register.tsx');
+    expect(register).toContain("if (askBeforeClear(cart.length)) { setDialog('clear'); return; }");
+    expect(register).toContain('onYes={() => { setDialog(null); void clearConfirmed(); }}');
+    // the supervisor's PIN for a void is still asked, after the cashier said yes
+    const confirmed = register.slice(register.indexOf('const clearConfirmed = async () => {'));
+    expect(confirmed.slice(0, 300)).toContain("supervisor.ask('void'");
+  });
+});
+
+describe('"Protect my till" (2.0.2)', () => {
+  const off: SupervisorRules = { lineDelete: false, void: false, price: false, discountPct: 0, noSale: false, refund: false, creditOver: false };
+  it('turns on the PIN for voids, refunds and deleted lines and the blind close in one go, and off again, leaving the other rules alone', () => {
+    expect(tillProtected(false, off)).toBe(false);
+    const on = protectTill(true, { ...off, price: true, discountPct: 10 });
+    expect(on).toEqual({ blindClose: true, supervisor: { ...off, price: true, discountPct: 10, void: true, refund: true, lineDelete: true } });
+    expect(tillProtected(on.blindClose, on.supervisor)).toBe(true);
+    // one rule turned off by hand: the switch shows off, the others stay on
+    expect(tillProtected(true, { ...on.supervisor, refund: false })).toBe(false);
+    expect(protectTill(false, on.supervisor)).toEqual({ blindClose: false, supervisor: { ...off, price: true, discountPct: 10 } });
+  });
+
+  it('sits at the top of the till rules with its one-line explanation, and each rule stays adjustable', () => {
+    const settings = tillPart('TillRulesSettings.tsx');
+    expect(settings).toContain("checked={tillProtected(blind, sup)}");
+    expect(settings).toContain("t('tu_protectHelp')");
+    expect(settings.indexOf("t('tu_protect')")).toBeLessThan(settings.indexOf("t('tu_rounding')"));
+    expect(settings).toContain('checked={blind} onChange={(e) => setBlind(e.target.checked)}');
+  });
+});
+
+describe('a credit receipt shows the customer\u2019s debt (2.0.2)', () => {
+  const settlement = { currency: 'IQD' as const, total: 30_000, returned: 0, received: 10_000, waiting: 0, open: 20_000, toCollect: 20_000, owed: 65_000 };
+  it('owed now is the account\u2019s figure, owed before is that less what this sale put on the account', async () => {
+    const { owedOnReceipt } = await import('./Receipt.tsx');
+    expect(owedOnReceipt({ partyId: 'p1', settlement })).toEqual({ before: 45_000, now: 65_000, currency: 'IQD' });
+    // a dollar sale: in dollars
+    expect(owedOnReceipt({ partyId: 'p1', settlement: { ...settlement, currency: 'USD', total: 5_000, received: 0, owed: 12_000 } })).toEqual({ before: 7_000, now: 12_000, currency: 'USD' });
+    // loyalty points that paid part of a dinar sale were not put on the account
+    expect(owedOnReceipt({ partyId: 'p1', settlement, loyalty: { earned: 0, redeemed: 50, value: 5_000, balance: 0 } })?.before).toBe(50_000);
+    // a customer who had paid ahead: never below zero
+    expect(owedOnReceipt({ partyId: 'p1', settlement: { ...settlement, received: 0, owed: 10_000 } })?.before).toBe(0);
+    // a cashier limited to some branches reads only part of the account: no debt figures on the customer's paper
+    expect(owedOnReceipt({ partyId: 'p1', settlement: { ...settlement, partial: true } })).toBeNull();
+    expect(owedOnReceipt({ partyId: 'p1', settlement: { ...settlement, partial: false } })).toEqual({ before: 45_000, now: 65_000, currency: 'IQD' });
+    // a cash sale, a walk-in, a kept offline receipt or a server from before: none
+    expect(owedOnReceipt({ partyId: 'p1', settlement: null })).toBeNull();
+    expect(owedOnReceipt({ partyId: null, settlement })).toBeNull();
+    expect(owedOnReceipt({ partyId: 'p1' })).toBeNull();
+    const { owed: _o, ...older } = settlement;
+    expect(owedOnReceipt({ partyId: 'p1', settlement: older })).toBeNull();
+  });
+
+  it('prints both lines on the standard receipt and under a company\u2019s own design, and sends them on WhatsApp', () => {
+    const receipt = tillPart('Receipt.tsx');
+    expect(receipt).toContain("{owed && <><div className=\"pos-r-sep\" /><OwedRows owed={owed} /></>}");
+    expect(receipt).toContain('{owed && <div className="pos-receipt pos-r-owed"><OwedRows owed={owed} /></div>}');
+    expect(receipt).toContain("receiptMessage(m, names ? m.name(names) : '', invoice, owedOnReceipt(invoice))");
+  });
+});
+
+describe('the receipt number as a barcode (2.0.2)', () => {
+  it('is Code 128 of the number, made here, and none for a receipt kept offline', async () => {
+    const { receiptBarcode, ReceiptBarcode } = await import('./Receipt.tsx');
+    const bars = receiptBarcode({ number: 'INV-2026-0042' })!;
+    expect(bars.kind).toBe('code128');
+    expect(bars.text).toBe('INV-2026-0042');
+    // a number of digits alone is still Code 128 (not EAN-13), so the scanner gives back the number itself
+    expect(receiptBarcode({ number: '202600000042' })!.kind).toBe('code128');
+    expect(receiptBarcode({ number: 'OFF-1-ABC', offlineRef: 'OFF-1-ABC' })).toBeNull();
+    expect(receiptBarcode({ number: null })).toBeNull();
+    const html = wrap(<ReceiptBarcode bars={bars} />);
+    expect(html).toContain(`viewBox="-10 0 ${bars.modules + 20} 40"`);
+    expect(html).toContain('INV-2026-0042');
+    const receipt = tillPart('Receipt.tsx');
+    expect(receipt).toContain('{bars && <ReceiptBarcode bars={bars} />}');
+    expect(receipt).not.toMatch(/https?:\/\//);
   });
 });

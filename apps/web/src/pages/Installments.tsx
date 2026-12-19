@@ -12,6 +12,7 @@ import { collectInstallmentOnce } from '../industry/returns-api.ts';
 import { PartyPicker } from '../industry/PartyPicker.tsx';
 import { printDocument } from '../industry/printing.ts';
 import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * البيع بالتقسيط (Pro): contracts that schedule what a customer owes, with a guarantor, collections posted as receipt
@@ -43,7 +44,7 @@ function whatsappNumber(phone: string): string | null {
 
 function NotAvailable() {
   const { t } = useI18n();
-  return <div className="alert info">{t('insOfficial')}</div>;
+  return <div className="alert info"><PlanNote k="insOfficial" /></div>;
 }
 
 /* ---------- list ---------- */
@@ -73,7 +74,7 @@ export function Installments() {
   return (
     <div className="stack">
       <p className="muted" style={{ margin: 0 }}>{t('insHelp')}</p>
-      {summary && !summary.available && <div className="alert">{t('insNeedsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {summary && !summary.available && <div className="alert"><PlanNote k="insNeedsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       {summary && (
         <div className="grid-4">
           {tiles.map((tile) => (
@@ -526,7 +527,7 @@ export function InstallmentEditor({ invoiceId: fromInvoice }: { invoiceId?: stri
 
   return (
     <div className="stack" style={{ maxWidth: 980 }}>
-      {summary && !summary.available && <div className="alert">{t('insNeedsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {summary && !summary.available && <div className="alert"><PlanNote k="insNeedsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       <div className="card pad stack">
         <div className="grid-2">
           <div className="field"><span>{t('customer')}</span><PartyPicker type="customer" value={partyId} options={customerOptions} onChange={(id) => { setPartyId(id); setInvoiceId(''); }} onCreated={() => customers.reload()} placeholder={t('customer')} /></div>

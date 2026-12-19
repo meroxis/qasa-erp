@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { isLang, type Lang } from '@qasa/core';
 import { Icon, LANGUAGE_NAMES, Modal } from '../components.tsx';
 import { makeI18n, useI18n, type I18n, type Key } from '../i18n.ts';
 import { displayPhone, whatsappNumber, whatsappUrl } from '../share.ts';
 import { printAlone, printDocument } from './printing.ts';
+import { choosePaperLang } from './paper-lang.ts';
 import { desktopShare, makePdf, PDF_CLASS, PRINT_KIND_OF, type PdfOutcome, type ShareKind } from './whatsapp-pdf.ts';
 
 /**
@@ -69,6 +70,13 @@ export function WhatsAppSendModal({ kind, docRef, phone: initialPhone, lang: ini
   const { t } = app;
   const [phone, setPhone] = useState(initialPhone ?? '');
   const [lang, setLang] = useState<Lang>(initialLang && isLang(initialLang) ? initialLang : app.lang);
+  // a customer's paper (and so its PDF) prints in the language picked here while the dialog is open (paper-lang.ts)
+  const paperFollows = kind === 'invoice' || kind === 'receipt' || kind === 'quote';
+  useEffect(() => {
+    if (!paperFollows) return;
+    choosePaperLang(lang);
+    return () => choosePaperLang(null);
+  }, [lang, paperFollows]);
   const written = useMemo(() => message(makeI18n(lang, app.digits, () => {}, () => {})), [message, lang, app.digits]);
   // the person's own changes to the message; a new language writes it anew
   const [edited, setEdited] = useState<string | null>(null);

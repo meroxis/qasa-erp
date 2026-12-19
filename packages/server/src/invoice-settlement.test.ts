@@ -77,7 +77,7 @@ describe('what is still open on a credit invoice', () => {
   it('is the invoice\'s own, whatever else the customer owes', async () => {
     const first = await posted({});
     const second = await posted({});
-    expect(first.settlement).toEqual({ currency: 'IQD', total: 100_000, returned: 0, received: 0, waiting: 0, open: 100_000, toCollect: 100_000, owed: 100_000, unsure: false });
+    expect(first.settlement).toEqual({ currency: 'IQD', total: 100_000, returned: 0, received: 0, waiting: 0, open: 100_000, toCollect: 100_000, owed: 100_000, unsure: false, partial: false });
     const made = await req('POST', '/api/quick-vouchers', receipt({ invoiceId: first.id }));
     expect(made.statusCode, made.body).toBe(201);
     expect(made.json()).toMatchObject({ status: 'approved', total: 40_000 });
@@ -334,8 +334,9 @@ describe('an online payment and a reader limited to a branch', () => {
     // the other branch takes 70,000 from the same customer into its own safe, naming no invoice
     expect((await req('POST', '/api/quick-vouchers', receipt({ amount: 70_000, cashAccountCode: '1831' }), s.admin)).statusCode).toBe(201);
     expect((await req('GET', `/api/parties/${customer}`, undefined, s.raz)).json().balance).toBe(100_000);
-    expect(await settlementOf(mine.id, s.raz)).toMatchObject({ received: 0, open: 100_000, toCollect: 100_000, owed: 100_000, unsure: false });
-    expect(await settlementOf(mine.id, s.admin)).toMatchObject({ received: 0, open: 30_000, toCollect: 30_000, owed: 30_000 });
+    expect(await settlementOf(mine.id, s.raz)).toMatchObject({ received: 0, open: 100_000, toCollect: 100_000, owed: 100_000, unsure: false, partial: true });
+    // 2.0.2: only the admin's figure is the whole account (a branch reader's receipt prints no debt figures)
+    expect(await settlementOf(mine.id, s.admin)).toMatchObject({ received: 0, open: 30_000, toCollect: 30_000, owed: 30_000, partial: false });
     // and 10,000 more for this very invoice, into the other branch's safe: a voucher that is not this reader's to read
     expect((await req('POST', '/api/quick-vouchers', receipt({ invoiceId: mine.id, amount: 10_000, cashAccountCode: '1831' }), s.admin)).statusCode).toBe(201);
     expect(await settlementOf(mine.id, s.raz)).toMatchObject({ received: 0, waiting: 0, open: 100_000, toCollect: 100_000, owed: 100_000 });

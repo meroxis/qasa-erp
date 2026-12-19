@@ -14,6 +14,7 @@ import type { Actor } from './auth.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 import { featureAccount } from './feature-accounts.ts';
 import { onceOnly } from './idempotency.ts';
+import { foldedLike, likeFolded } from './search-sql.ts';
 
 /**
  * Banking: the company's safes (181…), bank accounts and e-wallets (183…), moving money between them, cheques
@@ -307,8 +308,8 @@ export function listCheques(db: Db, f: ChequeFilters = {}): ChequeView[] {
   if (f.due === 'overdue') { where.push('c.due_date < ?'); params.push(today); }
   if (f.partyId) { where.push('c.party_id = ?'); params.push(f.partyId); }
   if (f.q) {
-    where.push('(c.number LIKE ? OR c.bank LIKE ? OR p.name LIKE ?)');
-    const like = `%${f.q}%`;
+    where.push(`(${foldedLike('c.number')} OR ${foldedLike('c.bank')} OR ${foldedLike('p.name')})`);
+    const like = likeFolded(f.q);
     params.push(like, like, like);
   }
   const rows = db.prepare(`SELECT c.* FROM cheques c JOIN parties p ON p.id = c.party_id

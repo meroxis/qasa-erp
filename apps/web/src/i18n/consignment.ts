@@ -10,7 +10,7 @@ export const CONSIGNMENT_TEXT = {
     'Goods a supplier leaves with you, paid for only once they sell. They sell at the till and on invoices like any item; settling what sold makes it owed to the supplier, after checking and approval.',
     'ئەو کاڵایانەی دابینکەر لای تۆی دادەنێت و تەنها دوای فرۆشتن پارەیان دەدەیت. لە خاڵی فرۆشتن و پسوولەکاندا وەک هەر کاڵایەک دەفرۆشرێن؛ یەکلاکردنەوەی ئەوەی فرۆشرا دەبێتە قەرزی دابینکەر، دوای پشکنین و پەسەندکردن.'
   ],
-  cg_planHint: ['بضاعة الأمانة متاحة في خطط Starter وPro وBusiness.', 'Consignment goods are on the Starter, Pro and Business plans.', 'کاڵای ئەمانەت لە پلانەکانی Starter و Pro و Business دایە.'],
+  cg_planHint: ['بضاعة الأمانة تحتاج {plan}.', 'Consignment goods need {plan}.', 'کاڵای ئەمانەت پێویستی بە {plan} هەیە.'],
   cg_tabSuppliers: ['المجهزون', 'Suppliers', 'دابینکەران'],
   cg_tabItems: ['المواد', 'Items', 'کاڵاکان'],
   cg_tabDocs: ['الاستلام والإرجاع', 'Receipts and returns', 'وەرگرتن و گەڕاندنەوە'],

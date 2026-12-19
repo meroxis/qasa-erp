@@ -449,6 +449,8 @@ export interface InvoiceView extends InvoiceSummary {
     owed?: number;
     /** money was received without naming an invoice, and the party owes less than its invoices lack: `open` is "at most" */
     unsure?: boolean;
+    /** 2.0.2: `owed` covers only the branches this user may read, not the party's whole account */
+    partial?: boolean;
   } | null;
   /** 1.4: a till's cash sale: the cash handed over and the change given back, when it was typed at the till */
   tender?: { paid: number; change: number };

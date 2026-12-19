@@ -1947,7 +1947,7 @@ describe('the release notes of 2.0.0 (kept as shipped: the new till, gold, whole
 describe('the release notes of 2.0.1 (kept as shipped: the header on every paper, orders that hold their items, local days; no change to the company file)', () => {
   const notes = read('apps/desktop/release-notes/2.0.1.md');
   const section = (lang: 'ar' | 'en' | 'ku') => new RegExp(`^::: ${lang}\\n([\\s\\S]*?)^:::$`, 'm').exec(notes)?.[1] ?? '';
-  const store = (JSON.parse(read('apps/desktop/store-listing.json')) as { listings: Record<'en-us' | 'ar' | 'ku-arab', { releaseNotes: string }> }).listings;
+  const store = (JSON.parse(read('apps/desktop/release-notes/store-2.0.1.json')) as { listings: Record<'en-us' | 'ar' | 'ku-arab', { releaseNotes: string }> }).listings;
   const LANGS = ['en-us', 'ar', 'ku-arab'] as const;
 
   it('has the same sections and bullets in each language', () => {
@@ -1979,6 +1979,44 @@ describe('the release notes of 2.0.1 (kept as shipped: the header on every paper
 
   it('has a release day in docs/releasing.md', () => {
     expect(read('docs/releasing.md')).toContain('## Release day for 2.0.1 ');
+  });
+});
+
+describe('the release notes of 2.0.2 (kept as shipped: the till, papers in the customer\'s language, searches, plan messages; no change to the company file)', () => {
+  const notes = read('apps/desktop/release-notes/2.0.2.md');
+  const section = (lang: 'ar' | 'en' | 'ku') => new RegExp(`^::: ${lang}\\n([\\s\\S]*?)^:::$`, 'm').exec(notes)?.[1] ?? '';
+  const store = (JSON.parse(read('apps/desktop/release-notes/store-2.0.2.json')) as { listings: Record<'en-us' | 'ar' | 'ku-arab', { releaseNotes: string }> }).listings;
+  const LANGS = ['en-us', 'ar', 'ku-arab'] as const;
+
+  it('has the same sections and bullets in each language', () => {
+    expect(section('en').split('\n').filter((l) => l.startsWith('### '))).toEqual(['### New', '### Changed', '### Fixed']);
+    const shape = (lang: 'ar' | 'en' | 'ku') => section(lang).split('\n').filter((l) => /^(### |- )/.test(l)).map((l) => l.slice(0, 2)).join('');
+    expect(shape('ar')).toBe(shape('en'));
+    expect(shape('ku')).toBe(shape('en'));
+  });
+
+  it('opens the same company file as 2.0.0 and 2.0.1, as the notes say: the schema stays 22', () => {
+    expect(notes).toContain('2.0.0, 2.0.1 and 2.0.2 open the same file');
+  });
+
+  it('names 2.0.2 first in the Store "What\'s new", with what to know when coming from 1.6.0, within 1500 characters', () => {
+    expect(LANGS.map((l) => store[l].releaseNotes.split('\n')[0])).toEqual(['Qasa ERP 2.0.2.', 'قاصة ERP 2.0.2.', 'قاسە ERP 2.0.2.']);
+    for (const lang of LANGS) {
+      const text = store[lang].releaseNotes;
+      expect(text.length, lang).toBeLessThanOrEqual(1500);
+      for (const word of ['1.6.0', '22', 'MariaDB', 'Starter', '165,000']) expect(text, `${lang} ${word}`).toContain(word);
+      expect(text.split('\n'), lang).toHaveLength(5);
+    }
+  });
+
+  it('writes Kurdish with no tatweel and no Arabic letters, and English with one apostrophe', () => {
+    const ku = section('ku') + store['ku-arab'].releaseNotes;
+    expect(ku).not.toMatch(/[ـىيك]/);
+    expect(notes + store['en-us'].releaseNotes).not.toMatch(/\w'[\w\s]/);
+  });
+
+  it('has a release day in docs/releasing.md', () => {
+    expect(read('docs/releasing.md')).toContain('## Release day for 2.0.2 ');
   });
 });
 

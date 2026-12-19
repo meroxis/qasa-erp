@@ -1,3 +1,4 @@
+import { normalizeForSearch } from '@qasa/core';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '../api.ts';
 import { Icon } from '../components.tsx';
@@ -8,7 +9,8 @@ import { showTour } from './Tour.tsx';
 
 interface Hit extends Recent { section: Key; action?: () => void }
 
-const norm = (s: string) => s.toLowerCase().normalize('NFKC').replace(/[ىي]/g, 'ی').replace(/ك/g, 'ک').replace(/[إأآ]/g, 'ا').trim();
+// the same fold as every other search: ه/ە/ھ, ي/ی/ى and ك/ک alike, no harakat (normalizeForSearch in @qasa/core)
+const norm = normalizeForSearch;
 
 /**
  * Search everything (Ctrl+K): the pages this person may open, and as they type, customers and suppliers, items (code,

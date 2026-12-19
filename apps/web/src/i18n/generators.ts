@@ -1,8 +1,8 @@
 /** Generator owners (Pro): subscribers by amps, the monthly bill, collectors and debts. Arabic, English and Kurdish (Sorani), in that order, like i18n.ts. */
 export const GEN_TEXT = {
   gen_title: ['المولدات', 'Generator', 'مۆلیدە'],
-  gen_notAvailable: ['المولدات الأهلية من مزايا Pro في نسخة ويندوز.', 'Generator owners is a Pro feature of the Windows app.', 'مۆلیدەی ئەهلی یەکێکە لە تایبەتمەندییەکانی Pro لە وەشانی ویندۆز.'],
-  gen_needsPro: ['إضافة مشتركين وإصدار فواتير الشهر تحتاج خطة Pro. الجباية تبقى تعمل دائماً.', 'Adding subscribers and billing a month need the Pro plan. Collecting always keeps working.', 'زیادکردنی بەشداربوو و دەرکردنی پسوولەی مانگ پێویستی بە پلانی Pro هەیە. کۆکردنەوەی پارە هەمیشە کار دەکات.'],
+  gen_notAvailable: ['المولدات الأهلية تأتي مع {plan} في تطبيق قاصة ERP لويندوز.', 'Generator owners comes with {plan} in the Qasa ERP app for Windows.', 'مۆلیدەی ئەهلی لەگەڵ {plan} لە بەرنامەی قاسە ERP بۆ ویندۆز دێت.'],
+  gen_needsPro: ['إضافة مشتركين وإصدار فواتير الشهر تحتاج {plan}. الجباية تبقى تعمل دائماً.', 'Adding subscribers and billing a month need {plan}. Collecting always keeps working.', 'زیادکردنی بەشداربوو و دەرکردنی پسوولەی مانگ پێویستی بە {plan} هەیە. کۆکردنەوەی پارە هەمیشە کار دەکات.'],
   gen_tabCollect: ['الجباية', 'Collect', 'کۆکردنەوەی پارە'],
   gen_tabSubscribers: ['المشتركون', 'Subscribers', 'بەشداربووان'],
   gen_tabMonths: ['فواتير الأشهر', 'Monthly bills', 'پسوولەی مانگەکان'],
@@ -131,7 +131,7 @@ export const GEN_TEXT = {
   err_gen_no_subscribers: ['لا يوجد مشتركون فعّالون لإصدار الفواتير.', 'There are no active subscribers to bill.', 'هیچ بەشداربوویەکی چالاک نییە بۆ دەرکردنی پسوولە.'],
   err_gen_run_empty: ['مجموع الفواتير صفر؛ أدخل سعر الأمبير.', 'The bills add up to nothing; enter the price per amp.', 'کۆی پسوولەکان سفرە؛ نرخی ئەمپێر بنووسە.'],
   err_gen_account_invalid: ['حساب الإيراد {c} غير صالح للقيود (اختر حساباً فرعياً من ٤).', 'Revenue account {c} can’t take entries (pick a sub-account under 4).', 'هەژماری داهاتی {c} قەید وەرناگرێت (هەژمارێکی لاوەکی لە ژێر 4 هەڵبژێرە).'],
-  err_plan_limit_generators: ['المولدات الأهلية من مزايا Pro — راجع «الخطة والترخيص».', 'Generator owners is part of Pro. See Plan & license.', 'مۆلیدەی ئەهلی بەشێکە لە Pro — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_generators: ['المولدات الأهلية تحتاج {plan} — راجع «الخطة والترخيص».', 'Generator owners needs {plan}. See Plan & license.', 'مۆلیدەی ئەهلی پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   // the audit log
   e_gen_subscriber: ['مشترك مولدة', 'Generator subscriber', 'بەشداربووی مۆلیدە'],
   e_gen_run: ['فاتورة شهر المولدة', 'Generator monthly bill', 'پسوولەی مانگی مۆلیدە'],

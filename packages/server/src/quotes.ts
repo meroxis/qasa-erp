@@ -12,6 +12,7 @@ import { createParty } from './parties.ts';
 import { getSettings } from './settings.ts';
 import type { Actor } from './auth.ts';
 import type { ApiExtension } from './routes.ts';
+import { foldedLike, likeFolded } from './search-sql.ts';
 
 /**
  * Quotations (عروض الأسعار), on every plan. A quote is a priced offer to a customer — or to someone not yet a customer,
@@ -134,8 +135,8 @@ export function listQuotes(db: Db, f: QuoteFilters = {}, today = todayIso()): Qu
   const params: string[] = [];
   if (f.partyId) { where.push('q.party_id = ?'); params.push(f.partyId); }
   if (f.q) {
-    where.push("(LOWER(q.number) LIKE ? OR LOWER(COALESCE(p.name, q.customer_name, '')) LIKE ? OR COALESCE(p.phone, '') LIKE ?)");
-    const like = `%${f.q.toLowerCase()}%`;
+    where.push(`(${foldedLike('q.number')} OR ${foldedLike("COALESCE(p.name, q.customer_name, '')")} OR ${foldedLike("COALESCE(p.phone, '')")})`);
+    const like = likeFolded(f.q);
     params.push(like, like, like);
   }
   const rows = db.prepare(`${SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY q.date DESC, q.number DESC LIMIT 1000`).all(...params) as unknown as Row[];
