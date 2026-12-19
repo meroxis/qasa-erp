@@ -1,6 +1,18 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { Db } from './db.ts';
 import { ApiReply, apiRoutes, errorResponse, type ApiExtension, type ApiRequest } from './routes.ts';
+import type { Actor } from './auth.ts';
+
+/** 2.0.2: whom each answered API call was answered for (the signed-in user, after the session was checked). */
+const ANSWERED_FOR = new WeakMap<object, Actor>();
+
+/**
+ * The user an API call of this app was answered for, once the session it carried was checked; null when it carried
+ * none, an expired or unknown one, or was not an API call. For the Pro module's count of PCs at work (network.ts).
+ */
+export function answeredActor(req: object): Actor | null {
+  return ANSWERED_FOR.get(req) ?? null;
+}
 
 /** Large enough for an Excel import of a few thousand rows and an item picture; the default (1 MB) is too small. */
 const BODY_LIMIT = 8 * 1024 * 1024;
@@ -173,7 +185,13 @@ export function buildApp(db: Db, options: {
         const request: ApiRequest = {
           params: req.params, query: req.query, body: req.body, headers: req.headers, secure: req.protocol === 'https', source: sourceOf(req)
         };
-        const result = await route.handler(request, out);
+        let result: unknown;
+        try {
+          result = await route.handler(request, out);
+        } finally {
+          const actor = (request as ApiRequest & { actor?: Actor | null }).actor;
+          if (actor) ANSWERED_FOR.set(req, actor);
+        }
         for (const [name, value] of Object.entries(out.headers)) reply.header(name, value);
         return out.sent ? reply.status(out.statusCode).send(out.payload) : result;
       }
