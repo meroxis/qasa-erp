@@ -27,7 +27,7 @@ export const FX_TEXT = {
   fx_tabRates: ['الأسعار', 'Rates', 'نرخەکان'],
   fx_tabRevaluation: ['إعادة التقييم', 'Revaluation', 'هەڵسەنگاندنەوە'],
   fx_revalHelp: [
-    'كم تساوي أرصدة الدولار (الصناديق والمصارف والزبائن والمجهزون) بالدينار بسعر اليوم، مقارنةً بقيمتها في الدفاتر. الفرق ربح أو خسارة غير محققة.',
+    'كم تساوي أرصدة الدولار (القاصات والمصارف والزبائن والمجهزون) بالدينار بسعر اليوم، مقارنةً بقيمتها في الدفاتر. الفرق ربح أو خسارة غير محققة.',
     'What your dollar balances (safes, banks, customers, suppliers) are worth in dinars at today’s rate, against their value in the books. The difference is an unrealised gain or loss.',
     'ڕەسیدە دۆلارییەکانت (قاسە، بانک، کڕیار، دابینکەر) بە نرخی ئەمڕۆ چەند دینار دەکەن، بەراورد بە بەهاکەیان لە دەفتەرەکاندا. جیاوازییەکە قازانج یان زیانێکی بەدینەهاتووە.'
   ],

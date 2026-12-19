@@ -13,7 +13,7 @@ export const TILL_TEXT = {
   tl_name: ['اسم الصندوق', 'Till name', 'ناوی سندووق'],
   tl_drawer: ['درج النقد', 'Cash drawer', 'چەکمەجەی پارە'],
   tl_drawerOff: ['لا يوجد درج', 'No drawer', 'چەکمەجە نییە'],
-  tl_drawerCash: ['يُفتح مع البيع النقدي', 'Opens on a cash sale', 'لە فرۆشتنی نەختدا دەکرێتەوە'],
+  tl_drawerCash: ['يُفتح مع البيع النقدي', 'Opens on a cash sale', 'لە فرۆشتنی نەقددا دەکرێتەوە'],
   tl_drawerHelp: ['يُفتح الدرج عبر طابعة الإيصالات المختارة في «الطابعات» على هذا الحاسوب (في برنامج ويندوز).', 'The drawer opens through the receipt printer chosen in Printers on this PC (in the Windows app).', 'چەکمەجەکە لە ڕێگەی چاپکەری پسوولەی هەڵبژێردراو لە «چاپکەرەکان» لەسەر ئەم کۆمپیوتەرە دەکرێتەوە (لە بەرنامەی ویندۆز).'],
   tl_display: ['شاشة الزبون', 'Customer screen', 'شاشەی کڕیار'],
   tl_active: ['يعمل', 'In use', 'لە کاردایە'],
@@ -37,7 +37,7 @@ export const TILL_TEXT = {
   tl_heldAtClose: ['في هذه الوردية {n} سلة معلّقة ستُحذف عند الإغلاق. أكملها أولاً إن كانت لزبائن ينتظرون.', 'This shift holds {n} baskets; they are cleared when it closes. Finish them first if customers are waiting.', 'ئەم شەفتە {n} سەبەتەی ڕاگیراوی هەیە؛ لە داخستندا دەسڕێنەوە. ئەگەر کڕیار چاوەڕێن سەرەتا تەواویان بکە.'],
 
   tl_cardWallet: ['بطاقة ومحافظ', 'Card and wallets', 'کارت و جزدانەکان'],
-  tl_cashPart: ['نقداً', 'In cash', 'بە نەخت'],
+  tl_cashPart: ['نقداً', 'In cash', 'بە نەقد'],
   tl_splitTooMuch: ['أجزاء البطاقة والمحافظ أكثر من المطلوب (أو أكثر من أربعة أجزاء).', 'The card and wallet parts are more than what is due (or more than four parts).', 'بەشەکانی کارت و جزدان لە پێویست زیاترن (یان زیاتر لە چوار بەش).'],
   tl_handed: ['دينار مدفوع', 'Dinars handed over', 'دیناری دراو'],
   tl_handedUsd: ['دولار مدفوع (أوراق)', 'Dollar notes handed over', 'دۆلاری دراو (پارەی کاغەز)'],
@@ -75,7 +75,7 @@ export const TILL_TEXT = {
   tl_scaleHelp: ['بعض الموازين تطبع السعر (بالدينار) بدل الوزن. اكتب بادئات تلك الملصقات (رقمان يبدآن بـ 2، مثل 22). البادئات الأخرى تُقرأ وزناً.', 'Some scales print the price (in dinars) instead of the weight. Type those labels’ prefixes (two digits starting with 2, such as 22). Other prefixes are read as a weight.', 'هەندێک تەرازوو نرخ (بە دینار) چاپ دەکەن لە جیاتی کێش. پێشگری ئەو لێبڵانە بنووسە (دوو ژمارە کە بە 2 دەست پێدەکەن، وەک 22). پێشگرەکانی تر وەک کێش دەخوێنرێنەوە.'],
   tl_scalePrefixes: ['البادئات (مثل 22، 29)', 'Prefixes (such as 22, 29)', 'پێشگرەکان (وەک 22، 29)'],
   tl_payAccounts: ['حسابات البطاقة والمحافظ', 'Card and wallet accounts', 'هەژمارەکانی کارت و جزدان'],
-  tl_payAccountsHelp: ['اختر الحساب الذي يدخل فيه كل نوع؛ عندها يعرضه الصندوق مع النقد. اتركه فارغاً ليبقى مخفياً.', 'Choose the account each one goes into; the till then offers it beside cash. Leave it empty to keep it hidden.', 'ئەو هەژمارە هەڵبژێرە کە هەریەکەیان دەچێتە ناوی؛ ئینجا سندووقەکە لە تەنیشت نەخت پێشکەشی دەکات. بە بەتاڵی جێبهێڵە بۆ شاردنەوە.'],
+  tl_payAccountsHelp: ['اختر الحساب الذي يدخل فيه كل نوع؛ عندها يعرضه الصندوق مع النقد. اتركه فارغاً ليبقى مخفياً.', 'Choose the account each one goes into; the till then offers it beside cash. Leave it empty to keep it hidden.', 'ئەو هەژمارە هەڵبژێرە کە هەریەکەیان دەچێتە ناوی؛ ئینجا سندووقەکە لە تەنیشت نەقد پێشکەشی دەکات. بە بەتاڵی جێبهێڵە بۆ شاردنەوە.'],
 
   a_drawer_open: ['فتح درج النقد بلا بيع', 'Cash drawer opened with no sale', 'کردنەوەی چەکمەجەی پارە بێ فرۆشتن'],
   a_usd_cash: ['أخذ دولارات لبيع بالدينار', 'Dollar notes taken for a dinar sale', 'وەرگرتنی دۆلار بۆ فرۆشتنێکی دینار'],

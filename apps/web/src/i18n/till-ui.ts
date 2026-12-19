@@ -137,7 +137,7 @@ export const TILL_UI_TEXT = {
   tu_gvPayFrom: ['القاصة التي يُدفع منها مبلغ قسيمة أصدرها مرتجع', 'The safe that pays back a voucher a refund made', 'ئەو قاسەیەی پارەی کوپۆنێک دەداتەوە کە گەڕاندنەوەیەک دروستی کردووە'],
   // rounding
   tu_rounding: ['التقريب', 'Rounding', 'خڕکردنەوە'],
-  tu_cashToPay: ['المطلوب نقداً', 'Cash to pay', 'پارەی نەخت بۆ دان'],
+  tu_cashToPay: ['المطلوب نقداً', 'Cash to pay', 'پارەی نەقد بۆ دان'],
   // the rules (Settings)
   tu_rules: ['قواعد الصندوق', 'Till rules', 'یاساکانی سندووق'],
   tu_rulesHelp: ['كل قاعدة متوقفة إلى أن تشغّلها', 'Each rule is off until you turn it on', 'هەر یاسایەک ناچالاکە تا خۆت چالاکی دەکەیت'],
@@ -149,7 +149,7 @@ export const TILL_UI_TEXT = {
   tu_mode_down: ['للأسفل', 'Down', 'بۆ خوارەوە'],
   tu_roundAccount: ['حساب التقريب', 'Rounding account', 'هەژماری خڕکردنەوە'],
   tu_roundAccountDefault: ['إيرادات أو مصروفات أخرى (تلقائي)', 'Other revenue or expenses (automatic)', 'داهات یان خەرجی تر (خۆکار)'],
-  tu_roundHelp: ['يُقرَّب النقد فقط؛ البيع الآجل يبقى بمبلغه', 'Only cash is rounded; a sale on account keeps its exact amount', 'تەنها نەخت خڕ دەکرێتەوە؛ فرۆشتنی قەرز بە بڕی خۆی دەمێنێتەوە'],
+  tu_roundHelp: ['يُقرَّب النقد فقط؛ البيع الآجل يبقى بمبلغه', 'Only cash is rounded; a sale on account keeps its exact amount', 'تەنها نەقد خڕ دەکرێتەوە؛ فرۆشتنی قەرز بە بڕی خۆی دەمێنێتەوە'],
   tu_blind: ['إغلاق أعمى', 'Blind close', 'داخستنی کوێر'],
   tu_blindHelp: ['يعدّ الكاشير الدرج دون أن يرى المبلغ المتوقع؛ يرى المشرف الفرق', 'The cashier counts the drawer without seeing the expected amount; a supervisor sees the difference', 'کاشێر چەکمەجەکە دەژمێرێت بێ بینینی بڕی چاوەڕوانکراو؛ سەرپەرشتیار جیاوازییەکە دەبینێت'],
   // 2.0.2: one owner switch for the anti-theft rules (each stays adjustable below)

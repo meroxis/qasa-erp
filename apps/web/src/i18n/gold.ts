@@ -107,7 +107,7 @@ export const GOLD_TEXT = {
   err_gold_making_too_small: ['أجور الصياغة للغرام صغيرة جداً على هذا الوزن.', 'The making charge per gram is too small for this weight.', 'کرێی دروستکردن بۆ هەر گرامێک بۆ ئەم کێشە زۆر کەمە.'],
   err_gold_item_in_draft: ['القطعة في مستند استلام لم يُرحَّل.', 'The piece is on a receipt not posted yet.', 'پارچەکە لە وەرگرتنێکی تۆمارنەکراودایە.'],
   err_gold_seller_required: ['اكتب اسم البائع أو اختره.', 'Type or pick the seller.', 'ناوی فرۆشیار بنووسە یان هەڵیبژێرە.'],
-  err_gold_cash_account: ['ادفع من صندوق أو مصرف.', 'Pay from a safe or a bank.', 'لە قاسە یان بانکێک پارە بدە.'],
+  err_gold_cash_account: ['ادفع من قاصة أو مصرف.', 'Pay from a safe or a bank.', 'لە قاسە یان بانکێک پارە بدە.'],
   err_gold_amount_zero: ['المبلغ صفر.', 'The amount is zero.', 'بڕەکە سفرە.'],
   err_gold_melt_gains: ['الذهب الصافي الناتج أكثر مما صُهر.', 'More pure gold comes out than went in.', 'زێڕی پوختی دەرچوو لەوەی تواوەتەوە زیاترە.'],
   err_gold_piece_twice: ['القطعة مكررة في السطر {line}.', 'The piece on line {line} is there twice.', 'پارچەی دێڕی {line} دووجار هاتووە.'],

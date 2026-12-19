@@ -115,3 +115,37 @@ it('calls the sides قەرزدار / قەرزدەر and posting پۆست in ever
   expect(text('./i18n/labels.ts', 'LABEL_TEXT', 'pd_h_credit')).toBe('قەرزدەر');
   expect(text('./i18n/payroll.ts', 'PAYROLL_TEXT', 'pay_st_posted')).toBe('پۆستکراو');
 });
+
+// 2.0.2: cash is نەقد in Kurdish (never نەخت), and in Arabic the safe, the cash account under 18, is القاصة: الصندوق stays
+// only for the till (the cash register), as in «لكل صندوق اسم وقاصة ومخزن».
+it('says cash نەقد in Kurdish and the safe القاصة in Arabic', () => {
+  const dir = new URL('./i18n/', import.meta.url);
+  const files = [new URL('./i18n.ts', import.meta.url), ...readdirSync(dir).filter((f) => f.endsWith('.ts')).map((f) => new URL(f, dir))];
+  const wrong: string[] = [];
+  for (const file of files) {
+    readFileSync(file, 'utf8').split(/\r?\n/).forEach((line, i) => {
+      if (/نەخت(?!ینە)/.test(line)) wrong.push(`${file.pathname.split('/').pop()}:${i + 1}`);
+    });
+  }
+  expect(wrong).toEqual([]);
+  const safes: string[] = [];
+  for (const [file, exports] of Object.entries(modules)) {
+    for (const table of Object.values(exports)) {
+      if (!table || typeof table !== 'object') continue;
+      for (const [key, value] of Object.entries(table as Record<string, unknown>)) {
+        if (!Array.isArray(value) || typeof value[0] !== 'string' || typeof value[1] !== 'string') continue;
+        // a text about a safe or a cash account, not about a till
+        if (/\bsafes?\b|cash account/i.test(value[1]) && !/\btills?\b|register/i.test(value[1]) && /صندوق|صناديق/.test(value[0])) safes.push(`${file} ${key}: ${value[0]}`);
+      }
+    }
+  }
+  expect(safes).toEqual([]);
+  const text = (file: string, table: string, key: string, lang = 0) => (modules[file]![table] as Record<string, readonly string[]>)[key]![lang];
+  expect(text('./i18n/banking.ts', 'BANK_TEXT', 'bk_kind_safe')).toBe('قاصة');
+  expect(text('./i18n/market-extras.ts', 'MKX_TEXT', 'mx_officeSafe')).toBe('قاصة المكتب');
+  expect(text('./i18n/real-estate.ts', 'REAL_ESTATE_TEXT', 'err_cash_account_required')).toBe('اختر القاصة أو المصرف.');
+  expect(text('./i18n/till.ts', 'TILL_TEXT', 'tl_cashPart', 2)).toBe('بە نەقد');
+  expect(text('./i18n/till-ui.ts', 'TILL_UI_TEXT', 'tu_cashToPay', 2)).toBe('پارەی نەقد بۆ دان');
+  // the till itself is still الصندوق
+  expect(text('./i18n/till.ts', 'TILL_TEXT', 'tl_till')).toBe('الصندوق');
+});

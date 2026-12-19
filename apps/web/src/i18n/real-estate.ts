@@ -77,7 +77,7 @@ export const REAL_ESTATE_TEXT = {
   re_sellTitle: ['بيع الوحدة {n}', 'Sell unit {n}', 'فرۆشتنی یەکەی {n}'],
   re_payCash: ['نقداً', 'Cash', 'نەقد'],
   re_payInstallments: ['بالتقسيط', 'By installments', 'بە قیست'],
-  re_cashHelp: ['تُرحَّل فاتورة بيع نقدية فوراً ويدخل المبلغ في الصندوق المختار.', 'A cash sale invoice is posted at once and the amount goes into the safe chosen.', 'پسوولەیەکی فرۆشتنی نەقد یەکسەر تۆمار دەکرێت و پارەکە دەچێتە ئەو قاسەیەی هەڵبژێردراوە.'],
+  re_cashHelp: ['تُرحَّل فاتورة بيع نقدية فوراً ويدخل المبلغ في القاصة المختارة.', 'A cash sale invoice is posted at once and the amount goes into the safe chosen.', 'پسوولەیەکی فرۆشتنی نەقد یەکسەر تۆمار دەکرێت و پارەکە دەچێتە ئەو قاسەیەی هەڵبژێردراوە.'],
   re_installmentsHelp: ['تُرحَّل فاتورة بيع آجلة ويُنشأ عقد تقسيط عليها، وتُستلم الدفعة المقدمة فوراً.', 'A credit sale invoice is posted, an installment contract is made on it, and the down payment is collected at once.', 'پسوولەیەکی فرۆشتنی قەرز تۆمار دەکرێت، گرێبەستی قیستی لەسەر دروست دەکرێت، و پێشەکی یەکسەر وەردەگیرێت.'],
   re_downInto: ['تُستلم الدفعة المقدمة في', 'Down payment into', 'پێشەکی دەچێتە'],
   re_confirmSale: ['تأكيد البيع', 'Confirm sale', 'پشتڕاستکردنەوەی فرۆشتن'],
@@ -115,12 +115,12 @@ export const REAL_ESTATE_TEXT = {
   err_reserved_for_other: ['الوحدة محجوزة لزبون آخر.', 'The unit is reserved for another customer.', 'یەکەکە بۆ کڕیارێکی تر گیراوە.'],
   err_reserve_until_past: ['تاريخ انتهاء الحجز قد مضى.', 'The reservation’s end date has passed.', 'کاتی کۆتایی گرتنەکە تێپەڕیوە.'],
   err_payment_invalid: ['اختر طريقة الدفع.', 'Choose how it is paid.', 'شێوازی پارەدان هەڵبژێرە.'],
-  err_cash_account_required: ['اختر الصندوق أو المصرف.', 'Choose the safe or bank.', 'قاسە یان بانک هەڵبژێرە.'],
+  err_cash_account_required: ['اختر القاصة أو المصرف.', 'Choose the safe or bank.', 'قاسە یان بانک هەڵبژێرە.'],
   // taking back a deposit's refund or forfeit that is already approved: reversed by an approved entry on a chosen date
   dep_reverseRefundTitle: ['عكس إعادة العربون — الوحدة {n}', 'Reverse the refund — unit {n}', 'پێچەوانەکردنەوەی گەڕاندنەوەی عەرەبوون — یەکەی {n}'],
   dep_reverseForfeitTitle: ['عكس الاحتفاظ بالعربون — الوحدة {n}', 'Reverse keeping the deposit — unit {n}', 'پێچەوانەکردنەوەی هێشتنەوەی عەرەبوون — یەکەی {n}'],
   dep_reverseRefundNote: [
-    'إعادة {a} إلى {p} معتمدة. ستُعكس بقيد معتمد في التاريخ أدناه، فيعود المبلغ في الدفاتر إلى الصندوق ويعود العربون محتفظاً به. يبقى القيدان في الدفاتر.',
+    'إعادة {a} إلى {p} معتمدة. ستُعكس بقيد معتمد في التاريخ أدناه، فيعود المبلغ في الدفاتر إلى القاصة ويعود العربون محتفظاً به. يبقى القيدان في الدفاتر.',
     'The refund of {a} to {p} is already approved. It will be reversed by an approved entry on the date below, so in the books the money is back in the safe and the deposit is held again. Both entries stay in the books.',
     'گەڕاندنەوەی {a} بۆ {p} پەسەندکراوە. بە قەیدێکی پەسەندکراو لە بەرواری خوارەوە پێچەوانە دەکرێتەوە، بۆیە لە دەفتەرەکاندا پارەکە دەگەڕێتەوە بۆ قاسە و عەرەبوونەکە دووبارە لای کۆمپانیا دەبێت. هەردوو قەیدەکە لە دەفتەرەکاندا دەمێننەوە.'
   ],
