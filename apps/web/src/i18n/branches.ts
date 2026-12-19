@@ -2,7 +2,7 @@
 export const BRANCH_TEXT = {
   bn_title: ['الفروع', 'Branches', 'لقەکان'],
   bn_help: ['لكل فرع مخازنه وقاصاته. يمكن حصر المستخدم بفروعه: لا يرى ولا يستعمل إلا مخازنها وقاصاتها، وتقاريره لها فقط.', 'Each branch has its own warehouses and safes. A user can be limited to their branches: they only see and use those warehouses and safes, and their reports cover only them.', 'هەر لقێک کۆگا و قاسەی خۆی هەیە. دەکرێت بەکارهێنەر بە لقەکانی خۆی سنووردار بکرێت: تەنها کۆگا و قاسەکانی ئەوان دەبینێت و بەکاردەهێنێت، و ڕاپۆرتەکانی تەنها بۆ ئەوانن.'],
-  bn_needsBusiness: ['الفروع من مزايا خطة Business. ما أُعدّ سابقاً يبقى ظاهراً ويبقى حصر المستخدمين نافذاً.', 'Branches are part of the Business plan. What was set up before stays visible, and user limits stay in force.', 'لقەکان بەشێکن لە پلانی Business. ئەوەی پێشتر ڕێکخراوە دەردەکەوێت و سنووری بەکارهێنەران بەردەوام دەبێت.'],
+  bn_needsBusiness: ['الفروع تحتاج {plan}. ما أُعدّ سابقاً يبقى ظاهراً ويبقى حصر المستخدمين نافذاً.', 'Branches need {plan}. What was set up before stays visible, and user limits stay in force.', 'لقەکان پێویستیان بە {plan} هەیە. ئەوەی پێشتر ڕێکخراوە دەردەکەوێت و سنووری بەکارهێنەران بەردەوام دەبێت.'],
   bn_new: ['فرع جديد', 'New branch', 'لقی نوێ'],
   bn_code: ['الرمز', 'Code', 'کۆد'],
   bn_name: ['الاسم', 'Name', 'ناو'],
@@ -32,6 +32,6 @@ export const BRANCH_TEXT = {
   err_bn_account_in_other_branch: ['هذه القاصة تابعة لفرع آخر؛ أزلها منه أولاً.', 'That safe belongs to another branch; take it off there first.', 'ئەم قاسەیە هی لقێکی ترە؛ سەرەتا لەوێ لایبەرە.'],
   err_bn_account_invalid: ['اختر قاصة أو مصرفاً (حساباً فرعياً تحت 18).', 'Choose a safe or bank (a postable account under 18).', 'قاسە یان بانکێک هەڵبژێرە (هەژمارێکی لاوەکی لە ژێر 18).'],
   err_bn_branch_invalid: ['هذا الفرع غير موجود.', 'That branch doesn’t exist.', 'ئەم لقە نییە.'],
-  err_plan_limit_branches: ['الفروع من مزايا خطة Business — راجع «الخطة والترخيص».', 'Branches are part of the Business plan. See Plan & license.', 'لقەکان بەشێکن لە پلانی Business — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_branches: ['الفروع تحتاج {plan} — راجع «الخطة والترخيص».', 'Branches need {plan}. See Plan & license.', 'لقەکان پێویستیان بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   e_branch: ['فرع', 'Branch', 'لق']
 } as const satisfies Record<string, readonly [string, string, string]>;

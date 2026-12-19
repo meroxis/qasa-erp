@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { toWesternDigits } from '@qasa/core';
 import { isNetworkError, type InvoiceView } from '../api.ts';
 import { ErrorBox, Icon, Modal } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
@@ -37,7 +38,7 @@ export function TillReturnDialog(p: {
     setError(null);
     setBusy(true);
     try {
-      const found = await posApi.findSale(p.shiftId, q.trim());
+      const found = await posApi.findSale(p.shiftId, toWesternDigits(q).trim());
       setSale(found);
       setQty({});
     } catch (e) {

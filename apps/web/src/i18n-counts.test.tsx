@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { isKey, makeI18n, type Key } from './i18n.ts';
-import { AR_DUAL, COUNT_TEXT, COUNT_VAR, countOf } from './i18n/counts.ts';
+import { AR_DUAL, AR_FEW, COUNT_TEXT, COUNT_VAR, arPlural, countOf } from './i18n/counts.ts';
 
 // 1.4.1: texts of a count read right for one ("1 item at or below its minimum", never "1 items") and, in Arabic, for two
 // (the dual), in every language. The forms live in i18n/counts.ts and t() picks one from the count.
@@ -16,7 +16,8 @@ it('says the home page\'s low stock line in the singular for one item, in the du
   expect(en.t('ro_count', { n: 11 })).toBe('11 items at or below their minimum');
   expect(i18n('ar').t('ro_count', { n: 1 })).toBe('مادة واحدة عند حدها الأدنى أو تحته');
   expect(i18n('ar').t('ro_count', { n: 2 })).toBe('مادتان عند حدهما الأدنى أو تحته');
-  expect(i18n('ar').t('ro_count', { n: 5 })).toBe('5 مادة عند حدها الأدنى أو تحته');
+  expect(i18n('ar').t('ro_count', { n: 5 })).toBe('5 مواد عند حدها الأدنى أو تحته');
+  expect(i18n('ar').t('ro_count', { n: 11 })).toBe('11 مادة عند حدها الأدنى أو تحته');
   expect(i18n('ku').t('ro_count', { n: 1 })).toBe('1 کاڵا گەیشتووەتە کەمترین بڕی خۆی یان لەوە کەمترە');
   expect(i18n('ku').t('ro_count', { n: 2 })).toBe('2 کاڵا گەیشتوونەتە کەمترین بڕی خۆیان یان لەوە کەمترن');
   // the count as the screen formats it (i18n.int) in Eastern digits is still one
@@ -122,4 +123,67 @@ it('has no "(s)" plural left in English', () => {
   }
   expect(left).toEqual([]);
   expect(i18n('en').t('usersOverLimit', { n: 3, m: 4, k: 3 })).toContain('allows 3 users');
+});
+
+// 2.0.2: Arabic counts from 3 on. 3 to 10 take the noun's plural ("3 نسخ", never "3 نسخة"); from 11 the noun is singular
+// ("12 مستخدماً", never "12 مستخدمين"), as Intl.PluralRules('ar') sorts them: one, two, few (3–10), many (11–99), other.
+it('says Arabic counts with the plural for 3 to 10 and the singular from 11', () => {
+  expect(['zero', 'one', 'two', 'few', 'few', 'many', 'many', 'other', 'few']).toEqual(
+    [0, 1, 2, 3, 10, 11, 99, 100, 103].map((n) => arPlural(n))
+  );
+  const ar = i18n('ar');
+  expect(ar.t('bkCopies', { n: 1 })).toBe('نسخة واحدة');
+  expect(ar.t('bkCopies', { n: 2 })).toBe('نسختان');
+  expect(ar.t('bkCopies', { n: 3 })).toBe('3 نسخ');
+  expect(ar.t('bkCopies', { n: 10 })).toBe('10 نسخ');
+  expect(ar.t('bkCopies', { n: 12 })).toBe('12 نسخة');
+  expect(ar.t('err_plan_user_limit', { n: 5 })).toContain('تسمح بـ 5 مستخدمين،');
+  expect(ar.t('err_plan_user_limit', { n: 12 })).toContain('تسمح بـ 12 مستخدماً،');
+  expect(ar.t('usersOverLimit', { n: 12, m: 14, k: 12 })).toContain('تسمح بـ 12 مستخدماً،');
+  expect(ar.t('trialEnds', { d: '01/12/2026', n: 7 })).toBe('تنتهي التجربة في 01/12/2026 — بقي 7 أيام.');
+  expect(ar.t('trialEnds', { d: '01/12/2026', n: 14 })).toBe('تنتهي التجربة في 01/12/2026 — بقي 14 يوماً.');
+  expect(ar.t('tu_clearQ', { n: 2 })).toBe('تفريغ صنفين؟');
+  expect(ar.t('tu_clearQ', { n: 4 })).toBe('تفريغ 4 أصناف؟');
+  expect(ar.t('tu_clearQ', { n: 25 })).toBe('تفريغ 25 صنفاً؟');
+  // a count in a placeholder other than {n}, and a count as the screen shows it (Eastern digits)
+  expect(ar.t('so_err_too_many_attempts', { s: 5 })).toBe('محاولات كثيرة؛ أعد المحاولة بعد 5 ثوانٍ.');
+  expect(ar.t('mx_rm_text', { name: 'Mer', amount: '5,000', days: 4, company: 'Raz' })).toContain('منذ 4 أيام.');
+  expect(ar.t('mx_rm_text', { name: 'Mer', amount: '5,000', days: 40, company: 'Raz' })).toContain('منذ 40 يوماً.');
+  const east = i18n('ar', 'eastern');
+  expect(east.t('ly_points', { n: east.int(3) })).toBe('٣ نقاط');
+  // a number that is not a count (a line number) is left alone
+  expect(ar.t('err_line_zero', { n: 3 })).toBe('السطر 3 بدون مبلغ');
+  // English and Kurdish are not touched
+  expect(i18n('en').t('bkCopies', { n: 3 })).toBe('3 copies');
+});
+
+it('gives every Arabic plural a text of its own key, with the same placeholders, in Arabic letters', () => {
+  const ar = i18n('ar');
+  for (const [key, few] of Object.entries(AR_FEW)) {
+    expect(isKey(key), key).toBe(true);
+    expect(placeholders(few), key).toEqual(placeholders(ar.t(key as Key)));
+    expect(few, key).not.toBe(ar.t(key as Key));
+    expect(/[یکە]/.test(few), key).toBe(false);
+  }
+});
+
+// Every Arabic text whose count comes before a singular noun has its plural for 3 to 10: a count that names a line
+// ("السطر {n}") or stands alone ("المحاولات: {n}") needs none.
+const AR_NOUNS = /(يوم|يوماً|شهر|شهراً|سنة|مادة|نسخة|فاتورة|مستخدم|مستخدماً|سند|قيد|صك|حركة|صف|صفاً|حساب|مشترك|نقطة|ملصق|جهاز|موظف|وحدة|حجز|لوح|رقم|بطارية|منظومة|صنف|صنفاً|قطعة|مرتجع|لتر|سلة|مرة|مستنداً|قسيمة|طلباً|غرفة|ثانية|سطر|فرق|عمل)(?=[\s،.؟)]|$)/;
+it('has an Arabic plural for every Arabic count text', () => {
+  const missing: string[] = [];
+  for (const [file, exports] of Object.entries(modules)) {
+    if (file.endsWith('counts.ts')) continue;
+    for (const table of Object.values(exports)) {
+      if (!table || typeof table !== 'object') continue;
+      for (const [key, value] of Object.entries(table as Record<string, unknown>)) {
+        if (!Array.isArray(value) || typeof value[0] !== 'string' || key.endsWith('__one')) continue;
+        const count = COUNT_VAR[key] ?? 'n';
+        const at = value[0].indexOf(`{${count}} `);
+        if (at < 0) continue;
+        if (AR_NOUNS.test(value[0].slice(at + count.length + 3).split(' ')[0] ?? '') && !AR_FEW[key]) missing.push(`${file} ${key}`);
+      }
+    }
+  }
+  expect(missing).toEqual([]);
 });

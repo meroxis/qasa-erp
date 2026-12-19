@@ -14,6 +14,7 @@ import { printDocument } from '../industry/printing.ts';
 import { CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 // the till's rows of expected and counted cash (.pos-r-row), shared by the shift's cash
 import '../pos.css';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * محطات الوقود (Pro): the shifts with each attendant's short and over, the shift sheet (closing meter readings →
@@ -38,7 +39,7 @@ const monthEnd = (month: string) => {
 
 function Unavailable({ error }: { error: unknown }) {
   const { t } = useI18n();
-  if (error instanceof ApiError && error.status === 404) return <div className="alert info">{t('ps_needsPro')}</div>;
+  if (error instanceof ApiError && error.status === 404) return <div className="alert info"><PlanNote k="ps_needsPro" /></div>;
   return <ErrorBox error={error} />;
 }
 
@@ -135,7 +136,7 @@ export function PetrolStation({ tab: asked = 'shifts' }: { tab?: PetrolTab }) {
   const s = setup.data;
   return (
     <div className="stack">
-      {s && !s.available && <div className="alert">{t('ps_needsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {s && !s.available && <div className="alert"><PlanNote k="ps_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       <div className="row no-print" style={{ flexWrap: 'wrap' }}>
         <div className="track" role="tablist">
           {tabs.map((k) => (

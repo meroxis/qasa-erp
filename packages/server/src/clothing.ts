@@ -19,6 +19,7 @@ import { getInvoice } from './invoices.ts';
 import { assertSaleInReach } from './till-returns.ts';
 import type { Actor } from './auth.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
+import { foldedLike, likeFolded } from './search-sql.ts';
 
 /**
  * Clothing and shoes (2.0, plan feature clothingShop). A model is one design — a shirt, a pair of shoes — that comes in
@@ -201,8 +202,8 @@ export function listModels(db: Db, f: ModelFilter = {}, actor: Actor | null = nu
   const where: string[] = [];
   const params: string[] = [];
   if (f.q?.trim()) {
-    const like = `%${f.q.trim().toLowerCase()}%`;
-    where.push(`(LOWER(m.code) LIKE ? OR LOWER(m.name_ar) LIKE ? OR LOWER(m.name_en) LIKE ? OR LOWER(m.name_ku) LIKE ?
+    const like = likeFolded(f.q);
+    where.push(`(${foldedLike('m.code')} OR ${foldedLike('m.name_ar')} OR ${foldedLike('m.name_en')} OR ${foldedLike('m.name_ku')}
                  OR EXISTS (SELECT 1 FROM cl_variants v JOIN items it ON it.id = v.item_id WHERE v.model_id = m.id AND (it.barcode = ? OR LOWER(it.code) = ?)))`);
     params.push(like, like, like, like, f.q.trim(), f.q.trim().toLowerCase());
   }

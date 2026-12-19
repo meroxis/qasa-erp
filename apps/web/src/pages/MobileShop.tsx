@@ -10,6 +10,7 @@ import {
 import { go, href } from '../router.ts';
 import { printDocument } from '../industry/printing.ts';
 import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * Mobile shop (Pro): phones by IMEI or serial number — registered when they come in, named on the sale that took them,
@@ -37,7 +38,7 @@ function RepairChip({ status }: { status: RepairStatus }) {
 
 function NotAvailable() {
   const { t } = useI18n();
-  return <div className="alert info">{t('mob_official')}</div>;
+  return <div className="alert info"><PlanNote k="mob_official" /></div>;
 }
 
 const isAbsent = (e: unknown) => e instanceof ApiError && e.status === 404 && !(e.details as { what?: string } | null)?.what;
@@ -89,7 +90,7 @@ export function MobileShop({ tab }: { tab: 'devices' | 'repairs' }) {
   return (
     <div className="stack">
       <p className="muted" style={{ margin: 0 }}>{t('mob_help')}</p>
-      {summary && !summary.available && <div className="alert">{t('mob_needsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {summary && !summary.available && <div className="alert"><PlanNote k="mob_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       {summary && (
         <div className="grid-4">
           {tiles.map((tile) => (

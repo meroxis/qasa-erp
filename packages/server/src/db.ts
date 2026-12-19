@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, renameSync, rmSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { brandKey, DEFAULT_POSTING_ACCOUNTS, IRAQI_UNIFIED_CHART, STARTER_SUB_ACCOUNTS } from '@qasa/core';
+import { brandKey, DEFAULT_POSTING_ACCOUNTS, IRAQI_UNIFIED_CHART, normalizeForSearch, STARTER_SUB_ACCOUNTS } from '@qasa/core';
 import { AppError } from './errors.ts';
 import {
   MYSQL_TABLES, MYSQL_TRIGGERS, mysqlCollations, mysqlTableSql, pendingMysqlSteps, V10_MYSQL_STEPS, V11_MYSQL_STEPS, V12_MYSQL_STEPS, V13_MYSQL_STEPS, V14_MYSQL_STEPS, V15_MYSQL_STEPS, V16_MYSQL_STEPS, V17_MYSQL_STEPS, V18_MYSQL_STEPS, V19_MYSQL_STEPS, V21_MYSQL_STEPS, V22_MYSQL_STEPS, V23_MYSQL_STEPS, type MysqlCollations, type MysqlStep
@@ -3054,7 +3054,41 @@ function pruneUpdateCopies(file: string): void {
 export function initDatabase(db: Db): void {
   migrate(db);
   ensureDefaults(db);
+  refoldSearchKeys(db);
   fillImageHashes(db);
+}
+
+/** The search fold the saved keys were made with (2: from 2.0.2, ه/ە/ھ as one letter and Eastern digits as Western). */
+export const SEARCH_FOLD_VERSION = '2';
+
+/**
+ * Makes the search keys saved with an older fold again, once: brand name keys (brandKey) and medicines' generic keys
+ * (normalizeForSearch), so that a brand or a generic name saved before 2.0.2 is still found by what is typed now. A brand
+ * whose new key another brand already has keeps its own key (two brands are never merged, and the unique key never fails).
+ */
+export function refoldSearchKeys(db: Db): void {
+  const done = db.prepare('SELECT value FROM settings WHERE "key" = ?').get('search_fold') as { value: string } | undefined;
+  if (done?.value === SEARCH_FOLD_VERSION) return;
+  transaction(db, () => {
+    const brands = db.prepare('SELECT id, name, name_key FROM brands ORDER BY created_at, id').all() as { id: string; name: string; name_key: string }[];
+    const taken = new Set(brands.map((b) => b.name_key));
+    const setBrand = db.prepare('UPDATE brands SET name_key = ? WHERE id = ?');
+    for (const b of brands) {
+      const key = brandKey(String(b.name));
+      if (!key || key === b.name_key || taken.has(key)) continue;
+      taken.delete(b.name_key);
+      taken.add(key);
+      setBrand.run(key, b.id);
+    }
+    const generics = db.prepare('SELECT item_id, generic_name, generic_key FROM pharma_details').all() as { item_id: string; generic_name: string; generic_key: string }[];
+    const setGeneric = db.prepare('UPDATE pharma_details SET generic_key = ? WHERE item_id = ?');
+    for (const g of generics) {
+      const key = normalizeForSearch(String(g.generic_name ?? ''));
+      if (key !== g.generic_key) setGeneric.run(key, g.item_id);
+    }
+    insertOrKeep(db, 'settings', ['key', 'value'], 'key').run('search_fold', SEARCH_FOLD_VERSION);
+    db.prepare('UPDATE settings SET value = ? WHERE "key" = ?').run(SEARCH_FOLD_VERSION, 'search_fold');
+  });
 }
 
 export function schemaVersion(db: Db): number {

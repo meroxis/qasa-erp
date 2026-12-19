@@ -1,18 +1,18 @@
 /** Banking: safes, banks and e-wallets, transfers, cheques and bank reconciliation. Arabic, English and Kurdish (Sorani), in that order, like i18n.ts. */
 export const BANK_TEXT = {
   bk_title: ['البنوك والصكوك', 'Banks & cheques', 'بانک و چەکەکان'],
-  bk_tabAccounts: ['الصناديق والبنوك', 'Safes & banks', 'قاسە و بانکەکان'],
+  bk_tabAccounts: ['القاصات والبنوك', 'Safes & banks', 'قاسە و بانکەکان'],
   bk_tabTransfer: ['تحويل', 'Transfer', 'گواستنەوە'],
   bk_tabCheques: ['الصكوك', 'Cheques', 'چەکەکان'],
   bk_tabReconcile: ['مطابقة كشف البنك', 'Bank reconciliation', 'هاوتاکردنی کەشفی بانک'],
 
   // accounts
   bk_accountsHelp: [
-    'كل صندوق وحساب بنكي ومحفظة إلكترونية له حساب في الدليل تحت 18. الأرصدة من القيود المعتمدة فقط.',
+    'كل قاصة وحساب بنكي ومحفظة إلكترونية لها حساب في الدليل تحت 18. الأرصدة من القيود المعتمدة فقط.',
     'Every safe, bank account and e-wallet is an account under 18 in the chart. Balances count approved entries only.',
     'هەر قاسە و هەژماری بانک و جزدانێکی ئەلیکترۆنی هەژمارێکی خۆی هەیە لە ژێر 18. ڕەسیدەکان تەنها قەیدە پەسەندکراوەکان دەگرنەوە.'
   ],
-  bk_kind_safe: ['صندوق', 'Safe', 'قاسە'],
+  bk_kind_safe: ['قاصة', 'Safe', 'قاسە'],
   bk_kind_bank: ['حساب بنكي', 'Bank account', 'هەژماری بانک'],
   bk_kind_zaincash: ['زين كاش', 'ZainCash', 'زەین کاش'],
   bk_kind_fib: ['المصرف العراقي الأول (FIB)', 'FIB', 'FIB'],
@@ -36,7 +36,7 @@ export const BANK_TEXT = {
 
   // transfer
   bk_transferHelp: [
-    'نقل مبلغ بين صندوق وبنك أو محفظة بنفس العملة. يُنشأ قيد مسودة يمر بالتدقيق والاعتماد.',
+    'نقل مبلغ بين قاصة وبنك أو محفظة بنفس العملة. يُنشأ قيد مسودة يمر بالتدقيق والاعتماد.',
     'Move money between a safe, a bank or a wallet in one currency. A draft entry is made and goes through checking and approval.',
     'گواستنەوەی پارە لە نێوان قاسە و بانک یان جزدان بە یەک دراو. قەیدێکی ڕەشنووس دروست دەکرێت و بە وردبینی و پەسەندکردندا تێدەپەڕێت.'
   ],
@@ -67,7 +67,7 @@ export const BANK_TEXT = {
   bk_ourBank: ['حسابنا البنكي', 'Our bank account', 'هەژماری بانکی ئێمە'],
   bk_payee: ['المستفيد', 'Payee', 'سوودمەند'],
   bk_drawer: ['الساحب', 'Drawer', 'خاوەنی چەک'],
-  bk_status_in_hand: ['في الصندوق', 'In hand', 'لە دەستە'],
+  bk_status_in_hand: ['في القاصة', 'In hand', 'لە دەستە'],
   bk_status_deposited: ['مودع في البنك', 'Deposited', 'دانراوە لە بانک'],
   bk_status_cleared: ['محصّل', 'Cleared', 'پارەکەی وەرگیرا'],
   bk_status_bounced: ['مرتجع', 'Bounced', 'گەڕاوە'],
@@ -145,9 +145,9 @@ export const BANK_TEXT = {
     'کەشفی بانک هاوردە بکە (Excel یان CSV) یان بیلکێنە؛ بەرنامەکە جووڵەکانی بە بڕی پارە و بەروار (±3 ڕۆژ) و ژمارەی سەرچاوە لەگەڵ قەیدەکان هاوتا دەکات.'
   ],
   bk_reconPro: [
-    'مطابقة كشف البنك متاحة في باقة Pro.',
-    'Bank reconciliation is part of the Pro plan.',
-    'هاوتاکردنی کەشفی بانک بەشێکە لە پلانی Pro.'
+    'مطابقة كشف البنك تحتاج {plan}.',
+    'Bank reconciliation needs {plan}.',
+    'هاوتاکردنی کەشفی بانک پێویستی بە {plan} هەیە.'
   ],
   bk_seePlans: ['عرض الباقات', 'See the plans', 'بینینی پلانەکان'],
   bk_newStatement: ['كشف جديد', 'New statement', 'کەشفی نوێ'],
@@ -211,7 +211,7 @@ export const BANK_TEXT = {
   bk_out: ['سحب', 'Out', 'چوون'],
 
   // errors
-  err_bk_account_invalid: ['اختر صندوقاً أو حساباً بنكياً صالحاً (تحت 18)', 'Choose a valid safe or bank account (under 18)', 'قاسە یان هەژماری بانکی دروست هەڵبژێرە (لە ژێر 18)'],
+  err_bk_account_invalid: ['اختر قاصة أو حساباً بنكياً صالحاً (تحت 18)', 'Choose a valid safe or bank account (under 18)', 'قاسە یان هەژماری بانکی دروست هەڵبژێرە (لە ژێر 18)'],
   err_bk_same_account: ['حساب المصدر والوجهة متطابقان', 'The from and to accounts are the same', 'هەژماری سەرچاوە و مەبەست یەکن'],
   err_bk_charge_account_invalid: ['حساب العمولة يجب أن يكون حساب مصروف فرعياً', 'The charge account must be a postable expense account', 'هەژماری کۆمیسیۆن دەبێت هەژمارێکی لاوەکیی خەرجی بێت'],
   err_bk_fee_account_invalid: ['حساب الغرامة يجب أن يكون حساب إيراد فرعياً', 'The fee account must be a postable revenue account', 'هەژماری غەرامە دەبێت هەژمارێکی لاوەکیی داهات بێت'],
@@ -237,5 +237,5 @@ export const BANK_TEXT = {
   err_bk_statement_difference: ['الفرق ليس صفراً بعد', 'The difference isn’t zero yet', 'جیاوازی هێشتا سفر نییە'],
   err_bk_read_failed: ['تعذرت قراءة الملف. استخدم xlsx أو csv.', 'Couldn’t read the file. Use .xlsx or .csv.', 'فایلەکە نەخوێنرایەوە. xlsx یان csv بەکاربهێنە.'],
   err_supplier_required: ['اختر مجهزاً', 'Choose a supplier', 'دابینکەرێک هەڵبژێرە'],
-  err_plan_limit_bankReconciliation: ['مطابقة كشف البنك متاحة في باقة Pro', 'Bank reconciliation needs the Pro plan', 'هاوتاکردنی کەشفی بانک پێویستی بە پلانی Pro هەیە']
+  err_plan_limit_bankReconciliation: ['مطابقة كشف البنك تحتاج {plan}', 'Bank reconciliation needs {plan}', 'هاوتاکردنی کەشفی بانک پێویستی بە {plan} هەیە']
 } as const satisfies Record<string, readonly [string, string, string]>;

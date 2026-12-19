@@ -11,7 +11,7 @@ export const PETROL_TEXT = {
   ],
   f_petrolStation: ['محطات الوقود: المضخات والخزانات والصهاريج وعجز العامل وزيادته', 'Petrol stations: pumps, tanks, tankers, attendant short and over', 'بەنزینخانە: پەمپ، تانکی، تانکەر، کەمی و زیادەی کارمەند'],
   ps_title: ['محطة الوقود', 'Petrol station', 'بەنزینخانە'],
-  ps_needsPro: ['محطة الوقود من مزايا Pro.', 'The petrol station is part of Pro.', 'بەنزینخانە بەشێکە لە Pro.'],
+  ps_needsPro: ['محطة الوقود تحتاج {plan}.', 'The petrol station needs {plan}.', 'بەنزینخانە پێویستی بە {plan} هەیە.'],
   ps_tabShifts: ['الورديات', 'Shifts', 'شەفتەکان'],
   ps_tabTanks: ['الخزانات', 'Tanks', 'تانکییەکان'],
   ps_tabDeliveries: ['الصهاريج', 'Deliveries', 'تانکەرەکان'],
@@ -306,5 +306,5 @@ export const PETROL_TEXT = {
   err_fuel_chart_not_rising: ['في الجدول يجب أن يزيد العمق سطراً بعد سطر ولا تنقص اللترات.', 'In the chart the dip must rise row by row and the litres never go down.', 'لە خشتەکەدا قووڵی دەبێت ڕیز بە ڕیز زیاد بێت و لیتر کەم نەبێتەوە.'],
   err_fuel_chart_over_capacity: ['في جدول المعايرة لترات أكثر من سعة الخزان.', 'The chart has more litres than the tank’s capacity.', 'خشتەکە لیتری زیاتری تێدایە لە قەبارەی تانکی.'],
   err_entry_belongs_to_fuel: ['هذا القيد لمحطة الوقود (وردية أو صهريج أو قياس)؛ اعكسه من صفحة محطة الوقود.', 'This entry belongs to the petrol station (a shift, a delivery or a dip); reverse it from the Petrol station page.', 'ئەم قەیدە هی بەنزینخانەیە (شەفت، تانکەر یان پێوانە)؛ لە پەڕەی بەنزینخانەوە پێچەوانەی بکەرەوە.'],
-  err_plan_limit_petrolStation: ['محطة الوقود من مزايا Pro — راجع «الخطة والترخيص».', 'The petrol station is part of Pro. See Plan & license.', 'بەنزینخانە بەشێکە لە Pro — «پلان و مۆڵەت» ببینە.']
+  err_plan_limit_petrolStation: ['محطة الوقود تحتاج {plan} — راجع «الخطة والترخيص».', 'The petrol station needs {plan}. See Plan & license.', 'بەنزینخانە پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.']
 } as const satisfies Record<string, readonly [string, string, string]>;

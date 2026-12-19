@@ -4,6 +4,7 @@ import { EmptyState, ErrorBox, Icon, Modal, useData, useLoad, usePageNav, useToa
 import { useI18n } from '../i18n.ts';
 import { priceCheckerApi } from '../industry/market-extras-api.ts';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * أجهزة فحص الأسعار — the price checker screens near the shelves (2.0, Starter and up; the admin's page). Adding one
@@ -61,7 +62,7 @@ function PriceCheckersPage() {
   return (
     <div className="stack">
       <p className="muted no-print" style={{ margin: 0 }}>{t('mx_pcHelp')}</p>
-      {plan && !available && <div className="alert info small" role="status">{t('mx_pcNeedsPlan')}</div>}
+      {plan && !available && <div className="alert info small" role="status"><PlanNote k="mx_pcNeedsPlan" /></div>}
       <div className="row no-print"><span className="spacer" />
         {available && <button type="button" className="btn primary" onClick={() => setAdding({ name: '', warehouseId: '' })}><Icon name="plus" size={16} />{t('mx_pcAdd')}</button>}
       </div>

@@ -507,7 +507,7 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
       {expired.dialog}
       {controlled.dialog}
       {/* printed with the company's print design, like the invoice's own page */}
-      {paper && <DesignedPrint model={invoiceModel(paper.view)} balanceOf={paper.view.partyId && paper.view.status === 'posted' ? { partyId: paper.view.partyId, date: paper.view.date } : null} />}
+      {paper && <DesignedPrint model={invoiceModel(paper.view)} customerLang={paper.view.partyLang} balanceOf={paper.view.partyId && paper.view.status === 'posted' ? { partyId: paper.view.partyId, date: paper.view.date } : null} />}
       {paper && !busy && (
         <div className={'alert saved-strip ' + (lastUnprinted ? 'warn' : 'ok')} role="status">
           <span>
@@ -829,7 +829,7 @@ export function InvoiceDetail({ id }: { id: string }) {
       {v.status === 'posted' && !isRet && v.returns.some((r) => r.status === 'posted') && <div className="alert warn no-print">{t('hasReturnsNote')}</div>}
 
       {/* printed with the company's print design (Settings → Print design); the screen keeps this view */}
-      {priced && <DesignedPrint model={invoiceModel(v)} balanceOf={v.partyId && v.status === 'posted' ? { partyId: v.partyId, date: v.date } : null} />}
+      {priced && <DesignedPrint model={invoiceModel(v)} customerLang={v.partyLang} balanceOf={v.partyId && v.status === 'posted' ? { partyId: v.partyId, date: v.date } : null} />}
       <div className="paper invoice no-print">
         <div className="paper-head">
           <div style={{ flex: 1 }}>

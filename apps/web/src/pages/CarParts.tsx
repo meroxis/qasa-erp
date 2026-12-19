@@ -8,6 +8,7 @@ import {
 } from '../industry/parts-api.ts';
 import { BrandPicker } from '../industry/CatalogPickers.tsx';
 import { qtyText, unitName } from './Items.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /** A value that follows `value` once it stops changing for `ms` (typing in the search box). */
 function useDebounced<T>(value: T, ms = 250): T {
@@ -64,7 +65,7 @@ export function CarParts() {
         {canEdit && <button type="button" className="btn" onClick={() => setImporting(true)}><Icon name="download" size={16} />{t('pt_import')}</button>}
         <a className="btn" href={href('items')}><Icon name="box" size={16} />{t('items')}</a>
       </div>
-      {notice === 'plan' && <div className="alert info">{t('pt_needsPro')}</div>}
+      {notice === 'plan' && <div className="alert info"><PlanNote k="pt_needsPro" /></div>}
       {notice === 'role' && <p className="muted small" style={{ margin: 0 }}>{t('pt_readOnly')}</p>}
 
       {tab === 'counter' && <CounterSearch key={tick} onOpen={setOpen} />}

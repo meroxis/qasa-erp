@@ -9,6 +9,7 @@ import { printDocument } from '../industry/printing.ts';
 import { CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { ExpiryChip } from './Expiry.tsx';
 import { unitName } from './Items.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 type Tab = 'medicines' | 'alternatives' | 'near' | 'controlled';
 
@@ -29,7 +30,7 @@ export function Pharmacy({ admin = false, sales = false }: { admin?: boolean; sa
   const shown = tabs.includes(tab) ? tab : 'medicines';
   return (
     <div className="stack">
-      {!allowed && <div className="alert info">{t('phm_needsPro')} <a href={href('plans')}>Pro</a></div>}
+      {!allowed && <div className="alert info"><PlanNote k="phm_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       <div className="tabs no-print">
         {tabs.map((x) => (
           <button key={x} type="button" aria-pressed={shown === x} onClick={() => setTab(x)}>

@@ -10,6 +10,7 @@ import {
 } from '../industry/solar-api.ts';
 import { worksApi, type JobSummaryView, type LineUnit } from '../industry/works-api.ts';
 import { go, href } from '../router.ts';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * الكهرباء والطاقة الشمسية (Pro): the solar system builder (need → equipment → suggested counts → quote), electrical
@@ -69,7 +70,7 @@ function waLink(phone: string, text: string): string {
 
 function NotAvailable() {
   const { t } = useI18n();
-  return <div className="alert info">{t('sl_notAvailable')}</div>;
+  return <div className="alert info"><PlanNote k="sl_notAvailable" /></div>;
 }
 
 /* ---------- the page and its tabs ---------- */
@@ -90,7 +91,7 @@ export function Solar({ tab = 'home' }: { tab?: SolarTab }) {
             className={'btn small' + (tab === x ? ' primary' : '')}>{t(`sl_tab_${x}` as Key)}</a>
         ))}
       </div>
-      {summary && !summary.available && <div className="alert">{t('sl_needsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {summary && !summary.available && <div className="alert"><PlanNote k="sl_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       {tab === 'home' && <Home summary={summary} />}
       {tab === 'new' && <SystemBuilder />}
       {tab === 'electrical' && <WiringQuote />}

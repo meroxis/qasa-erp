@@ -1,4 +1,4 @@
-import { BUSINESS_FEATURE, PAID_PLAN_IDS, PLANS, type BusinessType, type PaidPlanId } from '@qasa/core';
+import { BUSINESS_FEATURE, normalizeForSearch, PAID_PLAN_IDS, PLANS, type BusinessType, type PaidPlanId } from '@qasa/core';
 import type { PlanStatus } from '../api.ts';
 import type { Key } from '../i18n.ts';
 
@@ -45,14 +45,12 @@ export const titleKey = (type: BusinessType) => `bt_${type}` as Key;
 export const lineKey = (type: BusinessType) => `bt_${type}Text` as Key;
 
 /**
- * For search: lower case, without Arabic marks and the tatweel, and the letters Arabic and Kurdish write two ways as
- * one (ي ى ی, ك ک, ه ە ة, the alefs), so "صيدليه", "صیدلیة" and "Pharmacy" find what they should.
+ * For search: the app's one search fold (normalizeForSearch in @qasa/core): lower case, without Arabic marks and the
+ * tatweel, and the letters Arabic and Kurdish write two ways as one (ي ى ی, ك ک, ه ە ھ ة, the alefs), so a pharmacy is
+ * found however its name is spelled.
  */
 export function searchable(text: string): string {
-  return text.toLowerCase()
-    .replace(/[ً-ٰٟـ]/g, '')
-    .replace(/[ىی]/g, 'ي').replace(/ک/g, 'ك').replace(/[ەة]/g, 'ه').replace(/[أإآ]/g, 'ا')
-    .replace(/\s+/g, ' ').trim();
+  return normalizeForSearch(text);
 }
 
 /** The cards whose name or line (in any of the texts given: the screen's language and English) has every word typed. */

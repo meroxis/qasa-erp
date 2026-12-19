@@ -10,6 +10,7 @@ import { api, type ItemView } from '../api.ts';
 import { ErrorBox, Icon, useData, usePageNav, useToast } from '../components.tsx';
 import { href } from '../router.ts';
 import { isKey, useI18n, type Key } from '../i18n.ts';
+import { PlanNote } from '../plan-note.tsx';
 import { PrintDocument } from '../industry/PrintDocument.tsx';
 import { sampleModel } from '../industry/print-model.ts';
 import { logoUrl, printApi, refreshPrintSetup, setPrintSetup, usePrintSetup, type PrintProfile } from '../industry/print-api.ts';
@@ -502,7 +503,7 @@ export function PrintHeaderCard() {
             <div className="alert info pd-locked" role="note">
               <Icon name="star" size={16} />
               <span>
-                {logo ? t('pp_logoEarlier') : t('pp_logoLocked')} {kept && <>{t('pp_logoKept')} </>}
+                {logo ? t('pp_logoEarlier') : <PlanNote k="pp_logoLocked" />} {kept && <>{t('pp_logoKept')} </>}
                 <a href={href('plans')}>{t('planLicense')}</a>
               </span>
             </div>

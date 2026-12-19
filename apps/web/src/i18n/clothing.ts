@@ -16,7 +16,7 @@ export const CLOTHING_TEXT = {
     'A model is one design (a shirt, a shoe) in several sizes and colours. Each size and colour is an item of its own with its barcode, stock and price, so it is sold, bought and counted like any item.',
     'مۆدێل یەک دیزاینە (کراسێک، پێڵاوێک) بە چەند قەبارە و ڕەنگێک. هەر قەبارە و ڕەنگێک کاڵایەکی سەربەخۆیە بە بارکۆد و کۆگا و نرخی خۆی، بۆیە وەک هەر کاڵایەک دەفرۆشرێت و دەکڕدرێت و دەژمێردرێت.'
   ],
-  cw_planHint: ['الملابس والأحذية ضمن خطط Starter وPro وBusiness. يمكنك القراءة، والتعديل يحتاج الخطة.', 'Clothing and shoes is in the Starter, Pro and Business plans. You can read; changes need the plan.', 'جل و پێڵاو لە پلانەکانی Starter و Pro و Business دایە. دەتوانیت بیخوێنیتەوە؛ گۆڕانکاری پلانی دەوێت.'],
+  cw_planHint: ['الملابس والأحذية تحتاج {plan}. يمكنك القراءة، والتعديل يحتاج الخطة.', 'Clothing and shoes needs {plan}. You can read; changes need the plan.', 'جل و پێڵاو پێویستی بە {plan} هەیە. دەتوانیت بیخوێنیتەوە؛ گۆڕانکاری پلانی دەوێت.'],
   cw_tabModels: ['الموديلات', 'Models', 'مۆدێلەکان'],
   cw_tabColors: ['الألوان', 'Colours', 'ڕەنگەکان'],
   cw_tabReports: ['التقارير', 'Reports', 'ڕاپۆرتەکان'],
@@ -134,7 +134,7 @@ export const CLOTHING_TEXT = {
   err_cl_variant_missing: ['المقاس {size} ليس في الموديل بهذا اللون.', 'Size {size} is not in the model in this colour.', 'قەبارەی {size} لەم ڕەنگەدا لە مۆدێلەکەدا نییە.'],
   err_cl_exchange_not_till_sale: ['الاستبدال هنا لبيع من نقطة البيع فقط؛ غيره يُرجع من صفحة المرتجعات.', 'An exchange here is for a till sale only; others are returned on the returns page.', 'گۆڕینەوە لێرە تەنها بۆ فرۆشتنی خاڵی فرۆشتنە؛ ئەوانی تر لە پەڕەی گەڕاوەکان دەگەڕێنرێنەوە.'],
   err_cl_exchange_nothing_back: ['اختر ما يعود.', 'Choose what comes back.', 'ئەوەی دەگەڕێتەوە هەڵبژێرە.'],
-  err_plan_limit_clothingShop: ['الملابس والأحذية تحتاج خطة Starter أو Pro أو Business.', 'Clothing and shoes needs the Starter, Pro or Business plan.', 'جل و پێڵاو پلانی Starter، Pro یان Business دەوێت.'],
+  err_plan_limit_clothingShop: ['الملابس والأحذية تحتاج {plan}.', 'Clothing and shoes needs {plan}.', 'جل و پێڵاو پێویستی بە {plan} هەیە.'],
   // the audit log
   e_cl_model: ['موديل ملابس', 'Clothing model', 'مۆدێلی جل'],
   e_cl_color: ['لون', 'Colour', 'ڕەنگ'],

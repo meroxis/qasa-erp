@@ -100,5 +100,18 @@ describe('the messages that go with the PDF', () => {
     const plain = receiptMessage(en, 'Mer Store', { ...sale, partyName: null, payments: [] });
     expect(plain).not.toContain('Hello');
     expect(plain).not.toContain('Paid:');
+    expect(plain).not.toContain('Owed');
+  });
+
+  it('adds what a credit customer owed before the sale and owes now, in the sale\'s currency (2.0.2)', () => {
+    const owed = { before: 40_000, now: 75_000, currency: 'IQD' as const };
+    const lines = receiptMessage(en, 'Mer Store', sale, owed).split('\n');
+    expect(lines).toContain('Owed before: 40,000 IQD');
+    expect(lines).toContain('Owed now: 75,000 IQD');
+    expect(lines.indexOf('Owed now: 75,000 IQD')).toBe(lines.indexOf('Owed before: 40,000 IQD') + 1);
+    expect(receiptMessage(ku, 'دوکانی مێر', sale, owed)).toContain('قەرزی ئێستا');
+    expect(receiptMessage(ar, 'متجر مير', sale, owed)).toContain('الدين السابق');
+    expect(receiptMessage(en, 'Mer Store', { ...sale, currency: 'USD' }, { before: 0, now: 2_500, currency: 'USD' })).toContain('Owed now: $25.00');
+    expect(receiptMessage(en, 'Mer Store', sale, null)).not.toContain('Owed');
   });
 });

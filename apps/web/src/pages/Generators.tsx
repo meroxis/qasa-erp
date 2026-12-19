@@ -16,6 +16,7 @@ import '../pos.css';
 import { printAlone, printDocument } from '../industry/printing.ts';
 import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { RollFooter, RollHeader } from '../pos/RollPaper.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * المولدات الأهلية (Pro): subscribers by amps on the normal or the 24-hour golden line, a monthly bill for everyone in
@@ -52,7 +53,7 @@ export function waNumber(phone: string): string | null {
 
 function Unavailable({ error }: { error: unknown }) {
   const { t } = useI18n();
-  if (error instanceof ApiError && error.status === 404) return <div className="alert info">{t('gen_notAvailable')}</div>;
+  if (error instanceof ApiError && error.status === 404) return <div className="alert info"><PlanNote k="gen_notAvailable" /></div>;
   return <ErrorBox error={error} />;
 }
 
@@ -77,7 +78,7 @@ export function Generators({ tab = 'collect' }: { tab?: GenTab }) {
   const tabs: [GenTab, Key][] = [['collect', 'gen_tabCollect'], ['subscribers', 'gen_tabSubscribers'], ['months', 'gen_tabMonths'], ['debts', 'gen_tabDebts']];
   return (
     <div className="stack">
-      {s && !s.available && <div className="alert">{t('gen_needsPro')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {s && !s.available && <div className="alert"><PlanNote k="gen_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       {s && <Tiles s={s} />}
       <div className="row no-print">
         <div className="track" role="tablist">

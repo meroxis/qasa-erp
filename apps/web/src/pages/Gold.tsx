@@ -13,6 +13,7 @@ import { printDocument } from '../industry/printing.ts';
 import { CompanyPrintFooter, PaperLetterhead, useLetterhead } from '../industry/PrintDocument.tsx';
 import { goldApi, type GoldBoard, type GoldDocInput, type GoldDocKind, type GoldDocView, type GoldItemView } from '../industry/gold-api.ts';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /** The gold shop's tabs, as App.tsx routes them (gold/<tab>). */
 export const GOLD_TABS = ['board', 'pieces', 'old', 'suppliers', 'stock'] as const;
@@ -50,7 +51,7 @@ function GoldPage({ tab = 'board' }: { tab?: GoldTab }) {
   const shown = tabs.includes(tab) ? tab : 'board';
   return (
     <div className="stack">
-      {!allowed && <div className="alert info">{t('gd_needsPlan')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {!allowed && <div className="alert info"><PlanNote k="gd_needsPlan" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       <div className="tabs no-print">
         {tabs.map((x) => <a key={x} className="btn ghost" aria-pressed={shown === x} href={href(`gold/${x}`)}>{t(TAB_KEY[x])}</a>)}
       </div>

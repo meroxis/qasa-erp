@@ -11,6 +11,7 @@ import {
 } from '../industry/wholesale-api.ts';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
 import { Paper, PrintPart, PrintPartButton } from '../industry/PrintPart.tsx';
+import { PlanNote } from '../plan-note.tsx';
 
 /**
  * الجملة والتوزيع (1.8): the rep's day on their route (visits, orders, collections), the sales orders with credit
@@ -95,7 +96,7 @@ function WholesalePage({ tab: asked = 'day' }: { tab?: WholesaleTab }) {
   const list = reps.data ?? [];
   return (
     <div className="stack">
-      {setup.data && !setup.data.available && <div className="alert">{t('ws_needsPlan')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {setup.data && !setup.data.available && <div className="alert"><PlanNote k="ws_needsPlan" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       <div className="row no-print" style={{ flexWrap: 'wrap' }}>
         <div className="track" role="tablist">
           {tabs.map((k) => (

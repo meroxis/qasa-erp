@@ -31,6 +31,11 @@ export interface ProModule {
    */
   lastBackupAt?(): string | null;
   /**
+   * 2.0.2: how many other PCs on the office network worked on this company file in the last few minutes (0 when the
+   * network is off); closing the app on this PC asks first while any does.
+   */
+  connectedPcs?(): number;
+  /**
    * At start, before anything else: the company database on a MariaDB/MySQL server when this PC uses one, or null
    * for the company file. Throws a problem with a code, host, database and localCopy when the server can't be used.
    */

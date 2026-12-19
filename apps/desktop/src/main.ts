@@ -33,6 +33,8 @@ import { openOutbox, OutboxRefusal, type OutboxStore } from './outbox.ts';
 import { makeSecretBox } from './secrets.ts';
 import { remoteSupportHandlers } from './remote-support.ts';
 import { phoneNoticeHandler } from './phone-notices.ts';
+import { confirmCloseWithOthers, stillConnectedText } from './office-close.ts';
+import { startupHandlers } from './startup.ts';
 
 const { autoUpdater } = electronUpdater;
 /** Installed from the Microsoft Store: the Store signs and updates it, so the app's own updater stays off. */
@@ -589,6 +591,20 @@ ipcMain.handle('app:closeAsk:set', (event, on: unknown) => {
   log(`asking to back up at closing: ${on ? 'on' : 'off'}`);
   return { ask: readCloseAsk(app.getPath('userData')) };
 });
+// 2.0.2: Settings → Office network → "Start Qasa with Windows" (startup.ts): the Store app opens Windows' Startup apps
+// page (its startup task is switched on there), the installer's app sets its login item; never on a connected PC
+const startup = startupHandlers({
+  fromAppPage: (event) => invokedByAppPage(event as Electron.IpcMainInvokeEvent),
+  remote: () => !!remote,
+  store: FROM_STORE,
+  getLoginItem: () => app.getLoginItemSettings(),
+  setLoginItem: (on) => app.setLoginItemSettings({ openAtLogin: on }),
+  openExternal: (url) => shell.openExternal(url),
+  log
+});
+ipcMain.handle('app:startup', (event) => startup.get(event));
+ipcMain.handle('app:startup:set', (event, on: unknown) => startup.set(event, on));
+ipcMain.handle('app:startup:openSettings', (event) => startup.openSettings(event));
 ipcMain.handle('app:remoteSupport', (event) => remoteSupport.start(event));
 ipcMain.handle('app:supportInfo', (event) => remoteSupport.info(event));
 
@@ -1449,6 +1465,19 @@ if (!app.requestSingleInstanceLock()) {
     void (async () => {
       const link = bridge;
       const box = (options: Electron.MessageBoxOptions) => (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+      // 2.0.2: other PCs still at work on this company file over the office network stop when it closes: ask first
+      const othersDone = await confirmCloseWithOthers({
+        allowed: !remote && !sessionEnding && !!link,
+        count: () => link!.call<number>('connectedPcs', [], { timeoutMs: 3000 }),
+        ask: async (n) => {
+          const { response } = await box({
+            type: 'warning', title: 'Qasa ERP', message: rtlLines(stillConnectedText(lang, n)), detail: rtlLines(t('officeStillConnectedDetail')),
+            buttons: [t('closeAskCloseAnyway'), t('cancel')], defaultId: 1, cancelId: 1, noLink: true
+          });
+          return response === 0;
+        }
+      }).catch(() => true);
+      if (!othersDone) return false;
       const result = await closeFlow({
         allowed: !remote && !sessionEnding && !!link,
         autoNeeded: () => link!.call<boolean>('closingBackupNeeded', [], { timeoutMs: 5000 }),

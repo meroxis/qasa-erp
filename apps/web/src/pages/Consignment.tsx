@@ -3,6 +3,7 @@ import { todayIso, type CurrencyCode } from '@qasa/core';
 import { api } from '../api.ts';
 import { AmountInput, ErrorBox, Icon, InvoiceStatusChip, Modal, QtyInput, SearchCombo, useData, useLoad, usePageNav, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type Key } from '../i18n.ts';
+import { PlanNote } from '../plan-note.tsx';
 import { href } from '../router.ts';
 import { qtyText, unitName } from './Items.tsx';
 import { parseRateText } from '../industry/quick-voucher.ts';
@@ -42,7 +43,7 @@ function ConsignmentPage({ tab = 'suppliers' }: { tab?: ConsignmentTab }) {
   return (
     <div className="stack">
       <p className="muted" style={{ margin: 0 }}>{t('cg_help')}</p>
-      {!available && <div className="alert">{t('cg_planHint')} <a href={href('plans')}>{t('planLicense')}</a></div>}
+      {!available && <div className="alert"><PlanNote k="cg_planHint" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
       <div className="row no-print" style={{ flexWrap: 'wrap' }}>
         <div className="track" role="tablist">
           {CONSIGNMENT_TABS.map((x) => (

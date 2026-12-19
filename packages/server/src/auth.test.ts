@@ -484,3 +484,21 @@ describe('more active users than the plan allows', () => {
     expect((await req('POST', '/api/auth/login', { username: 'nobody', password: 'las-pass-1' })).json().error).toBe('invalid_login');
   });
 });
+
+describe('whom a call was answered for (2.0.2, the office network counts PCs at work by it)', () => {
+  it('names the signed-in user only once the session was found: never for an old or unknown cookie', async () => {
+    const { answeredActor } = await import('./app.ts');
+    await officeWithSignIn();
+    const owner = await signIn('admin', 'owner-pass-1');
+    const second = buildApp(db);
+    const seen: (string | null)[] = [];
+    second.addHook('onResponse', async (r) => { seen.push(answeredActor(r)?.username ?? null); });
+    const call = (url: string, headers: Headers = {}) => second.inject({ method: 'GET', url, headers: { ...APP, ...headers } });
+    expect((await call('/api/auth/me', { cookie: 'qasa_auth=not-a-session' })).statusCode).toBe(200);
+    expect((await call('/api/accounts', { cookie: 'qasa_auth=not-a-session' })).statusCode).toBe(401);
+    expect((await call('/api/accounts', owner)).statusCode).toBe(200);
+    expect((await call('/api/auth/me', owner)).statusCode).toBe(200);
+    expect(seen).toEqual([null, null, 'admin', 'admin']);
+    await second.close();
+  });
+});

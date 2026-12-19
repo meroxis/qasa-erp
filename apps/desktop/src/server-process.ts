@@ -629,6 +629,8 @@ export function serve(carrier: Carrier): Bridge {
       return { ok: false, error: (error instanceof Error ? error.message : String(error)).slice(0, 200) };
     }
   }) as never);
+  // 2.0.2: the other PCs at work on this company file over the office network, asked before this PC's app closes
+  bridge.handle('connectedPcs', (() => { try { return db && proModule?.connectedPcs ? proModule.connectedPcs() : 0; } catch { return 0; } }) as never);
   // 1.4: "Back up before closing?": is it due, and the backup itself when the person says yes
   bridge.handle('closeAskNeeded', (() => { try { return closeAskIsNeeded(); } catch (error) { log('could not tell whether to ask for a backup at closing:', error); return false; } }) as never);
   bridge.handle('closeAskBackup', (async () => {

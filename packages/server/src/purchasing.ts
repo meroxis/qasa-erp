@@ -12,6 +12,7 @@ import type { Actor } from './auth.ts';
 import type { ApiExtension } from './routes.ts';
 import { basePriceOf, resolveLines } from './item-units.ts';
 import { onceOnly } from './idempotency.ts';
+import { foldedLike, likeFolded } from './search-sql.ts';
 
 /**
  * Purchase orders (أوامر الشراء). An order is written to a supplier (draft → sent), then received into purchase
@@ -246,8 +247,8 @@ export function listPurchaseOrders(db: Db, f: { status?: PoStatus | 'open'; part
   else if (f.status) { where.push('o.status = ?'); args.push(f.status); }
   if (f.partyId) { where.push('o.party_id = ?'); args.push(f.partyId); }
   if (f.q) {
-    const like = `%${f.q.toLowerCase()}%`;
-    where.push("(LOWER(o.number) LIKE ? OR LOWER(p.name) LIKE ? OR LOWER(COALESCE(o.notes, '')) LIKE ?)");
+    const like = likeFolded(f.q);
+    where.push(`(${foldedLike('o.number')} OR ${foldedLike('p.name')} OR ${foldedLike("COALESCE(o.notes, '')")})`);
     args.push(like, like, like);
   }
   const rows = db.prepare(`

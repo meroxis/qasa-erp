@@ -4,6 +4,10 @@
   Unlike its default manifest, the app's files in AppData are not virtualized (desktop6:FileSystemWriteVirtualization,
   with the unvirtualizedResources capability): the company file stays in %APPDATA%\Qasa ERP, as with the website's
   installer, so uninstalling the Store app never deletes a company's books, and both installs work on the same data.
+  2.0.2: the startup task (Settings → Office network → Start Qasa with Windows, apps/desktop/src/startup.ts) is declared
+  here and off at first: Windows lets only the person switch it on, in Settings → Apps → Startup. It replaces
+  electron-builder's extensions placeholder, which is empty while electron-builder.yml has no protocols or file associations;
+  add any of those here, inside this one Extensions element.
 -->
 <Package
    xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -46,7 +50,11 @@
         ${defaultTile}
         ${splashScreen}
       </uap:VisualElements>
-      ${extensions}
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="${executable}" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="QasaERPStartup" Enabled="false" DisplayName="${displayName}" />
+        </desktop:Extension>
+      </Extensions>
     </Application>
   </Applications>
 </Package>

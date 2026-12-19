@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { todayIso, type Names } from '@qasa/core';
+import { normalizeForSearch, todayIso, type Names } from '@qasa/core';
 import type { Db } from './db.ts';
 import { nextSequence, transaction } from './db.ts';
 import { audit } from './audit.ts';
@@ -299,9 +299,9 @@ export function listAssets(db: Db, f: { status?: 'active' | 'disposed' | undefin
   const accounts = accountMap(db);
   const runs = accumulatedRuns(db);
   const rows = db.prepare('SELECT * FROM fixed_assets ORDER BY code').all() as unknown as AssetRow[];
-  const q = f.q?.trim().toLowerCase();
+  const q = f.q ? normalizeForSearch(f.q) : '';
   return rows
-    .filter((r) => (!f.status || r.status === f.status) && (!q || r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || (r.location ?? '').toLowerCase().includes(q)))
+    .filter((r) => (!f.status || r.status === f.status) && (!q || normalizeForSearch(`${r.code} ${r.name} ${r.location ?? ''}`).includes(q)))
     .map((r) => view(db, r, accounts, runs));
 }
 

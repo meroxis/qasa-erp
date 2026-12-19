@@ -4,6 +4,7 @@ import { GetPhoneApp, PHONE_APP, PHONE_APP_READY, PhoneAppVersion, phoneAppOutda
 import { ROWS } from './Plans.tsx';
 import { UI_TEXT } from '../i18n/ui.ts';
 import { PHONE_TEXT } from '../i18n/phone.ts';
+import { lowestPlanWith } from '@qasa/core';
 import { encodeQr, qrSvgPath } from '../industry/qr.ts';
 
 // 1.4.2 ships the phone app (an Android APK from qasaerp.com/phone/): Settings → Office network → Phones offers the
@@ -170,10 +171,12 @@ it('lists the phone app on the plans page without "soon", and the tour still doe
   expect(ROWS.find((r) => r.label === 'f_phoneApp')?.soon).toBeFalsy();
 });
 
-it('names the plans the phone app is part of as the plan table has them: Starter, Pro and Business', () => {
+it('names the smallest plan the phone app is part of as the plan table has it: Starter and up', () => {
+  // the plan is filled in from the plan table (plan-needed.ts), so the texts name none themselves
   for (const key of ['ph_needsPro', 'err_plan_limit_phoneApp'] as const) {
-    for (const text of PHONE_TEXT[key]) expect(text, key).toMatch(/Starter.*Pro.*Business/);
+    for (const text of PHONE_TEXT[key]) expect(text, key).toContain('{plan}');
   }
+  expect(lowestPlanWith('phoneApp')).toBe('starter');
 });
 
 it('says in the tour, as on the plans page, that the online edition is coming soon', () => {

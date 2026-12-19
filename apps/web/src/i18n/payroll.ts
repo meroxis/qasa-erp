@@ -6,8 +6,8 @@ export const PAYROLL_TEXT = {
     'Add your employees once, then prepare each month’s salaries in one click: allowances, advances and social security are worked out for you, and the month posts as one journal entry that goes through the preparer, checker and approver.',
     'کارمەندەکان یەک جار تۆمار بکە، پاشان مووچەی هەر مانگێک بە یەک کلیک ئامادە بکە: دەرماڵە و سولفە و دەستەبەریی کۆمەڵایەتی خۆکارانە هەژمار دەکرێن، و مانگەکە بە یەک قەید پۆست دەکرێت کە بە ئامادەکار و وردبین و پەسەندکەردا تێدەپەڕێت.'
   ],
-  pay_needsPro: ['الرواتب من مزايا Pro. ما سجّلته يبقى ظاهراً، والتعديل يحتاج خطة Pro.', 'Payroll is part of Pro. What you entered stays visible; changes need the Pro plan.', 'مووچە بەشێکە لە Pro. ئەوەی تۆمارت کردووە دیار دەمێنێت؛ بۆ گۆڕانکاری پلانی Pro پێویستە.'],
-  pay_notAvailable: ['الرواتب متاحة في نسخة قاصة ERP الرسمية مع Pro.', 'Payroll comes with the official Qasa ERP app and Pro.', 'مووچە لەگەڵ ئەپی فەرمیی قاسە ERP و Pro دێت.'],
+  pay_needsPro: ['الرواتب تحتاج {plan}. ما سجّلته يبقى ظاهراً.', 'Payroll needs {plan}. What you entered stays visible.', 'مووچە پێویستی بە {plan} هەیە. ئەوەی تۆمارت کردووە دیار دەمێنێت.'],
+  pay_notAvailable: ['الرواتب تأتي مع {plan} في تطبيق قاصة ERP لويندوز.', 'Payroll comes with {plan} in the Qasa ERP app for Windows.', 'مووچە لەگەڵ {plan} لە بەرنامەی قاسە ERP بۆ ویندۆز دێت.'],
   pay_adminOnly: ['الرواتب يراها المدير فقط.', 'Only an admin can see salaries.', 'تەنها بەڕێوەبەر مووچەکان دەبینێت.'],
   pay_tabMonths: ['رواتب الأشهر', 'Monthly payroll', 'مووچەی مانگەکان'],
   pay_tabEmployees: ['الموظفون', 'Employees', 'کارمەندان'],
@@ -114,7 +114,7 @@ export const PAYROLL_TEXT = {
   pay_back: ['رجوع', 'Back', 'گەڕانەوە'],
 
   // errors from the payroll API
-  err_plan_limit_payroll: ['الرواتب من مزايا Pro — راجع «الخطة والترخيص».', 'Payroll is part of Pro. See Plan & license.', 'مووچە بەشێکە لە Pro — «پلان و مۆڵەت» ببینە.'],
+  err_plan_limit_payroll: ['الرواتب تحتاج {plan} — راجع «الخطة والترخيص».', 'Payroll needs {plan}. See Plan & license.', 'مووچە پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   err_payroll_account_invalid: ['الحساب {c} في إعدادات الرواتب غير موجود أو له حسابات فرعية. اختر حساباً يقبل القيود.', 'Account {c} in the payroll settings doesn’t exist or has sub-accounts. Choose one that takes entries.', 'هەژماری {c} لە ڕێکخستنی مووچەدا نییە یان هەژماری لاوەکیی هەیە. هەژمارێک هەڵبژێرە کە قەید وەردەگرێت.'],
   err_payroll_period_invalid: ['اختر الشهر.', 'Choose the month.', 'مانگەکە هەڵبژێرە.'],
   err_payroll_period_exists: ['رواتب هذا الشهر بهذه العملة محضّرة مسبقاً. افتحها من القائمة.', 'This month’s salaries in that currency are already prepared. Open them from the list.', 'مووچەی ئەم مانگە بەم دراوە پێشتر ئامادە کراوە. لە لیستەکەوە بیکەرەوە.'],
