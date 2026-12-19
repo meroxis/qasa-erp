@@ -3,7 +3,7 @@ import { FEATURES, lowestPlanAllowing, lowestPlanWith, PAID_PLAN_IDS, PLAN_PRICE
 import { ApiError } from './api.ts';
 import { errorMessages } from './components.tsx';
 import { isKey, makeI18n, type Key } from './i18n.ts';
-import { PLAN_NOTES, planForLimit, planNote, type PlanNoteKey } from './plan-needed.ts';
+import { PLAN_NOTES, planForLimit, planNeeded, planNote, type PlanNoteKey } from './plan-needed.ts';
 
 // Every "needs a plan" message names the smallest plan that includes the feature, with its price, read from PLANS.
 const LANGS = ['ar', 'en', 'ku'] as const;
@@ -94,4 +94,14 @@ describe("the screens' own notes", () => {
     expect(planNote('phm_needsPro', i18nOf('ar'))).toContain('خطة Starter (165,000 د.ع في السنة) أو أكبر');
     expect(planNote('phm_needsPro', i18nOf('ku'))).toContain('پلانی Starter (165,000 د.ع بۆ ساڵێک) یان گەورەتر');
   });
+});
+
+it('the locked page names the smallest plan for its feature too', () => {
+  for (const lang of LANGS) {
+    const i18n = i18nOf(lang);
+    expect(i18n.t('ux_lockedText')).toContain('{plan}');
+    for (const f of ['goldShop', 'wholesale', 'clothingShop', 'promotions', 'delivery', 'priceChecker', 'consignment'] as const) {
+      namesOnly(i18n.t('ux_lockedText', { plan: planNeeded(f, i18n) }), lowestPlanWith(f), `${lang} ${f}`);
+    }
+  }
 });
