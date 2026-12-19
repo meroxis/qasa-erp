@@ -34,6 +34,24 @@ describe('search fold in SQL', () => {
     expect(find("las's")).toEqual(["Las's shop"]);
   });
 
+  it('finds stored text with two spaces, a no-break space or a hamza written as a separate mark, as 2.0.1 did', () => {
+    db.exec('CREATE TABLE t (name TEXT)');
+    const stored = ['Rafidain  Bank', 'Mer\u00A0Las', '\u0627\u0654حمد', 'هە\u06D5\u0654ولێر'];
+    db.prepare('INSERT INTO t (name) VALUES (?), (?), (?), (?)').run(...stored);
+    const find = (q: string) => (db.prepare(`SELECT name FROM t WHERE ${foldedLike('name')} ORDER BY name`).all(likeFolded(q)) as { name: string }[]).map((r) => r.name);
+    expect(find('Rafidain  Bank')).toEqual(['Rafidain  Bank']);
+    expect(find('rafidain')).toEqual(['Rafidain  Bank']);
+    expect(find('Mer Las')).toEqual(['Mer\u00A0Las']);
+    expect(find('Mer\u00A0Las')).toEqual(['Mer\u00A0Las']);
+    // a decomposed hamza is read as the joined letter, which folds as the plain alef
+    expect(find('أحمد')).toEqual(['\u0627\u0654حمد']);
+    expect(find('احمد')).toEqual(['\u0627\u0654حمد']);
+    expect(find('\u0627\u0654حمد')).toEqual(['\u0627\u0654حمد']);
+    // the SQL fold of a decomposed letter equals the JavaScript fold of it
+    const fold = db.prepare(`SELECT ${foldedSql('?')} AS v`);
+    for (const text of ['\u0627\u0654حمد', '\u0627\u0653من', 'ە\u0654', 'Mer\u00A0Las']) expect((fold.get(text) as { v: string }).v, text).toBe(normalizeForSearch(text));
+  });
+
   it('builds the fold from the fixed letters only, each as a closed literal', () => {
     expect(foldedSql('x')).not.toContain("''''");
     expect(foldedSql('x').match(/REPLACE\(/g)!.length).toBeGreaterThan(40);

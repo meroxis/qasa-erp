@@ -37,3 +37,5 @@ export { startUsagePings, usageApi } from './usage.ts';
 export { configureVerifyKeyVault, type SecretVault } from './verify.ts';
 // for the desktop app: Settings → Start over with empty books (only through its own bridge, never over HTTP)
 export { checkStartOver, companyNames, confirmsCompany, parseStartOverRequest, type StartOverRequest } from './start-over.ts';
+// 2.0.2, for the Pro module: text search inside SQL that folds letters as every other search does
+export { foldedLike, foldedSql, likeFolded } from './search-sql.ts';
