@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   costOut, fineMg, fineToKarat, GOLD_KARATS, goldPiecePrice, goldValue, isIsoDate, makingCharge, toBase, todayIso,
-  type CurrencyCode, type EntryInput, type GoldKarat, type MakingKind, type Names
+  type CurrencyCode, type EntryInput, type GoldKarat, type MakingKind, type Names, normalizeForSearch
 } from '@qasa/core';
 import type { Db } from './db.ts';
 import { nextSequence, transaction } from './db.ts';
@@ -18,7 +18,7 @@ import type { ApiExtension, ApiRequest } from './routes.ts';
 import { onceOnly } from './idempotency.ts';
 import { featureAccount } from './feature-accounts.ts';
 import { historyCutoff, listPrices, notePriceHistory, prunePriceHistory } from './price-history.ts';
-import { foldedLike, likeFolded } from './search-sql.ts';
+import { foldedLike, foldedSql, likeFolded } from './search-sql.ts';
 
 /**
  * Gold and jewellery shops (goldShop; Starter, Pro and Business).
@@ -186,11 +186,11 @@ const onHandOf = (db: Db, itemId: string): number =>
 
 export function listGoldItems(db: Db, q?: string): GoldItemView[] {
   const board: Partial<Record<CurrencyCode, Record<GoldKarat, GoldBoardRow | null>>> = {};
-  const where = q ? ` WHERE ${foldedLike('i.code')} OR ${foldedLike('i.name_ar')} OR ${foldedLike('i.name_en')} OR ${foldedLike('i.name_ku')} OR i.barcode = ?` : '';
+  const where = q ? ` WHERE ${foldedLike('i.code')} OR ${foldedLike('i.name_ar')} OR ${foldedLike('i.name_en')} OR ${foldedLike('i.name_ku')} OR ${foldedSql('i.barcode')} = ?` : '';
   const like = likeFolded(q ?? '');
   const rows = db.prepare(`SELECT g.item_id, g.weight_mg, g.karat, g.making_kind, g.making_amount, i.code, i.barcode, i.name_ar, i.name_en, i.name_ku, i.sale_price, i.sale_currency
                            FROM gold_items g JOIN items i ON i.id = g.item_id${where} ORDER BY i.code`)
-    .all(...(q ? [like, like, like, like, q] : [])) as Record<string, unknown>[];
+    .all(...(q ? [like, like, like, like, normalizeForSearch(q)] : [])) as Record<string, unknown>[];
   return rows.map((r) => {
     const currency = r.sale_currency as CurrencyCode;
     const terms: GoldTerms = { weightMg: Number(r.weight_mg), karat: Number(r.karat) as GoldKarat, makingKind: r.making_kind as MakingKind, makingAmount: Number(r.making_amount) };

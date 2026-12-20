@@ -273,6 +273,15 @@ export function getOrder(db: Db, id: string, actor: Actor | null = null): OrderV
   return { ...summary, lines, sales };
 }
 
+/**
+ * An order as a cashier who closes blind reads it: the sums of one no longer open are the day's takings, so they are left
+ * out, the prices of its lines and its sales too (an open one is still to be paid).
+ */
+function blindOrder(o: OrderView): OrderView & { blind?: true } {
+  if (o.status === 'open') return o;
+  return { ...o, total: 0, paid: 0, unpaid: 0, lines: o.lines.map((l) => ({ ...l, unitPrice: 0, amount: 0 })), sales: o.sales.map((s) => ({ ...s, total: 0 })), blind: true };
+}
+
 function summaries(db: Db, rows: OrderRow[]): OrderSummary[] {
   const lines = linesOf(db, rows.map((r) => r.id));
   return rows.map((r) => summaryOf(r, lines.get(r.id) ?? []));
@@ -1236,7 +1245,14 @@ export const restaurantApi: ApiExtension = {
           return { orders: closesBlind(db, who) ? orders.map((o) => (o.status === 'open' ? o : { ...o, total: 0, paid: 0, unpaid: 0, blind: true as const })) : orders };
         }
       },
-      { method: 'GET', path: '/api/restaurant/orders/:id', handler: async (req) => getOrder(db, parse(idParam, req.params).id, actor(req)) },
+      {
+        method: 'GET', path: '/api/restaurant/orders/:id',
+        handler: async (req) => {
+          const who = actor(req);
+          const o = getOrder(db, parse(idParam, req.params).id, who);
+          return closesBlind(db, who) ? blindOrder(o) : o;
+        }
+      },
       {
         method: 'POST', path: '/api/restaurant/orders',
         handler: async (req, reply) => {

@@ -295,5 +295,10 @@ describe('what a cashier reads', () => {
     expect(list.find((x) => x.id === open.id)).toMatchObject({ total: 3_000, unpaid: 3_000 });
     const full = (await ok('GET', '/api/restaurant/orders', undefined, who.admin)).orders as { id: string; total: number }[];
     expect(full.find((x) => x.id === o.id)!.total).toBe(2_000);
+    // nor on the order's own page: no sum, price or sale total; an open one is still to be paid
+    const page = await ok('GET', `/api/restaurant/orders/${o.id}`);
+    expect(page).toMatchObject({ status: 'closed', total: 0, paid: 0, unpaid: 0, blind: true, lines: [{ qtyMilli: 2_000, unitPrice: 0, amount: 0 }], sales: [{ total: 0 }] });
+    expect(await ok('GET', `/api/restaurant/orders/${open.id}`)).toMatchObject({ total: 3_000, lines: [{ unitPrice: 1_000, amount: 3_000 }] });
+    expect((await ok('GET', `/api/restaurant/orders/${o.id}`, undefined, who.admin)).total).toBe(2_000);
   });
 });
