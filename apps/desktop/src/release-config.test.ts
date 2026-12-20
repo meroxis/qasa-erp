@@ -1989,7 +1989,7 @@ describe('the release notes of 2.0.2 (kept as shipped: the till, papers in the c
   const LANGS = ['en-us', 'ar', 'ku-arab'] as const;
 
   it('has the same sections and bullets in each language', () => {
-    expect(section('en').split('\n').filter((l) => l.startsWith('### '))).toEqual(['### New', '### Changed', '### Fixed']);
+    expect(section('en').split('\n').filter((l) => l.startsWith('### '))).toEqual(['### Licences from 0.1.8', '### New', '### Changed', '### Fixed']);
     const shape = (lang: 'ar' | 'en' | 'ku') => section(lang).split('\n').filter((l) => /^(### |- )/.test(l)).map((l) => l.slice(0, 2)).join('');
     expect(shape('ar')).toBe(shape('en'));
     expect(shape('ku')).toBe(shape('en'));
