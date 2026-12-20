@@ -522,7 +522,7 @@ export function RestaurantOrder({ id, who }: { id: string; who: RestaurantPeople
                 <div className="rs-line-main">
                   <span className="num">{qtyText(l.qtyMilli)} ×</span>
                   <span className="rs-line-name">{i18n.name(l.name)}{l.note && <span className="muted small"> · {l.note}</span>}</span>
-                  <strong className="num">{i18n.money(l.amount, 'IQD')}</strong>
+                  {!o.blind && <strong className="num">{i18n.money(l.amount, 'IQD')}</strong>}
                 </div>
                 <div className="row small" style={{ gap: 6, flexWrap: 'wrap' }}>
                   {l.voided ? <span className="chip bad small">{t('rs_voided', { r: l.voided.reason })}</span>
@@ -563,7 +563,7 @@ export function RestaurantOrder({ id, who }: { id: string; who: RestaurantPeople
           </ul>
         )}
 
-        <div className="pos-total"><span>{t('rs_total')}</span><strong className="num">{i18n.money(o.total + draftTotal, 'IQD')}</strong></div>
+        {!o.blind && <div className="pos-total"><span>{t('rs_total')}</span><strong className="num">{i18n.money(o.total + draftTotal, 'IQD')}</strong></div>}
         {o.paid > 0 && <div className="row small" style={{ justifyContent: 'space-between' }}><span>{t('rs_paid')} {i18n.money(o.paid, 'IQD')}</span><strong>{t('rs_left')} {i18n.money(o.unpaid, 'IQD')}</strong></div>}
         {error !== null && <ErrorBox error={error} />}
 
@@ -594,7 +594,7 @@ export function RestaurantOrder({ id, who }: { id: string; who: RestaurantPeople
         )}
       </section>
 
-      {dialog === 'bill' && <BillDialog order={o} onClose={() => { setDialog(null); order.reload(); }} />}
+      {dialog === 'bill' && <BillDialog order={o} cashier={who.cashier} onClose={() => { setDialog(null); order.reload(); }} />}
       {(dialog === 'pay' || dialog === 'part') && (
         <PayDialog order={o} part={dialog === 'part'} onClose={(closed) => { setDialog(null); if (closed) go('restaurant'); else order.reload(); }} />
       )}
@@ -714,13 +714,17 @@ function TablePick({ order, merge, onClose, onMoved }: { order: OrderView; merge
 
 /* ---------------- the bill ---------------- */
 
-function BillDialog({ order, onClose }: { order: OrderView; onClose(): void }) {
+function BillDialog({ order, cashier, onClose }: { order: OrderView; cashier: boolean; onClose(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
   const [people, setPeople] = useState(order.guests && order.guests > 1 ? order.guests : 1);
   const [printing, setPrinting] = useState(false);
   // what paying it now comes to, as the till will book it: the offers on now, and the cash rounded
-  const sums = useLoad(() => restaurantApi.preview(order.id), [order.id, order.unpaid]);
+  // at a cashier's till, on their open shift: its branch's offers are the ones the payment will book (a waiter has none)
+  const sums = useLoad(async () => {
+    const shift = cashier ? (await posApi.current(thisTill() || null)).shift : null;
+    return restaurantApi.preview(order.id, shift ? { shiftId: shift.id } : {});
+  }, [order.id, order.unpaid, cashier]);
   const p = sums.data;
   const shares = p ? rsEvenShares(p.cash, people) : [];
   const print = async () => {

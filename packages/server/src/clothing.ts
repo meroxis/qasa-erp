@@ -3,7 +3,7 @@ import { onceOnly } from './idempotency.ts';
 import { z } from 'zod';
 import {
   cleanSize, cleanSizes, COLOR_CODE, gridOrder, internalBarcode, isIsoDate, isUnit, MAX_MODEL_COLORS, MAX_MODEL_SIZES, MAX_MODEL_VARIANTS, sellThroughBp,
-  todayIso, variantCode, variantNames, type CurrencyCode, type Names, type UnitCode
+  todayIso, variantCode, variantNames, type CurrencyCode, type Names, type UnitCode, normalizeForSearch
 } from '@qasa/core';
 import type { Db } from './db.ts';
 import { nextSequence, transaction } from './db.ts';
@@ -19,7 +19,7 @@ import { getInvoice } from './invoices.ts';
 import { assertSaleInReach } from './till-returns.ts';
 import type { Actor } from './auth.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
-import { foldedLike, likeFolded } from './search-sql.ts';
+import { foldedLike, foldedSql, likeFolded } from './search-sql.ts';
 
 /**
  * Clothing and shoes (2.0, plan feature clothingShop). A model is one design — a shirt, a pair of shoes — that comes in
@@ -204,8 +204,9 @@ export function listModels(db: Db, f: ModelFilter = {}, actor: Actor | null = nu
   if (f.q?.trim()) {
     const like = likeFolded(f.q);
     where.push(`(${foldedLike('m.code')} OR ${foldedLike('m.name_ar')} OR ${foldedLike('m.name_en')} OR ${foldedLike('m.name_ku')}
-                 OR EXISTS (SELECT 1 FROM cl_variants v JOIN items it ON it.id = v.item_id WHERE v.model_id = m.id AND (it.barcode = ? OR LOWER(it.code) = ?)))`);
-    params.push(like, like, like, like, f.q.trim(), f.q.trim().toLowerCase());
+                 OR EXISTS (SELECT 1 FROM cl_variants v JOIN items it ON it.id = v.item_id WHERE v.model_id = m.id AND (${foldedSql('it.barcode')} = ? OR ${foldedSql('it.code')} = ?)))`);
+    const typed = normalizeForSearch(f.q);
+    params.push(like, like, like, like, typed, typed);
   }
   if (f.season?.trim()) { where.push('m.season = ?'); params.push(f.season.trim()); }
   if (f.categoryId) { where.push('m.category_id = ?'); params.push(f.categoryId); }
