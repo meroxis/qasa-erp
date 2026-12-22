@@ -1225,6 +1225,7 @@ html[dir='rtl'] .nav-group-btn[aria-expanded='false'] > svg.nav-chevron { transf
 .empty-state.compact { padding: 28px 16px; }
 .empty-ico { display: grid; place-items: center; inline-size: 56px; block-size: 56px; margin-block-end: 6px; border-radius: 16px; background: var(--accent-soft); color: var(--accent-soft-ink); }
 .empty-state.compact .empty-ico { inline-size: 44px; block-size: 44px; border-radius: 12px; }
+.shop-picture { display: block; inline-size: 280px; max-inline-size: 100%; block-size: auto; margin-block-end: 6px; user-select: none; }
 .empty-state strong { font-size: var(--fs-subtitle, 16px); font-weight: 600; color: var(--ink); }
 .empty-state p { margin: 0; max-inline-size: 46ch; font-size: 13px; line-height: 1.6; color: var(--ink-3); }
 .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-block-start: 10px; }
