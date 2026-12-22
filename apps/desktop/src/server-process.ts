@@ -54,7 +54,7 @@ const WEB_DIR = join(__dirname, 'web');
 const DEFAULT_PORT = 47417;
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.json': 'application/json',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.wasm': 'application/wasm'
 };
 /** Only plain file names of the data folder (the Pro module names them). */

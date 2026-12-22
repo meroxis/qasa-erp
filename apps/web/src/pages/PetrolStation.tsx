@@ -4,13 +4,14 @@ import {
   type ChartRow, type FuelShift, type Names
 } from '@qasa/core';
 import { api, ApiError } from '../api.ts';
-import { AccountCombo, AmountInput, ErrorBox, Icon, Modal, QtyInput, SearchCombo, useData, useLoad, useMay, usePageNav, useToast, type PickOption } from '../components.tsx';
+import { AccountCombo, AmountInput, EmptyState, ErrorBox, Icon, Modal, QtyInput, SearchCombo, useData, useLoad, useMay, usePageNav, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { go, href } from '../router.ts';
 import {
   fuelApi, type DeliveryView, type DipView, type FuelSettings, type FuelSetupView, type FuelTypeView, type NozzleView, type PumpView, type ShiftSummary, type ShiftView, type TankView
 } from '../industry/fuel-api.ts';
 import { printDocument } from '../industry/printing.ts';
+import { ShopPicture } from '../industry/ShopPicture.tsx';
 import { CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 // the till's rows of expected and counted cash (.pos-r-row), shared by the shift's cash
 import '../pos.css';
@@ -199,7 +200,7 @@ function Shifts({ setup }: { setup: FuelSetupView }) {
       </div>
       <ErrorBox error={list.error} />
       <div className="card">
-        {list.data && !shifts.length && <div className="pad muted">{t('ps_noShifts')}</div>}
+        {list.data && !shifts.length && <EmptyState compact picture={<ShopPicture name="petrolStation" />} title={t('ps_noShifts')} />}
         {!!shifts.length && (
           <div className="table-wrap">
             <table className="table">
@@ -591,7 +592,7 @@ function Tanks({ setup, onChange }: { setup: FuelSetupView; onChange(): void }) 
         {setup.available && mayDo('fuelDelivery') && <button type="button" className="btn primary" onClick={() => setDelivering(true)}><Icon name="plus" size={16} />{t('ps_newDelivery')}</button>}
         {setup.available && mayDo('fuelDip') && <button type="button" className="btn" onClick={() => setDipping(true)}>{t('ps_newDip')}</button>}
       </div>
-      {!setup.tanks.length && <div className="card pad muted">{t('ps_noTanks')}</div>}
+      {!setup.tanks.length && <div className="card"><EmptyState compact picture={<ShopPicture name="petrolStation" />} title={t('ps_noTanks')} /></div>}
       <div className="grid-3">
         {setup.tanks.map((tank) => <TankCard key={tank.id} tank={tank} setup={setup} />)}
       </div>

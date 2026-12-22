@@ -13,6 +13,7 @@ import { printDocument } from '../industry/printing.ts';
 import { CompanyPrintFooter, PaperLetterhead, useLetterhead } from '../industry/PrintDocument.tsx';
 import { goldApi, type GoldBoard, type GoldDocInput, type GoldDocKind, type GoldDocView, type GoldItemView } from '../industry/gold-api.ts';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
+import { ShopPicture } from '../industry/ShopPicture.tsx';
 import { PlanNote } from '../plan-note.tsx';
 
 /** The gold shop's tabs, as App.tsx routes them (gold/<tab>). */
@@ -39,7 +40,7 @@ const weight = (i18n: I18n, mg: number) => `${i18n.qty(mg)} ${i18n.lang === 'en'
 /** 2.0.0: without the plan, what the page does and how to get it (LockedFeature), not its tabs over an empty page. */
 export function Gold(props: { tab?: GoldTab }) {
   const { plan } = useData();
-  if (plan && !plan.features.includes('goldShop')) return <LockedFeature feature="goldShop" icon="gem" />;
+  if (plan && !plan.features.includes('goldShop')) return <LockedFeature feature="goldShop" icon="gem" picture="goldShop" />;
   return <GoldPage {...props} />;
 }
 
@@ -216,7 +217,7 @@ function PiecesTab() {
               ))}
             </tbody>
           </table>
-        ) : <EmptyState compact icon="star" title={t('gd_noPieces')} text={t('gd_noPiecesText')} />)}
+        ) : <EmptyState compact picture={<ShopPicture name="goldShop" />} title={t('gd_noPieces')} text={t('gd_noPiecesText')} />)}
       </div>
       {editing && <PieceForm itemId={editing} current={list.data?.find((p) => p.itemId === editing) ?? null} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
     </div>
