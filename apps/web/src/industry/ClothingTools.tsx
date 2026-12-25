@@ -3,6 +3,7 @@ import type { CurrencyCode } from '@qasa/core';
 import { api, type InvoiceView, type ItemView } from '../api.ts';
 import { ErrorBox, Icon, Modal, QtyInput, SearchCombo, useData, useLoad, useToast, type PickOption } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
+import { may } from '../may.ts';
 import { clothingApi, type ColorView, type GridLine, type ModelView } from './clothing-api.ts';
 
 /**
@@ -306,22 +307,27 @@ export function ExchangeDialog({ shiftId, currency, items, onDone, onClose, befo
   );
 }
 
-/** The till's buttons for a clothing shop: pick by size and colour, and exchange. */
+/**
+ * The till's buttons for a clothing shop: pick by size and colour, and exchange. The exchange shows only to someone the
+ * server lets make one (the sales role): a cashier with the Point of sale role alone would be refused at the end of it.
+ */
 export function TillClothingButtons({ shiftId, currency, items, onPick, onExchanged, disabled, beforeExchange }: {
   shiftId: string; currency: CurrencyCode; items: readonly ItemView[]; onPick(item: ItemView): void; onExchanged(): void; disabled?: boolean;
   /** (2.0) asks a supervisor when the till's rules ask one for refunds, for this sale and these lines; false: not approved */
   beforeExchange?: (what: { invoiceId: string; lines: { lineNo: number; qtyMilli: number }[] }) => Promise<boolean>;
 }) {
   const { t } = useI18n();
+  const { permissions } = useData();
+  const mayExchange = may(permissions, 'tillExchange');
   const on = useClothingOn();
   const [open, setOpen] = useState<'pick' | 'exchange' | null>(null);
   if (!on) return null;
   return (
     <>
       <button type="button" className="btn pos-touch" disabled={disabled} onClick={() => setOpen('pick')}><Icon name="shirt" size={18} />{t('cw_bySizes')}</button>
-      <button type="button" className="btn pos-touch" disabled={disabled} onClick={() => setOpen('exchange')}><Icon name="swap" size={18} />{t('cw_exchange')}</button>
+      {mayExchange && <button type="button" className="btn pos-touch" disabled={disabled} onClick={() => setOpen('exchange')}><Icon name="swap" size={18} />{t('cw_exchange')}</button>}
       {open === 'pick' && <TillModelPick items={items} onPick={onPick} onClose={() => setOpen(null)} />}
-      {open === 'exchange' && <ExchangeDialog shiftId={shiftId} currency={currency} items={items} onDone={onExchanged} onClose={() => setOpen(null)} {...(beforeExchange ? { beforeExchange } : {})} />}
+      {open === 'exchange' && mayExchange && <ExchangeDialog shiftId={shiftId} currency={currency} items={items} onDone={onExchanged} onClose={() => setOpen(null)} {...(beforeExchange ? { beforeExchange } : {})} />}
     </>
   );
 }

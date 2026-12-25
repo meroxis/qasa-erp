@@ -992,12 +992,12 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
             <>
               {unsure && (
                 <div className="alert warn" role="alert">
-                  {t('pos_unsure')}
+                  {t('pos_unsure', { b: t('tu_sale') })}
                   <div><button type="button" className="btn" disabled={busy} onClick={() => { saleKey.current = null; setUnsure(false); setError(null); }}>{t('ob_unsureNotThere')}</button></div>
                 </div>
               )}
               {shortNote && <div className="alert info small" role="status">{t('pos_offlineShort', { i: shortNote })}</div>}
-              {shortNow && <div className="alert warn small" role="status">{t('pos_cartShort', { i: shortNow })}</div>}
+              {shortNow && <div className="alert warn small" role="status">{t('pos_cartShort', { i: shortNow, b: t('tu_sale') })}</div>}
             </>
           )}
           error={error}

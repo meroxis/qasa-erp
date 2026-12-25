@@ -50,6 +50,10 @@ describe('low stock (1.1)', () => {
     // the daily brief's "running out" uses the same levels
     const brief = await call('GET', '/api/brief?date=2026-10-02');
     expect(brief.lowStock.map((r: { code: string }) => r.code).sort()).toEqual(['NAILS', 'ORANGE', 'WATER']);
+    // 2.0.3: what to order on the purchase orders page uses the same levels, for every item and not car parts alone
+    const groups = await call('GET', '/api/purchase-orders/suggest') as { lines: { itemCode: string; reorderMilli: number; suggestMilli: number }[] }[];
+    expect(groups.flatMap((g) => g.lines).map((l) => [l.itemCode, l.reorderMilli, l.suggestMilli]))
+      .toEqual([['NAILS', 0, 1_000], ['ORANGE', 30_000, 35_000], ['WATER', 10_000, 10_000]]);
     // one warehouse: the stock is that warehouse's
     await call('POST', '/api/plan/trial');
     const other = await call('POST', '/api/warehouses', { code: 'ERBIL', name: names('Erbil') });

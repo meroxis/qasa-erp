@@ -9,6 +9,7 @@ import { tillsApi } from '../industry/pos-api.ts';
 import { protectTill, tillProtected, tillRulesApi, type DisplayRules, type SupervisorRules, type TillRulesView } from './rules-api.ts';
 import { BAUDS, DEFAULT_SCALE, hexBytes, readScaleSettings, readWeight, SCALE_UNITS, scaleProblem, serialHere, validPattern, writeScaleSettings, type ScaleSettings, type ScaleUnit } from './scale.ts';
 import { ScalePortChoice } from './ScalePort.tsx';
+import { customerScreenLinks } from '../pages/PriceCheckers.tsx';
 import { MAX_PICTURE_FILE_BYTES, preparePicture } from '../industry/ItemImage.tsx';
 
 /**
@@ -228,6 +229,7 @@ function ScreenCard() {
           )}
           <strong className="small">{t('tu_pairTitle')}</strong>
           <span className="small muted">{t('tu_pairHelp')}</span>
+          <ScreenAddress />
           {(tills ?? []).map((x) => (
             <div key={x.id} className="row" style={{ gap: 8, alignItems: 'center' }}>
               <span>{x.name}</span>
@@ -243,6 +245,30 @@ function ScreenCard() {
           <ErrorBox error={error} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 2.0.3: the address the tablet opens for the customer screen, as the price checkers' links are built: the office
+ * network's address when this page is served to this PC only. The pairing code is not in it: it is made and typed apart.
+ */
+export function ScreenAddress() {
+  const { t } = useI18n();
+  const toast = useToast();
+  const { data: network, loading } = useLoad(() => api.network().catch(() => null), []);
+  if (loading) return null;
+  const { links, office } = customerScreenLinks(location, network ?? null);
+  if (!links.length) return <span className="small muted">{t('tu_pairNoNetwork')}</span>;
+  return (
+    <div className="stack" style={{ gap: 6 }} data-customer-screen-link>
+      {links.map((l) => (
+        <div key={l} className="row" style={{ gap: 8 }}>
+          <input className="input ltr" readOnly value={l} onFocus={(e) => e.target.select()} aria-label={t('tu_pairAddress')} style={{ flex: 1, minWidth: 0 }} />
+          <button type="button" className="btn small" onClick={() => { void navigator.clipboard?.writeText(l).then(() => toast(t('mx_pcCopied')), () => {}); }}><Icon name="clipboard" size={14} />{t('mx_pcCopy')}</button>
+        </div>
+      ))}
+      {office && <span className="small muted">{t('ux_pcCertNote')}</span>}
     </div>
   );
 }

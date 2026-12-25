@@ -202,7 +202,7 @@ describe('the till', () => {
     for (const lang of LANGS) expect(texts(lang).t('pos_cartShort', { i: 'TEA (0)' })).toContain('TEA (0)');
     const till = tillSource();
     expect(till).toContain('cartShortNote(shortStock(cart)');
-    expect(till).toContain("{shortNow && <div className=\"alert warn small\" role=\"status\">{t('pos_cartShort', { i: shortNow })}</div>}");
+    expect(till).toContain("{shortNow && <div className=\"alert warn small\" role=\"status\">{t('pos_cartShort', { i: shortNow, b: t('tu_sale') })}</div>}");
   });
 
   it('has no "Amount paid" field: the Discount stays, alone on its row, with its F8 key, and nothing is worked out as change', () => {

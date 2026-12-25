@@ -34,9 +34,9 @@ export const POS_TEXT = {
   ],
   pos_outOfStock: ['نفد من المخزن', 'Out of stock', 'لە کۆگا نەماوە'],
   pos_cartShort: [
-    'في هذا البيع أكثر من المتوفر في المخزن: {i}. قد يُرفض عند الدفع.',
-    'More in this sale than there is in stock: {i}. It may be refused at Pay.',
-    'لەم فرۆشتنەدا زیاترە لەوەی لە کۆگا هەیە: {i}. لەوانەیە لە کاتی پارەداندا ڕەت بکرێتەوە.'
+    'في هذا البيع أكثر من المتوفر في المخزن: {i}. قد يُرفض عند الضغط على «{b}».',
+    'More in this sale than there is in stock: {i}. It may be refused when you press {b}.',
+    'لەم فرۆشتنەدا زیاترە لەوەی لە کۆگا هەیە: {i}. لەوانەیە کاتێک «{b}» دادەگریت ڕەت بکرێتەوە.'
   ],
   pos_stock: ['المخزون', 'Stock', 'بڕی کۆگا'],
   pos_noItems: ['لا توجد مواد مطابقة.', 'No matching items.', 'هیچ کاڵایەک نەدۆزرایەوە.'],
