@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { brandKey, DEFAULT_POSTING_ACCOUNTS, IRAQI_UNIFIED_CHART, normalizeForSearch, STARTER_SUB_ACCOUNTS } from '@qasa/core';
 import { AppError } from './errors.ts';
+import { trackConnection } from './db-track.ts';
 import {
   MYSQL_TABLES, MYSQL_TRIGGERS, mysqlCollations, mysqlTableSql, pendingMysqlSteps, V10_MYSQL_STEPS, V11_MYSQL_STEPS, V12_MYSQL_STEPS, V13_MYSQL_STEPS, V14_MYSQL_STEPS, V15_MYSQL_STEPS, V16_MYSQL_STEPS, V17_MYSQL_STEPS, V18_MYSQL_STEPS, V19_MYSQL_STEPS, V21_MYSQL_STEPS, V22_MYSQL_STEPS, type MysqlCollations, type MysqlStep
 } from './schema-mysql.ts';
@@ -2820,6 +2821,14 @@ const MYSQL_BASE_VERSION = 5;
 /** The schema version this build writes. */
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
+/**
+ * How much of the company file this connection keeps in memory, in KB (SQLite's own default is 2 MB). A big company's
+ * lists, reports and the till's shift totals read the same pages again and again; with 2 MB each of those reads went
+ * back to Windows for them (bench: 100,000 sales, the customers' balances took five times as long). It is memory only,
+ * used as pages are read and never more than the file: what is written, and when it reaches the disk, is unchanged.
+ */
+export const PAGE_CACHE_KB = 131_072;
+
 export function openDatabase(file: string, options: { now?: () => Date } = {}): Db {
   if (file !== ':memory:') refuseNewerFile(file);
   const db: Db = new DatabaseSync(file);
@@ -2830,9 +2839,12 @@ export function openDatabase(file: string, options: { now?: () => Date } = {}): 
       // WAL + FULL sync: a committed voucher survives a power cut (generator switch-over).
       db.exec('PRAGMA journal_mode = WAL');
       db.exec('PRAGMA synchronous = FULL');
+      db.exec(`PRAGMA cache_size = -${PAGE_CACHE_KB}`);
       copy = copyBeforeUpdate(db, file, options.now?.() ?? new Date());
     }
     initDatabase(db);
+    // from here on (the file is at this version's schema): statements are compiled once, changes are followed (db-track.ts)
+    trackConnection(db);
   } catch (error) {
     // The update did not go through. A copy is only worth keeping once something was updated: when the file is still
     // at the version it was copied at (the failed version was rolled back whole), this try's copy goes, so tries that
