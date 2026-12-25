@@ -117,6 +117,18 @@ export function viewOnlyCompany(registry: Registry, id: string, limit: number | 
   return id !== MAIN_COMPANY && !openableCompanies(registry, limit).has(id);
 }
 
+/**
+ * Why the company `id` opens to be viewed now, if it does: `true` past the plan's company limit, or the Free plan's
+ * registration of this PC being due (free-registration.ts in the server; the first company too), which the server
+ * answers with an error of its own. The company limit is named first: registering the PC would not lift it.
+ */
+export function viewOnlyReason(
+  registry: Registry, id: string, plan: { limits: { companies: number | null }; freeRegistration?: { viewOnly: boolean } | undefined }
+): boolean | 'free_registration_required' {
+  if (viewOnlyCompany(registry, id, plan.limits.companies)) return true;
+  return plan.freeRegistration?.viewOnly === true ? 'free_registration_required' : false;
+}
+
 export function addCompany(registry: Registry, input: { id: string; name: unknown; now: string; limit: number | null }): Registry {
   const name = cleanName(input.name);
   if (!name) throw new CompanyError('company_name_invalid');

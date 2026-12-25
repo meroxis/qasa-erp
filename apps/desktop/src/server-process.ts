@@ -8,8 +8,8 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSy
 import { createServer } from 'node:net';
 import { extname, join, normalize, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { buildApp, configureLicensing, configureVerifyKeyVault, configureViewOnly, openDatabase, planStatus, startUsagePings, type Db } from '@qasa/server';
-import { companyDirOf, isCompanyId, MAIN_COMPANY, readRegistry, viewOnlyCompany, writeRegistry } from './companies.ts';
+import { buildApp, configureLicensing, configureVerifyKeyVault, configureViewOnly, openDatabase, planStatus, startUsagePings, type Db, type ViewOnlyReason } from '@qasa/server';
+import { companyDirOf, isCompanyId, MAIN_COMPANY, readRegistry, viewOnlyReason, writeRegistry } from './companies.ts';
 import { companyApi, takeNewerLicence } from './company-api.ts';
 import { handleRecoverRequest, recoverableAdmins } from './recover.ts';
 import { startOver } from './start-over.ts';
@@ -390,17 +390,23 @@ async function startServer(bridge: Bridge, given: ServerInit): Promise<string> {
   // still opens, to be viewed: it refuses changes until the plan allows it again, and says so in a banner. It is never
   // swapped for another company at the start (people took that for lost records), and nothing is hidden or deleted.
   // Asked at each change: the check-in that brings the plan back lifts it without a restart (security review #10)
+  // The Free plan's registration of this PC (free-registration.ts) works the same way, for the first company too: past
+  // its deadline an unregistered PC's company is viewed, not changed, until the PC is registered (free, once). The
+  // refusal then carries its own error, so the app says what to do and never blames the number of companies. Both
+  // answers come from one reading of the plan, at each change.
   const open0 = db;
-  const viewOnly = (): boolean => {
+  const viewOnly = (): ViewOnlyReason => {
     try {
-      return viewOnlyCompany(readRegistry(given.userDataDir), companyId(), planStatus(open0).limits.companies);
+      return viewOnlyReason(readRegistry(given.userDataDir), companyId(), planStatus(open0));
     } catch {
-      // the list can't be read just now: never a reason to refuse work
+      // the list or the plan can't be read just now: never a reason to refuse work
       return false;
     }
   };
   configureViewOnly(viewOnly);
-  if (viewOnly()) log('the company', companyId(), 'is past the plan\'s company limit: it opens to be viewed');
+  const why = viewOnly();
+  if (why === true) log('the company', companyId(), 'is past the plan\'s company limit: it opens to be viewed');
+  else if (why) log('this PC is not registered for the Free plan and its time to register has passed: the company opens to be viewed');
   // the anonymous daily usage ping (Settings → Anonymous usage statistics; can be switched off)
   pings = startUsagePings(db, {
     dataDir: given.userDataDir, version: given.appVersion, os: process.platform === 'win32' ? 'windows' : process.platform,
@@ -410,7 +416,8 @@ async function startServer(bridge: Bridge, given: ServerInit): Promise<string> {
   const companies = companyApi({
     db: open, userDataDir: given.userDataDir, currentId: companyId(), log,
     limit: () => planStatus(open).limits.companies,
-    viewOnly,
+    // (the banner of a company past the limit: the registration has its own, read from the plan)
+    viewOnly: () => viewOnly() === true,
     makeCompanyFile: (file, prepare) => {
       const made = openDatabase(file);
       try { prepare(made); } finally { made.close(); }
