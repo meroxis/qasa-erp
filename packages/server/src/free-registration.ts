@@ -23,7 +23,8 @@ import type { ApiExtension, ApiRequest } from './routes.ts';
  * enter a licence, register): never locked, nothing deleted.
  *
  * Who is asked: only the official app (strict mode), only on the Free plan (not in the free month, not with a paid
- * plan), and not a PC that holds a licence key Meroxis signed, even an ended one (a known customer). Tests, the
+ * plan), and not a PC on which the portal activated a licence key, even one that has ended since (a known customer;
+ * a key that is only stored, never activated on this PC or revoked, exempts nobody). Tests, the
  * website demo, servers run from the source code and phones are never asked.
  *
  * Fail safe: a PC whose id can't be read, a missing compiled module, a clock turned back or a portal that is down
@@ -161,7 +162,7 @@ export type FreeRegistrationState =
   /** not the official app: nobody is asked, and the screens show nothing */
   | 'off'
   | 'registered'
-  /** a licence key Meroxis signed is on this PC (also an ended one): a known customer */
+  /** a licence key was activated on this PC (also one that has ended since): a known customer */
   | 'not_needed'
   /** it can't be told now (this PC's id, or its clock): a warning, never view only */
   | 'unchecked'
@@ -188,7 +189,13 @@ export interface FreeRegistrationStatus {
 const OFF: FreeRegistrationStatus = { state: 'off', problem: null, deadline: null, noticeFrom: null, registration: null, viewOnly: false, shiftOpenUntil: null };
 
 /** What the plan says, as planStatus worked it out (passed in: planStatus itself carries this status). */
-export interface PlanFacts { source: 'free' | 'license' | 'trial'; hasLicenceKey: boolean; trialEnds: string | null; trialActive: boolean }
+export interface PlanFacts {
+  source: 'free' | 'license' | 'trial';
+  /** a licence key the portal activated on this PC (its token is here), or a 0.1.8 key inside its grace: never a key that is only stored */
+  hasLicenceKey: boolean;
+  trialEnds: string | null;
+  trialActive: boolean;
+}
 
 /** Books: anything entered. An installation with books when this version first starts gets the longer time. */
 function hasBooks(db: Db): boolean {

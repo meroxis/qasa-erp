@@ -32,8 +32,8 @@ secret or the PC ID. A PC without internet shows a QR code for a phone (the hash
 do not send) and takes the registration as pasted text or a small file. Without a registration past the deadline the
 company is view only (read, print, export, back up, sign in, enter a licence, register); nothing is locked, hidden or
 deleted. The deadline is 60 days from the first start of that release for an installation that already had books, and
-the end of the free month (30 days) for a new one, with a notice in the last 20 days. PCs holding a licence key (also
-an ended one) are not asked. The anonymous usage ping stays unlinked: it carries neither the registration number nor
+the end of the free month (30 days) for a new one, with a notice in the last 20 days. PCs on which a licence key
+was activated (also one that has ended since) are not asked. The anonymous usage ping stays unlinked: it carries neither the registration number nor
 the hashed PC ID. Check that the public privacy policy (`/privacy/`) and the terms say this before the release goes out.
 
 **Store listing — data collection declaration (suggested text):**

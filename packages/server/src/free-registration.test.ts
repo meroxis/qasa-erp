@@ -7,7 +7,7 @@ import type { FastifyInstance } from 'fastify';
 import { addDays, APP_VERSION } from '@qasa/core';
 import { buildApp, configureViewOnly } from './app.ts';
 import { openDatabase, type Db } from './db.ts';
-import { configureLicensing, FREE_REGISTRATION_SINCE, machineId, readActivationToken, resetLicensingForTests, settleBackgroundCheck } from './activation.ts';
+import { configureLicensing, FREE_REGISTRATION_SINCE, keyHash, machineId, readActivationToken, resetLicensingForTests, settleBackgroundCheck } from './activation.ts';
 import { planStatus, readLicenseKey, setLicensePublicKeyForTests } from './license.ts';
 import {
   checkCode, CLAIM_EVERY_MS, CLAIM_FOR_MS, freeRegistrationViewOnly, pcCheckCode, readFreeRegistration, requestIdOf
@@ -193,17 +193,73 @@ describe('who is asked for a registration, and from when', () => {
     expect(status()).toMatchObject({ state: 'due', viewOnly: true, deadline });
   });
 
-  it('never asks a PC that holds a licence key Meroxis signed, an ended one too (a known customer)', async () => {
+  it('never asks a PC on which a licence key was activated, also when the licence has ended since (a known customer)', async () => {
     await enterAnItem();
-    const key = signed('QASA1', { v: 1, id: 'QP-2027-0001', plan: 'pro', to: 'Mer', issued: today(), expires: addDays(today(), 30) });
+    const payload = { v: 1, id: 'QP-2027-0001', plan: 'pro', to: 'Mer', issued: today(), expires: addDays(today(), 30) };
+    const key = signed('QASA1', payload);
     expect((await post('/api/plan/license', { key })).statusCode).toBe(200);
+    // the portal activated it on this PC: its token names this PC and this key
+    writeSetting(db, 'activation_token', signed('QACT1', {
+      v: 1, lic: payload.id, key: keyHash(key), machine: machineId(db), plan: 'pro', expires: payload.expires, issued: today(), checkBy: addDays(today(), 30)
+    }));
+    writeSetting(db, 'activation_checked', new Date().toISOString());
+    expect(planStatus(db)).toMatchObject({ plan: 'pro', activation: { state: 'active' }, freeRegistration: { state: 'not_needed', viewOnly: false, deadline: null } });
     later(400 * DAY);
-    // not activated, long ended: the plan is Free, and nothing is asked
-    expect(planStatus(db)).toMatchObject({ plan: 'free', license: { state: 'expired' }, freeRegistration: { state: 'not_needed', viewOnly: false, deadline: null } });
+    // long ended and long without a check-in: the plan is Free, and nothing is asked
+    expect(planStatus(db)).toMatchObject({ plan: 'free', license: { state: 'expired' }, activation: { state: 'stale' }, freeRegistration: { state: 'not_needed', viewOnly: false, deadline: null } });
     expect(freeRegistrationViewOnly(db)).toBe(false);
     // the key taken off: asked like anyone, from the PC's own first day
     expect((await app.inject({ method: 'DELETE', url: '/api/plan/license', headers })).statusCode).toBe(200);
     expect(status()).toMatchObject({ state: 'due', viewOnly: true });
+  });
+
+  it('asks a PC whose licence key is only stored: never activated here, activated on another PC, or revoked', async () => {
+    await enterAnItem();
+    const deadline = status().deadline;
+    // a key Meroxis signed for someone, pasted into Plans on this PC and never activated (its seats are full, or it leaked)
+    const payload = { v: 1, id: 'QP-2027-0002', plan: 'pro', to: 'Las', issued: today(), expires: addDays(today(), 365) };
+    const key = signed('QASA1', payload);
+    expect((await post('/api/plan/license', { key })).statusCode).toBe(200);
+    expect(planStatus(db)).toMatchObject({ plan: 'free', activation: { state: 'needs_activation', inGrace: false }, freeRegistration: { state: 'early', deadline } });
+    later(61 * DAY);
+    expect(planStatus(db)).toMatchObject({ plan: 'free', license: { state: 'active' }, freeRegistration: { state: 'due', deadline, viewOnly: true } });
+    expect(freeRegistrationViewOnly(db)).toBe(true);
+    // the same key with the token of the PC it was activated on (the company file was copied from there)
+    const token = (machine: string) => signed('QACT1', {
+      v: 1, lic: payload.id, key: keyHash(key), machine, plan: 'pro', expires: payload.expires, issued: today(), checkBy: addDays(today(), 30)
+    });
+    writeSetting(db, 'activation_token', token('b'.repeat(32)));
+    expect(planStatus(db)).toMatchObject({ plan: 'free', activation: { state: 'needs_activation' }, freeRegistration: { state: 'due', viewOnly: true } });
+    // a token for this PC but for another key
+    writeSetting(db, 'activation_token', signed('QACT1', {
+      v: 1, lic: payload.id, key: 'c'.repeat(32), machine: machineId(db), plan: 'pro', expires: payload.expires, issued: today(), checkBy: addDays(today(), 30)
+    }));
+    expect(status()).toMatchObject({ state: 'due', viewOnly: true });
+    // activated here: not asked
+    writeSetting(db, 'activation_token', token(machineId(db)));
+    expect(planStatus(db)).toMatchObject({ plan: 'pro', freeRegistration: { state: 'not_needed', viewOnly: false } });
+    // the portal revoked it (a check-in said so and took the token): asked again
+    deleteSetting(db, 'activation_token');
+    writeSetting(db, 'activation_revoked', JSON.stringify({ key: keyHash(key), reason: 'revoked', at: new Date().toISOString() }));
+    expect(planStatus(db)).toMatchObject({ plan: 'free', activation: { state: 'revoked' }, freeRegistration: { state: 'due', viewOnly: true } });
+    // registering lifts it, as for any Free PC
+    const started = (await post('/api/plan/free-registration/start')).json();
+    portal.confirmed.add(ridOf(started.url));
+    later(CLAIM_EVERY_MS);
+    expect((await post('/api/plan/free-registration/claim')).json()).toEqual({ state: 'registered', waitMs: 0 });
+    expect(status()).toMatchObject({ state: 'registered', viewOnly: false });
+  });
+
+  it('does not ask a PC whose key from 0.1.8 still counts while the app activates it, and asks it once that time is over', async () => {
+    // held before this company's first start in the official app, issued before activation existed, never activated
+    const key = signed('QASA1', { v: 1, id: 'QP-2026-0003', plan: 'pro', to: 'Raz', issued: '2026-10-01', expires: null });
+    writeSetting(db, 'license_key', key);
+    expect(planStatus(db)).toMatchObject({ plan: 'pro', activation: { state: 'needs_activation', inGrace: true }, freeRegistration: { state: 'not_needed', viewOnly: false } });
+    later(29 * DAY);
+    expect(planStatus(db)).toMatchObject({ plan: 'pro', freeRegistration: { state: 'not_needed' } });
+    later(1 * DAY);
+    // the 30 days are over and the key was never activated: a Free PC, asked from its own first day
+    expect(planStatus(db)).toMatchObject({ plan: 'free', activation: { inGrace: false }, freeRegistration: { state: 'due', viewOnly: true } });
   });
 
   it('keeps the first day with the PC: a new company file, a restored backup and "start over" get no new days', async () => {

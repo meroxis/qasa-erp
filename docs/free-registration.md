@@ -12,8 +12,11 @@ PC), `app.ts` (`configureViewOnly`, `VIEW_ONLY_ALLOWED`), `apps/desktop/src/comp
 ## Who is asked
 
 Only strict mode (the official app), only while the plan is Free (not in the free month, not on a paid plan), and not
-a PC that holds a licence key Meroxis signed, an ended one included (a known customer). Tests, the website demo,
-servers run from the source code and phones are never asked.
+a PC on which the portal activated a licence key, one that has ended since included (a known customer): the PC holds
+the activation token that names it and the key, or a 0.1.8 key inside its 30 days of grace. A key that is only stored
+exempts nobody: never activated on this PC, activated on another PC, its seat freed, or revoked, the PC is asked like
+any Free one (else one key passed around would spare every PC it is pasted into). Tests, the website demo, servers run
+from the source code and phones are never asked.
 
 | Installation | Last day without a registration |
 |---|---|
@@ -28,7 +31,10 @@ every copy starts the days again. The notice shows in the last 20 days, one bar,
 
 **Fail safe.** A PC whose Windows id can't be read, a missing compiled module, a clock that was turned back or a
 portal that is down only warn. A clock turned back is known from the latest time the PC saw, sealed in the company
-file; a company file whose record is another PC's says nothing about this PC's clock.
+file; a company file whose record is another PC's says nothing about this PC's clock. A clock behind the day the
+first version that asks came out (`FREE_REGISTRATION_SINCE` in `activation.ts`: set it to the release day, never
+later) is plainly wrong: no first day is noted under it, so an old PC that starts Qasa before Windows set the time is
+not view only the moment its clock is right.
 
 **A till shift open at the deadline** keeps the company working until it is closed, for 24 hours after the deadline at
 most; after that the shift can still be closed (`POST /api/pos/shifts/:id/close` is in `VIEW_ONLY_ALLOWED`). A sale is
@@ -44,7 +50,8 @@ refused as a whole or booked as a whole, never half.
 2. `POST /api/plan/free-registration/claim` (admin), asked by the waiting card about every 3 seconds: at most one call
    to the portal each time, `POST https://my.qasaerp.com/api/v1/free/claim` with
    `{"secret": s, "machine": m, "app": "<version>"}`; `m` is the hashed machine id activation sends. Answers read:
-   `200 {"registration": "QREG1.…"}`, `202` waiting, `410` expired, `409 {"error": "pc_limit" | "used"}`, `429` (the
+   `200 {"registration": "QREG1.…"}`, `202` waiting (asked again after its `Retry-After` seconds, never sooner than 3
+   seconds and a minute at most, so the portal can slow the waiting PCs down), `410` expired, `409 {"error": "pc_limit" | "used"}`, `429` (the
    `Retry-After` seconds, else a minute). Anything else counts as a failure: the next call waits twice as long, up to a
    minute. After 15 minutes, or when the card closes (`…/cancel`), the secret is forgotten.
 3. The document: `QREG1.<payload base64url>.<Ed25519 signature base64url>`, payload exactly
