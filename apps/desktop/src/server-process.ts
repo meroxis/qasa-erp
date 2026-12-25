@@ -242,6 +242,23 @@ function putBackParts(aside: string, live: string, rename: Rename): void {
   }
 }
 
+/**
+ * Before a restart on a database server: the company file is kept aside under `name` in the data folder. When it can't
+ * be moved (another program holds it open: Windows then refuses the rename), it stays where it is, whole
+ * (moveCompanyFile is all or nothing), and false is the answer: the app must still restart, on the server its
+ * settings already name, and never stay open with its own server stopped.
+ */
+export function setAsideCompanyFile(dir: string, name: string, say: (...args: unknown[]) => void, rename: Rename = renameSync): boolean {
+  if (!SAFE_NAME.test(name)) return false;
+  try {
+    moveCompanyFile(join(dir, 'qasa.sqlite'), join(dir, name), rename);
+    return true;
+  } catch (error) {
+    say('the company file could not be kept aside as', name, 'and stays as qasa.sqlite:', error);
+    return false;
+  }
+}
+
 /** Makes a file of the data folder the company file; a company file already there is kept aside, never deleted. */
 function placeCompanyFile(name: string): void {
   if (!SAFE_NAME.test(name)) throw new Error(`not a company file name: ${name}`);
@@ -437,8 +454,7 @@ async function startServer(bridge: Bridge, given: ServerInit): Promise<string> {
   /** Restarts the app, moving company files as the Pro module asks (moving to a database server and back). */
   const restart = async (options: RestartOptions = {}): Promise<void> => {
     await stopServer();
-    const live = join(dataDir(), 'qasa.sqlite');
-    if (options.setAsideCompanyFile && SAFE_NAME.test(options.setAsideCompanyFile)) moveCompanyFile(live, join(dataDir(), options.setAsideCompanyFile));
+    if (options.setAsideCompanyFile) setAsideCompanyFile(dataDir(), options.setAsideCompanyFile, log);
     if (options.useCompanyFile) placeCompanyFile(options.useCompanyFile);
     await bridge.call('relaunch', [], { timeoutMs: 0 });
   };
