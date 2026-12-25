@@ -16,16 +16,38 @@ when an app sends anything over the network):
 |---|---|---|---|
 | Anonymous usage ping: random installation number, version, OS, language, plan, business types, number of companies and users, update channel, first report or not, a one-time nonce (not stored; never the licence number) | Daily; switchable off in Settings | my.qasaerp.com | No; never linked to a licence or a portal account |
 | Licence activation: licence key, hashed PC ID, PC name, app version, invoice public key | Once per PC, then about monthly | my.qasaerp.com (IP and country kept with the activation) | Yes (PC name, IP) |
+| Free plan registration of the PC: a one-time random secret, the hashed PC ID, the app version. The person signs in on my.qasaerp.com in their own browser (Google or email); the app itself never sees or sends the name, the email or a password | Once per PC, only while the person registers (the app asks about every 3 seconds for at most 15 minutes, then never again) | my.qasaerp.com (kept with the customer's account there: the registration number, the hashed PC ID, the date; name and email come from the account) | Yes (linked to the portal account the person chose; IP as for any web request) |
 | Cloud backup (optional): encrypted backup files | Daily when connected | The customer's own Google Drive / OneDrive | Encrypted; Meroxis never receives it |
 | Qasa Relay (optional): encrypted office-network traffic | When switched on | Meroxis relay server (cannot read it) | IP addresses and times |
 | Website API (optional): data the customer allows | When the customer creates keys | The customer's own website | Customer's choice |
 
 The company's books stay on the PC (or the company's own database server) and are never sent to Meroxis.
 
+**Free plan registration (from the release that adds it).** After the free month, a company on the Free plan in the
+official Windows app registers its PC once at my.qasaerp.com/free: a button in the app opens the default browser, the
+person signs in there (Continue with Google, or email) and presses one button; the portal answers the waiting app with
+a signed registration for that PC (number, hashed PC ID, date; no name, no email, no expiry), kept on the PC and never
+checked online again. The browser's address carries only a one-time request ID (a hash of the app's secret), never the
+secret or the PC ID. A PC without internet shows a QR code for a phone (the hashed PC ID after the `#`, which browsers
+do not send) and takes the registration as pasted text or a small file. Without a registration past the deadline the
+company is view only (read, print, export, back up, sign in, enter a licence, register); nothing is locked, hidden or
+deleted. The deadline is 60 days from the first start of that release for an installation that already had books, and
+the end of the free month (30 days) for a new one, with a notice in the last 20 days. PCs holding a licence key (also
+an ended one) are not asked. The anonymous usage ping stays unlinked: it carries neither the registration number nor
+the hashed PC ID. Check that the public privacy policy (`/privacy/`) and the terms say this before the release goes out.
+
 **Store listing — data collection declaration (suggested text):**
 "Qasa ERP keeps your company's books on your own computer. It sends an anonymous daily usage statistic (which you can
-switch off), and, for paid plans, activates the licence online. Optional features (cloud backup, office network over
-the internet, website API) send data only when you turn them on. See qasaerp.com/privacy."
+switch off), activates the licence online for paid plans, and, on the Free plan after the free month, asks you to
+register your PC once with a free account on my.qasaerp.com (a hashed ID of the PC and the app version are sent; your
+books are not). Optional features (cloud backup, office network over the internet, website API) send data only when
+you turn them on. See qasaerp.com/privacy."
+
+**Account requirement (Store listing and certification notes):** the app works for the first month without any
+account. After that the Free plan needs a free account on my.qasaerp.com to register the PC (sign-in happens in the
+user's browser, with Google or email; the app has no sign-in screen for it and collects no credentials). Say so in the
+listing ("A free account on my.qasaerp.com is needed after the first month") and give the certification testers a
+note: registration is free, takes one press, and an unregistered PC stays fully readable.
 
 **Capabilities declared** (apps/desktop/build/appxmanifest.xml): `runFullTrust` (a desktop Electron app) and
 `unvirtualizedResources` (the company file stays in %APPDATA%\Qasa ERP, shared with the installer version). Both are
