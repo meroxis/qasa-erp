@@ -333,8 +333,10 @@ const PATHS: Record<string, string> = {
  * What an empty list shows: what the page is for and the one thing to do next (and importing from Excel where it fits),
  * instead of an empty table.
  */
-export function EmptyState({ icon = 'inbox', title, text, action, secondary, compact }: {
+export function EmptyState({ icon = 'inbox', picture, title, text, action, secondary, compact }: {
   icon?: string;
+  /** A picture in place of the icon (ShopPicture). */
+  picture?: ReactNode;
   title: string;
   text?: string;
   action?: { label: string; href?: string; onClick?: () => void; icon?: string };
@@ -348,7 +350,7 @@ export function EmptyState({ icon = 'inbox', title, text, action, secondary, com
   };
   return (
     <div className={'empty-state' + (compact ? ' compact' : '')} role="status">
-      <span className="empty-ico" aria-hidden="true"><Icon name={icon} size={compact ? 22 : 28} /></span>
+      {picture ?? <span className="empty-ico" aria-hidden="true"><Icon name={icon} size={compact ? 22 : 28} /></span>}
       <strong>{title}</strong>
       {text && <p>{text}</p>}
       {(action || secondary) && (
