@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { todayIso, type CurrencyCode, type Names, type OfferKind, type ProductSource, type UnitCode } from '@qasa/core';
+import { todayIso, toWesternDigits, type CurrencyCode, type Names, type OfferKind, type ProductSource, type UnitCode } from '@qasa/core';
 import type { Db } from './db.ts';
 import { audit } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
@@ -124,16 +124,21 @@ function sourceOf(db: Db, itemId: string): { imageSource?: ProductSource } {
   return source ? { imageSource: source } : {};
 }
 
-/** What the screen shows for a code scanned or typed: by barcode (an item's, or one of its units'), else by item code. */
+/** By barcode (an item's, or one of its units'), else by item code. */
+function findByCode(db: Db, code: string): ReturnType<typeof findByBarcode> {
+  const found = findByBarcode(db, code);
+  if (found.item) return found;
+  const byCode = db.prepare('SELECT id FROM items WHERE code = ?').get(code) as { id: string } | undefined;
+  return { item: byCode ? getItem(db, byCode.id) : null, unit: null };
+}
+
+/** What the screen shows for a code scanned or typed: as it was typed first, then with its Arabic or Persian digits as 0-9. */
 export function priceCheck(db: Db, device: Pick<DeviceRow, 'warehouse_id'>, code: string, now: Date = new Date()): PriceCheck {
   const typed = code.trim();
   if (!typed) return { found: false };
-  let { item, unit } = findByBarcode(db, typed);
-  if (!item) {
-    const byCode = db.prepare('SELECT id FROM items WHERE code = ?').get(typed) as { id: string } | undefined;
-    item = byCode ? getItem(db, byCode.id) : null;
-    unit = null;
-  }
+  const western = toWesternDigits(typed);
+  let { item, unit } = findByCode(db, typed);
+  if (!item && western !== typed) ({ item, unit } = findByCode(db, western));
   if (!item || !item.active || item.unit === 'service') return { found: false };
   const unitRow = unit ? item.units.find((u) => u.unit === unit) : undefined;
   const price = unitRow?.salePrice ?? (unitRow ? Math.round((item.salePrice * unitRow.factorMilli) / 1000) : item.salePrice);
