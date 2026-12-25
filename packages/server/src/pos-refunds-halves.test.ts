@@ -4,6 +4,9 @@ import { buildApp } from './app.ts';
 import { openDatabase, type Db } from './db.ts';
 import { getShift, shiftInvoiceIds } from './pos.ts';
 
+// on a database server (QASA_TEST_DB) the figures are checked, not SQLite's own way of reading
+const onServer = !!process.env.QASA_TEST_DB;
+
 // The cash a shift paid back is read as two halves that share no return (pos.ts refundsOf): the returns kept for the
 // shift, and the returns kept for no shift, by the safe and the time. Asked as one question it read every invoice of
 // the company at every till sale. Both ways must name the same money, to the dinar, for every shift.
@@ -117,6 +120,7 @@ describe('what a shift expects, on a big company', () => {
     // how the database goes about each question (it has no figures about the tables, so a small company's way is a big one's)
     const onLines = asked.filter((sql) => /\bentry_lines\b/.test(sql));
     expect(onLines.length).toBeGreaterThanOrEqual(4);
+    if (onServer) return;
     for (const sql of onLines) {
       const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array.from({ length: (sql.match(/\?/g) ?? []).length }, () => 'x')) as { detail: string }[]).map((r) => r.detail);
       expect(plan.filter((step) => /entry_lines_account|SCAN (l|entry_lines)\b/.test(step)), sql.replace(/\s+/g, ' ').slice(0, 160)).toEqual([]);

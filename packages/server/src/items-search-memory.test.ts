@@ -5,6 +5,9 @@ import { createItem, listItems, removeItem, restoreItem, updateItem, type ItemIn
 import { createBrand, updateBrand } from './brands.ts';
 import { createCategory, updateCategory } from './categories.ts';
 
+// on a database server (QASA_TEST_DB) nothing is remembered: every search reads anew, and must find the same
+const onServer = !!process.env.QASA_TEST_DB;
+
 // A search remembers the items' folded words between requests on the company file's connection (items.ts
 // searchItemIds), and forgets them at any change of the items, their units, the brands or the categories. What it
 // finds must be what a search that reads and folds everything anew finds, at every moment.
@@ -36,7 +39,8 @@ describe('a search remembered between requests', () => {
     const tea = item('T-1', 'Black tea', { barcode: '6290000000017' });
     item('T-2', 'Green tea');
     const sugar = item('S-1', 'Sugar');
-    expect(tablesStamp(db, ['items'])).not.toBeNull();
+    if (onServer) expect(tablesStamp(db, ['items'])).toBeNull();
+    else expect(tablesStamp(db, ['items'])).not.toBeNull();
     expect(same('tea')).toEqual(['T-1', 'T-2']);
     expect(same('tea')).toEqual(['T-1', 'T-2']);
 
