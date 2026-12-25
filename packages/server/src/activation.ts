@@ -61,11 +61,22 @@ let config: LicensingConfig = { ...DEFAULTS };
 export function configureLicensing(patch: Partial<LicensingConfig>): void {
   config = { ...config, ...patch };
   cachedGuid = undefined;
+  freeStarts = new WeakMap();
+  configured += 1;
 }
+
+/**
+ * Counts the times the settings changed: what another file remembers about this PC under them (free-registration.ts)
+ * is dropped when this moves on.
+ */
+let configured = 0;
+export const licensingConfigured = (): number => configured;
 
 export function resetLicensingForTests(): void {
   config = { ...DEFAULTS };
   cachedGuid = undefined;
+  freeStarts = new WeakMap();
+  configured += 1;
   inFlight = null;
   lastAttempt = 0;
 }
@@ -468,7 +479,7 @@ function readMarkerList(file: string): Record<string, unknown> | null {
  * value. A file without the entry (deleted, emptied) gets it back from the others, so removing one copy of the
  * marker never frees what it records.
  */
-function markerEntry(db: Db, id: string, purpose: 'trial' | 'grace'): string | 'none' | 'bad' {
+function markerEntry(db: Db, id: string, purpose: 'trial' | 'grace' | 'freereg'): string | 'none' | 'bad' {
   let found: { value: string; stored: string } | null = null;
   const missing: string[] = [];
   for (const file of markerFiles()) {
@@ -561,6 +572,77 @@ export function trustedTrialStart(db: Db, stored: string | null): string | null 
   if (!readSetting(db, CLOCK_SETTING) || clockTurnedBack(db, nowMs())) return ENDED_TRIAL;
   if (marker && marker < stored) return marker;
   return stored;
+}
+
+// ——— this PC's free registration: its sealed records (the rules are in free-registration.ts) ———
+
+/**
+ * This PC's id, only when Windows' own id of the PC could be read (and, in an official build, the compiled module
+ * worked it out): the same in every company on this PC and after a backup was restored. Null otherwise, where the id
+ * would be made from the company file or from nothing: a registration must never be asked for a PC that can't be told.
+ */
+export function confirmedMachineId(db: Db): string | null {
+  if (cachedGuid === undefined) cachedGuid = config.machineGuid ? config.machineGuid() : windowsMachineGuid();
+  if (!cachedGuid) return null;
+  const id = machineId(db);
+  return /^[0-9a-f]{32}$/.test(id) ? id : null;
+}
+
+/** The folders that keep what belongs to this PC and not to a company (the app's own folder, then the copies). */
+export function pcRecordDirs(): string[] {
+  return [...new Set([config.dataDir, ...(config.markerDirs ?? [])].filter((dir): dir is string => !!dir))];
+}
+
+/**
+ * Whether this PC's clock was turned back, for certain: the latest time this PC saw (sealed in the company file, as
+ * for the trial) is ahead of now. Where there is no such record of this PC's (none yet, or a company file that came
+ * from another PC with a backup) nothing says so, and nothing is written.
+ */
+export function clockWentBack(db: Db): boolean {
+  if (!config.strict) return false;
+  const stored = readSetting(db, CLOCK_SETTING);
+  const [ms, mac] = (stored && splitSealed(stored)) || ['', ''];
+  if (!ms || !mac || !sealOk(db, `clock|${ms}`, mac)) return false;
+  return clockTurnedBack(db, nowMs());
+}
+
+/** The time now as the licensing reads it (tests set it). */
+export const licensingNow = (): number => nowMs();
+
+const FREE_FROM_SETTING = 'free_registration_from';
+/** The first start of a version that asks the Free plan for a registration, and whether there were books then. */
+export interface FreeStart { date: string; hadBooks: boolean }
+let freeStarts = new WeakMap<Db, FreeStart>();
+
+const readFreeStart = (value: string): FreeStart | null => {
+  const [date, kind, ...rest] = value.split('|');
+  return date && isIsoDate(date) && (kind === 'books' || kind === 'new') && !rest.length ? { date, hadBooks: kind === 'books' } : null;
+};
+
+/**
+ * The day this PC first ran a version that asks the Free plan for a registration, sealed the way the trial start is:
+ * in the company file and in this PC's own record (every copy of it), the earliest one counting, so a new company
+ * file, a restored backup or "start over" keeps the PC's day. A company file from another PC (its seal is that PC's)
+ * counts as none; so does a day in the future (written while the clock was wrong). With none, today is recorded,
+ * with what `hadBooks` says. Kept for as long as the settings stay (asked at every change).
+ */
+export function freeRegistrationStart(db: Db, hadBooks: () => boolean): FreeStart {
+  const known = freeStarts.get(db);
+  if (known) return known;
+  const today = licensingToday();
+  const stored = readSetting(db, FREE_FROM_SETTING);
+  const parts = stored ? splitSealed(stored) : null;
+  const own = parts && sealOk(db, `freereg|${parts[0]}`, parts[1]) ? readFreeStart(parts[0]) : null;
+  const id = `freereg|${machineId(db)}`;
+  const marked = markerFiles().length ? markerEntry(db, id, 'freereg') : 'none';
+  const pc = marked !== 'none' && marked !== 'bad' ? readFreeStart(marked) : null;
+  const earliest = [own, pc].filter((s): s is FreeStart => s !== null).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))[0] ?? null;
+  const start: FreeStart = earliest && earliest.date <= today ? earliest : { date: today, hadBooks: (earliest?.hadBooks ?? false) || hadBooks() };
+  const value = `${start.date}|${start.hadBooks ? 'books' : 'new'}`;
+  if (!own || own.date !== start.date || own.hadBooks !== start.hadBooks) writeSetting(db, FREE_FROM_SETTING, `${value}.${seal(db, `freereg|${value}`)}`);
+  if (marked === 'none') writeMarkerEntry(id, `${value}.${sealWith(markerKey(db), `freereg|${value}`)}`, false);
+  freeStarts.set(db, start);
+  return start;
 }
 
 // ——— talking to the portal ———

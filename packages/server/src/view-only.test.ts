@@ -38,6 +38,28 @@ describe('a view-only company', () => {
     }
   });
 
+  it('names why: the plan\'s company limit, or the Free plan\'s registration of this PC', async () => {
+    const db = openDatabase(':memory:');
+    const app = buildApp(db);
+    try {
+      const h = { 'x-qasa-client': '1' };
+      const change = () => app.inject({ method: 'PUT', url: '/api/settings', payload: {}, headers: h });
+      configureViewOnly(() => 'free_registration_required');
+      expect((await change()).statusCode).toBe(409);
+      expect((await change()).json()).toEqual({ error: 'free_registration_required', details: null });
+      // the same list of what still passes, whatever the reason
+      expect((await app.inject({ method: 'POST', url: '/api/plan/free-registration/cancel', payload: {}, headers: h })).statusCode).toBe(200);
+      expect((await app.inject({ method: 'GET', url: '/api/items' })).statusCode).toBe(200);
+      configureViewOnly(() => true);
+      expect((await change()).json()).toEqual({ error: 'company_view_only', details: null });
+      configureViewOnly(() => false);
+      expect((await change()).statusCode).not.toBe(409);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it('reads an address as the router does', () => {
     expect(changesRecords('POST', '/%61pi/items')).toBe(true);
     expect(changesRecords('POST', '/api//items/')).toBe(true);
@@ -66,6 +88,16 @@ describe('a view-only company', () => {
     expect(changesRecords('POST', '/api/companies/3f2a/open')).toBe(false);
     expect(changesRecords('POST', '/api/companies/3f2a/b/open')).toBe(true);
     expect(changesRecords('POST', '/api/companies/3f2a/delete')).toBe(true);
+    // closing a till shift, and nothing else of the till
+    expect(changesRecords('POST', '/api/pos/shifts/:id/close')).toBe(false);
+    expect(changesRecords('POST', '/api/pos/shifts/8c1d/close')).toBe(false);
+    expect(changesRecords('POST', '/api/pos/shifts/8c1d/sales')).toBe(true);
+    expect(changesRecords('POST', '/api/pos/shifts/8c1d/close/again')).toBe(true);
+    expect(changesRecords('POST', '/api/pos/shifts')).toBe(true);
+    expect(changesRecords('PUT', '/api/pos/shifts/8c1d/close')).toBe(true);
+    expect(changesRecords('POST', '/api/plan/free-registration/start')).toBe(false);
+    expect(changesRecords('POST', '/api/plan/free-registration')).toBe(true);
+    expect(changesRecords('PUT', '/api/plan/free-registration/document')).toBe(true);
   });
 
   it('refuses every route that is not a read, one by one, unless it is on the list (the sweep)', async () => {
@@ -86,7 +118,17 @@ describe('a view-only company', () => {
       }
       // what this server leaves open, by name: nothing else
       expect(open.sort()).toEqual(['DELETE /api/plan/license', 'POST /api/auth/login', 'POST /api/auth/logout', 'POST /api/auth/password', 'POST /api/plan/activate', 'POST /api/plan/check',
-        'POST /api/plan/deactivate', 'POST /api/plan/license', 'POST /api/plan/trial', 'POST /api/usage/context', 'PUT /api/usage']);
+        'POST /api/plan/deactivate',
+        // the Free plan's registration of this PC (free-registration.ts): how a company that waits for it works again
+        'POST /api/plan/free-registration/cancel', 'POST /api/plan/free-registration/claim', 'POST /api/plan/free-registration/document', 'POST /api/plan/free-registration/start',
+        'POST /api/plan/license', 'POST /api/plan/trial',
+        // a till shift left open is closed (counted): nothing is sold, opened or handed back
+        'POST /api/pos/shifts/:id/close',
+        'POST /api/usage/context', 'PUT /api/usage']);
+      for (const closed of ['POST /api/pos/shifts', 'POST /api/pos/shifts/:id/sales', 'POST /api/pos/shifts/:id/returns', 'POST /api/pos/shifts/:id/drawer', 'POST /api/pos/shifts/:id/gift-vouchers']) {
+        expect(writes.some((r) => `${r.method} ${r.url}` === closed), closed).toBe(true);
+        expect(open, closed).not.toContain(closed);
+      }
       // reads still pass
       expect((await app.inject({ method: 'GET', url: '/api/items' })).statusCode).toBe(200);
     } finally {

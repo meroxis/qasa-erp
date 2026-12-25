@@ -14,6 +14,7 @@ import {
   activationStatus, deactivateOnline, licensingConfig, licensingToday, maybeCheckInBackground, noteFirstStart, sealTrial, trialUsedOnThisPc, trustedTrialStart,
   type ActivationStatus
 } from './activation.ts';
+import { freeRegistrationStatus, type FreeRegistrationStatus } from './free-registration.ts';
 
 /**
  * The public keys Meroxis signs licenses with (Ed25519, base64url). Keys are signed with the private halves,
@@ -109,6 +110,8 @@ export interface PlanStatus extends PlanResolution {
   nudge: boolean;
   /** Online activation of the licence on this PC (needed in the official app before the licence counts). */
   activation: ActivationStatus;
+  /** The Free plan's registration of this PC (free-registration.ts): whether it is needed, by when, and whether it is done. */
+  freeRegistration: FreeRegistrationStatus;
 }
 
 function storedLicense(db: Db): LicenseInfo | null {
@@ -141,7 +144,8 @@ export function planStatus(db: Db, today: string = licensingToday()): PlanStatus
     trialStarted,
     usage: { warehouses: count(db, 'SELECT COUNT(*) AS n FROM warehouses'), salesThisMonth },
     nudge: resolved.plan === 'free' && salesThisMonth >= GROWTH_NUDGE_INVOICES,
-    activation
+    activation,
+    freeRegistration: freeRegistrationStatus(db, { source: resolved.source, hasLicenceKey: !!license, trialEnds: resolved.trialEnds, trialActive: resolved.trialActive })
   };
 }
 
