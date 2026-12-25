@@ -93,3 +93,33 @@ describe('the cash a shift paid back', () => {
     expect(asOneQuestion(shift.id)).toEqual({ IQD: 0, USD: 0 });
   });
 });
+
+describe('what a shift expects, on a big company', () => {
+  it('reads the lines of the few documents it names, never every line its safe ever had', async () => {
+    const shift = (await open('Counter 1')).json();
+    const sold = await sell(shift.id, 6);
+    await giveBack(sold, 1);
+    // another document on the safe while the shift is open: a supplier paid in cash out of the drawer
+    const supplier = (await post('/api/parties', { type: 'supplier', name: 'Las' })).json().id as string;
+    const bought = await post('/api/invoices', {
+      kind: 'purchase', date: sold.date, partyId: supplier, warehouseId, currency: 'IQD', rateX100: 100, payment: 'cash', cashAccountCode: '1811', discount: 0,
+      lines: [{ itemId: teaId, qtyMilli: 2000, unitPrice: 1_500 }]
+    });
+    expect(bought.statusCode, bought.body).toBe(201);
+    expect((await post(`/api/invoices/${bought.json().id}/post`)).statusCode).toBe(200);
+
+    const asked: string[] = [];
+    const watched: Db = { exec: (sql) => db.exec(sql), prepare: (sql) => { asked.push(sql); return db.prepare(sql); }, close: () => undefined };
+    const view = getShift(watched, shift.id);
+    expect(view.refunds).toEqual({ IQD: 2_500, USD: 0 });
+    expect(view.cashMoves.out).toEqual({ IQD: 3_000, USD: 0 });
+    expect(view.expected).toEqual({ IQD: 10_000 + 6 * 2_500 - 2_500 - 3_000, USD: 0 });
+    // how the database goes about each question (it has no figures about the tables, so a small company's way is a big one's)
+    const onLines = asked.filter((sql) => /\bentry_lines\b/.test(sql));
+    expect(onLines.length).toBeGreaterThanOrEqual(4);
+    for (const sql of onLines) {
+      const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array.from({ length: (sql.match(/\?/g) ?? []).length }, () => 'x')) as { detail: string }[]).map((r) => r.detail);
+      expect(plan.filter((step) => /entry_lines_account|SCAN (l|entry_lines)\b/.test(step)), sql.replace(/\s+/g, ' ').slice(0, 160)).toEqual([]);
+    }
+  });
+});
