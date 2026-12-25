@@ -53,6 +53,8 @@ const portal = {
   expired: false,
   pcLimit: false,
   rateLimited: 0,
+  /** seconds in the Retry-After of a 202 (the real portal sends 3; under load it may send more), 0 for none */
+  waitingRetryAfter: 0,
   /** answers 200 with this text instead of a real registration */
   answerWith: null as string | null,
   status: 0,
@@ -69,7 +71,7 @@ const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
   if (portal.rateLimited) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(portal.rateLimited) });
   const rid = sha(`qasa-free|${body.secret}`);
   if (portal.expired) return json({ error: 'expired' }, 410);
-  if (!portal.confirmed.has(rid)) return json({ state: 'waiting' }, 202);
+  if (!portal.confirmed.has(rid)) return json({ state: 'waiting' }, 202, portal.waitingRetryAfter ? { 'retry-after': String(portal.waitingRetryAfter) } : {});
   if (portal.pcLimit) return json({ error: 'pc_limit' }, 409);
   const by = portal.claimed.get(rid);
   if (by && by !== body.machine) return json({ error: 'used' }, 409);
@@ -108,7 +110,7 @@ beforeEach(() => {
   guid = '6f1c1b6e-3a59-4c1f-9d7e-0b2f4c9a1e11';
   dir = mkdtempSync(join(tmpdir(), 'qasa-free-reg-'));
   copyDir = mkdtempSync(join(tmpdir(), 'qasa-free-reg-copy-'));
-  Object.assign(portal, { online: true, confirmed: new Set(), claimed: new Map(), expired: false, pcLimit: false, rateLimited: 0, answerWith: null, status: 0, calls: [] });
+  Object.assign(portal, { online: true, confirmed: new Set(), claimed: new Map(), expired: false, pcLimit: false, rateLimited: 0, waitingRetryAfter: 0, answerWith: null, status: 0, calls: [] });
   configure();
   db = openDatabase(':memory:');
   app = buildApp(db);
@@ -444,6 +446,35 @@ describe('registering with one press (the browser, then the app asks by itself)'
     expect((await post('/api/plan/free-registration/claim')).json()).toEqual({ state: 'expired', waitMs: 0 });
     expect((await post('/api/plan/free-registration/claim')).json()).toEqual({ state: 'none', waitMs: 0 });
     expect(portal.calls).toHaveLength(7);
+  });
+
+  it('asks more slowly while it waits when the portal says so: never faster than every 3 seconds, a minute at most', async () => {
+    const started = (await post('/api/plan/free-registration/start')).json();
+    // under load the portal's 202 carries Retry-After: 10
+    portal.waitingRetryAfter = 10;
+    later(CLAIM_EVERY_MS);
+    expect((await post('/api/plan/free-registration/claim')).json()).toEqual({ state: 'waiting', waitMs: 10_000 });
+    // the window asks again sooner: no call to the portal before the 10 seconds are over
+    later(CLAIM_EVERY_MS);
+    expect((await post('/api/plan/free-registration/claim')).json()).toEqual({ state: 'waiting', waitMs: 7000 });
+    expect(portal.calls).toHaveLength(1);
+    later(7000);
+    // the portal's usual 3 seconds, and a number below them: every 3 seconds
+    portal.waitingRetryAfter = 3;
+    expect((await post('/api/plan/free-registration/claim')).json()).toEqual({ state: 'waiting', waitMs: CLAIM_EVERY_MS });
+    portal.waitingRetryAfter = 1;
+    later(CLAIM_EVERY_MS);
+    expect((await post('/api/plan/free-registration/claim')).json()).toEqual({ state: 'waiting', waitMs: CLAIM_EVERY_MS });
+    // a very long wait is cut to a minute, so a wrong header never stops a PC from finishing
+    portal.waitingRetryAfter = 86_400;
+    later(CLAIM_EVERY_MS);
+    expect((await post('/api/plan/free-registration/claim')).json()).toEqual({ state: 'waiting', waitMs: 60_000 });
+    expect(portal.calls).toHaveLength(4);
+    // confirmed meanwhile: the next call, when it is due, brings the registration
+    portal.confirmed.add(ridOf(started.url));
+    later(60_000);
+    expect((await post('/api/plan/free-registration/claim')).json()).toEqual({ state: 'registered', waitMs: 0 });
+    expect(portal.calls).toHaveLength(5);
   });
 
   it('says what the portal refused: run out, the account\'s PCs of the year, used for another PC', async () => {

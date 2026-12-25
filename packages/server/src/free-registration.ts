@@ -47,6 +47,8 @@ export const CLAIM_EVERY_MS = 3000;
 export const CLAIM_FOR_MS = 15 * 60_000;
 /** After a failed call the next one waits twice as long, up to a minute. */
 const CLAIM_BACKOFF_MAX_MS = 60_000;
+/** While it waits, the portal may ask for slower calls (Retry-After on its 202): never faster than every 3 seconds, up to a minute. */
+const CLAIM_WAITING_MAX_MS = 60_000;
 const CLAIM_TIMEOUT_MS = 10_000;
 
 const PREFIX = 'QREG1';
@@ -371,7 +373,9 @@ async function claimOnce(db: Db, p: Pending, user: string): Promise<ClaimAnswer>
   }
   if (res.status === 202) {
     p.failures = 0;
-    return again('waiting', CLAIM_EVERY_MS);
+    // the portal slows the waiting PCs down under load with Retry-After (seconds); without one, every 3 seconds
+    const seconds = Number(res.headers.get('retry-after'));
+    return again('waiting', Number.isFinite(seconds) && seconds > 0 ? Math.min(CLAIM_WAITING_MAX_MS, Math.max(CLAIM_EVERY_MS, seconds * 1000)) : CLAIM_EVERY_MS);
   }
   if (res.status === 410) return done('expired');
   if (res.status === 409) return done(data.error === 'pc_limit' ? 'pc_limit' : data.error === 'used' ? 'used' : 'failed');
