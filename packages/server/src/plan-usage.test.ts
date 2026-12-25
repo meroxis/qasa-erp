@@ -29,7 +29,7 @@ describe('what the company used this month', () => {
     expect(sent.usage).toEqual({ warehouses: 1, salesThisMonth: 2 });
     expect(sent.nudge).toBe(false);
     expect(Object.keys(sent)).toEqual(Object.keys(status));
-    expect(Object.keys(status).slice(-3)).toEqual(['usage', 'nudge', 'activation']);
+    expect(Object.keys(status).slice(-4)).toEqual(['usage', 'nudge', 'activation', 'freeRegistration']);
     expect({ ...status }.usage).toEqual({ warehouses: 1, salesThisMonth: 2 });
   });
 
