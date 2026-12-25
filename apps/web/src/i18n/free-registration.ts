@@ -120,6 +120,8 @@ export const FREE_REGISTRATION_TEXT = {
     'The time to register this PC has passed. Selling on the open till shift goes on until you close it, at the latest {d}; then the company is view only until this PC is registered.',
     'ماوەی تۆمارکردنی ئەم کۆمپیوتەرە تەواو بووە. فرۆشتن لەسەر شەفتە کراوەکە بەردەوام دەبێت تا دایدەخەیت، ئەوپەڕی تا {d}؛ دوای ئەوە کۆمپانیاکە تەنها بۆ بینین دەبێت تا کۆمپیوتەرەکە تۆمار دەکرێت.'
   ],
+  // the audit log: who registered this PC, and when
+  e_free_registration: ['تسجيل هذا الحاسوب للخطة المجانية', 'Registration of this PC (Free plan)', 'تۆمارکردنی ئەم کۆمپیوتەرە (پلانی بەخۆڕایی)'],
   err_free_registration_required: [
     'هذا الحاسوب غير مسجَّل للخطة المجانية بعد، فلم يُحفظ التغيير. سجّله مجاناً من «الخطط» (يفعل ذلك المدير). كل سجلاتك هنا.',
     'This PC isn’t registered for the Free plan yet, so the change was not saved. Register it, free, in Plans (an admin does this). Your records are all here.',
