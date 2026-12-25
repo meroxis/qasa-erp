@@ -68,9 +68,9 @@ export const OUTBOX_TEXT = {
   ],
   pos_offlineNoAccount: ['البيع على حساب الزبون يحتاج الاتصال بالخادم.', 'Selling on a customer’s account needs the server.', 'فرۆشتن بە قەرز پێویستی بە سێرڤەرە.'],
   pos_unsure: [
-    'لم يُجب الخادم، فربما سُجّل هذا البيع من قبل. اضغط «دفع» مرة أخرى عند عودة الاتصال: البيع نفسه لا يُسجَّل إلا مرة واحدة. قبل أن تغيّره أو تمسحه راجع مبيعات الوردية، كي لا يُباع مرتين.',
-    'The server didn’t answer, so this sale may already be booked. Press Pay again once the link is back: the same sale is booked only once. Before you change or clear it, check the shift’s sales, so it isn’t sold twice.',
-    'سێرڤەرەکە وەڵامی نەدایەوە، بۆیە لەوانەیە ئەم فرۆشتنە پێشتر تۆمار کرابێت. کاتێک پەیوەندی گەڕایەوە دووبارە «پارەدان» دابگرە: هەمان فرۆشتن تەنها یەک جار تۆمار دەکرێت. پێش ئەوەی بیگۆڕیت یان پاکی بکەیتەوە، فرۆشتنەکانی شەفتەکە ببینە، تا دوو جار نەفرۆشرێت.'
+    'لم يُجب الخادم، فربما سُجّل هذا البيع من قبل. اضغط «{b}» مرة أخرى عند عودة الاتصال: البيع نفسه لا يُسجَّل إلا مرة واحدة. قبل أن تغيّره أو تمسحه راجع مبيعات الوردية، كي لا يُباع مرتين.',
+    'The server didn’t answer, so this sale may already be booked. Press {b} again once the link is back: the same sale is booked only once. Before you change or clear it, check the shift’s sales, so it isn’t sold twice.',
+    'سێرڤەرەکە وەڵامی نەدایەوە، بۆیە لەوانەیە ئەم فرۆشتنە پێشتر تۆمار کرابێت. کاتێک پەیوەندی گەڕایەوە دووبارە «{b}» دابگرە: هەمان فرۆشتن تەنها یەک جار تۆمار دەکرێت. پێش ئەوەی بیگۆڕیت یان پاکی بکەیتەوە، فرۆشتنەکانی شەفتەکە ببینە، تا دوو جار نەفرۆشرێت.'
   ],
   // the button under either note: the person checked and it isn't there, so it may be sent as a new one
   ob_unsureNotThere: ['تحققت: ليس موجوداً', 'I checked: it isn’t there', 'پشکنیم: لەوێ نییە'],
