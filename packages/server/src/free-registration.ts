@@ -8,7 +8,8 @@ import { audit } from './audit.ts';
 import { AppError } from './errors.ts';
 import { readSetting, writeSetting } from './settings.ts';
 import {
-  clockWentBack, confirmedMachineId, freeRegistrationStart, licensingConfig, licensingConfigured, licensingNow, licensingToday, pcRecordDirs
+  clockWentBack, confirmedMachineId, FREE_REGISTRATION_SINCE, freeRegistrationStart, licensingConfig, licensingConfigured, licensingNow, licensingToday,
+  pcRecordDirs
 } from './activation.ts';
 import { planStatus, verifyLicenseSignature } from './license.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
@@ -217,8 +218,11 @@ export function freeRegistrationStatus(db: Db, plan: PlanFacts): FreeRegistratio
   const start = machine ? freeRegistrationStart(db, () => hasBooks(db)) : null;
   if (plan.hasLicenceKey) return { ...OFF, state: 'not_needed' };
   // this PC can't be told: nothing is asked of it, and the page says why it can't register now
-  if (!machine || !start) return { ...OFF, state: 'unchecked', problem: 'pc' };
+  if (!machine) return { ...OFF, state: 'unchecked', problem: 'pc' };
   const today = licensingToday();
+  // a clock behind the day the first version that asks came out is plainly wrong: no first day is noted under it, so
+  // setting the clock right starts the days then, with the notice, and never finds the company view only at once
+  if (!start || today < FREE_REGISTRATION_SINCE) return { ...OFF, state: 'unchecked', problem: 'clock' };
   let deadline = addDays(start.date, start.hadBooks ? FREE_REGISTRATION_EXISTING_DAYS : TRIAL_DAYS - 1);
   // a free month that runs longer (started later) is never cut short
   if (plan.trialEnds && plan.trialEnds > deadline && plan.trialEnds <= addDays(today, TRIAL_DAYS)) deadline = plan.trialEnds;

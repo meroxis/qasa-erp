@@ -7,7 +7,7 @@ import type { FastifyInstance } from 'fastify';
 import { addDays, APP_VERSION } from '@qasa/core';
 import { buildApp, configureViewOnly } from './app.ts';
 import { openDatabase, type Db } from './db.ts';
-import { configureLicensing, machineId, readActivationToken, resetLicensingForTests, settleBackgroundCheck } from './activation.ts';
+import { configureLicensing, FREE_REGISTRATION_SINCE, machineId, readActivationToken, resetLicensingForTests, settleBackgroundCheck } from './activation.ts';
 import { planStatus, readLicenseKey, setLicensePublicKeyForTests } from './license.ts';
 import {
   checkCode, CLAIM_EVERY_MS, CLAIM_FOR_MS, freeRegistrationViewOnly, pcCheckCode, readFreeRegistration, requestIdOf
@@ -241,6 +241,28 @@ describe('who is asked for a registration, and from when', () => {
     const here = status();
     expect(here).toMatchObject({ state: 'early', deadline: addDays(today(), 60), viewOnly: false });
     expect(here.deadline! > first!).toBe(true);
+  });
+
+  it('notes no first day while the clock is behind the day this version came out: set right, the days start then', async () => {
+    // an old PC with a dead clock battery starts Qasa at login, before Windows set the time
+    vi.setSystemTime(Date.parse('2019-01-01T09:00:00Z'));
+    await enterAnItem();
+    expect(today() < FREE_REGISTRATION_SINCE).toBe(true);
+    expect(status()).toMatchObject({ state: 'unchecked', problem: 'clock', deadline: null, viewOnly: false });
+    expect(freeRegistrationViewOnly(db)).toBe(false);
+    expect(readSetting(db, 'free_registration_from')).toBeUndefined();
+    expect(existsSync(join(dir, 'trial-used.json')) ? readFileSync(join(dir, 'trial-used.json'), 'utf8') : '').not.toContain('freereg|');
+    // five minutes later Windows has set the time: not view only at once, but the full days with the notice to come
+    vi.setSystemTime(Date.parse('2027-02-01T09:05:00Z'));
+    const deadline = addDays(today(), 60);
+    expect(status()).toMatchObject({ state: 'early', problem: null, deadline, noticeFrom: addDays(deadline, -20), viewOnly: false });
+    expect(freeRegistrationViewOnly(db)).toBe(false);
+    expect(readSetting(db, 'free_registration_from')).toContain(`${today()}|books.`);
+    // and from then on as for everyone
+    later(40 * DAY);
+    expect(status().state).toBe('notice');
+    later(21 * DAY);
+    expect(status()).toMatchObject({ state: 'due', deadline, viewOnly: true });
   });
 
   it('does not count a first day in the future (written while the clock was wrong)', async () => {

@@ -612,6 +612,14 @@ export function clockWentBack(db: Db): boolean {
 export const licensingNow = (): number => nowMs();
 
 const FREE_FROM_SETTING = 'free_registration_from';
+/**
+ * No version that asks the Free plan for a registration existed before this day (set it to the release day of the
+ * first one; never later than it). A PC whose clock says an earlier day has a wrong clock (a dead clock battery, the
+ * app started at login before Windows set the time): no first day is recorded then, and one read from before this
+ * day counts as none. Otherwise the wrong day would be sealed as the start, and the company would be view only,
+ * without any notice, the moment the clock is set right.
+ */
+export const FREE_REGISTRATION_SINCE = '2026-12-26';
 /** The first start of a version that asks the Free plan for a registration, and whether there were books then. */
 export interface FreeStart { date: string; hadBooks: boolean }
 let freeStarts = new WeakMap<Db, FreeStart>();
@@ -625,21 +633,26 @@ const readFreeStart = (value: string): FreeStart | null => {
  * The day this PC first ran a version that asks the Free plan for a registration, sealed the way the trial start is:
  * in the company file and in this PC's own record (every copy of it), the earliest one counting, so a new company
  * file, a restored backup or "start over" keeps the PC's day. A company file from another PC (its seal is that PC's)
- * counts as none; so does a day in the future (written while the clock was wrong). With none, today is recorded,
- * with what `hadBooks` says. Kept for as long as the settings stay (asked at every change).
+ * counts as none; so does a day in the future (written while the clock was wrong) and a day before
+ * FREE_REGISTRATION_SINCE. With none, today is recorded, with what `hadBooks` says. Kept for as long as the settings
+ * stay (asked at every change). Null while this PC's clock is behind FREE_REGISTRATION_SINCE: nothing is recorded or
+ * kept, so the first day is the first one with a believable clock.
  */
-export function freeRegistrationStart(db: Db, hadBooks: () => boolean): FreeStart {
+export function freeRegistrationStart(db: Db, hadBooks: () => boolean): FreeStart | null {
+  const today = licensingToday();
+  if (today < FREE_REGISTRATION_SINCE) return null;
   const known = freeStarts.get(db);
   if (known) return known;
-  const today = licensingToday();
   const stored = readSetting(db, FREE_FROM_SETTING);
   const parts = stored ? splitSealed(stored) : null;
   const own = parts && sealOk(db, `freereg|${parts[0]}`, parts[1]) ? readFreeStart(parts[0]) : null;
   const id = `freereg|${machineId(db)}`;
   const marked = markerFiles().length ? markerEntry(db, id, 'freereg') : 'none';
   const pc = marked !== 'none' && marked !== 'bad' ? readFreeStart(marked) : null;
-  const earliest = [own, pc].filter((s): s is FreeStart => s !== null).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))[0] ?? null;
-  const start: FreeStart = earliest && earliest.date <= today ? earliest : { date: today, hadBooks: (earliest?.hadBooks ?? false) || hadBooks() };
+  const found = [own, pc].filter((s): s is FreeStart => s !== null).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  // a day before any such version existed was written under a wrong clock: it is no first day (it had books if it says so)
+  const earliest = found.find((s) => s.date >= FREE_REGISTRATION_SINCE) ?? null;
+  const start: FreeStart = earliest && earliest.date <= today ? earliest : { date: today, hadBooks: found.some((s) => s.hadBooks) || hadBooks() };
   const value = `${start.date}|${start.hadBooks ? 'books' : 'new'}`;
   if (!own || own.date !== start.date || own.hadBooks !== start.hadBooks) writeSetting(db, FREE_FROM_SETTING, `${value}.${seal(db, `freereg|${value}`)}`);
   if (marked === 'none') writeMarkerEntry(id, `${value}.${sealWith(markerKey(db), `freereg|${value}`)}`, false);
