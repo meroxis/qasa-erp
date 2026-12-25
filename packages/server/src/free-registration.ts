@@ -8,9 +8,10 @@ import { audit } from './audit.ts';
 import { AppError } from './errors.ts';
 import { readSetting, writeSetting } from './settings.ts';
 import {
-  clockWentBack, confirmedMachineId, FREE_REGISTRATION_SINCE, freeRegistrationStart, licensingConfig, licensingConfigured, licensingNow, licensingToday,
+  confirmedMachineId, freeRegistrationStart, licensingConfig, licensingConfigured, licensingNow, licensingToday,
   pcRecordDirs
 } from './activation.ts';
+import { clockDoubtDaysLeft, freeRegistrationDays, noteStartInBooks } from './free-registration-days.ts';
 import { planStatus, verifyLicenseSignature } from './license.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 
@@ -27,8 +28,14 @@ import type { ApiExtension, ApiRequest } from './routes.ts';
  * a key that is only stored, never activated on this PC or revoked, exempts nobody). Tests, the
  * website demo, servers run from the source code and phones are never asked.
  *
- * Fail safe: a PC whose id can't be read, a missing compiled module, a clock turned back or a portal that is down
- * warn; they never switch a company to view only.
+ * Fail safe: a PC whose id can't be read, a missing compiled module or a portal that is down warn; they never switch
+ * a company to view only. A paid plan, a running free month and an open till shift are never interrupted.
+ *
+ * Hard to get around (free-registration-days.ts): the first day is also in the books themselves, so deleting the PC's
+ * records, the company file's settings or both, a new folder, another Windows user or a backup restored gives no new
+ * days; "today" is the latest day known to have been reached, so a clock set back does not hold the deadline off; and
+ * the days of use are counted without trusting the date. A PC whose clock is behind what its books saw is told why
+ * and has 7 more days of use to put it right (the portal's signed time does it by itself) or to register.
  *
  * How the PC registers (wire protocol 1): the app makes a secret (32 random bytes) that stays in this process's
  * memory, and opens the browser at /free?r=<SHA-256 of "qasa-free|" + secret>. Neither the secret nor the PC's id is
@@ -37,15 +44,23 @@ import type { ApiExtension, ApiRequest } from './routes.ts';
  * phone (the PC's hashed id after the "#", which browsers never send), and takes the document pasted or from a file.
  */
 
-/** An installation that already had books when this version first started: days from that first start. */
-export const FREE_REGISTRATION_EXISTING_DAYS = 60;
-/** The friendly notice shows from this many days before the deadline. */
+/**
+ * An installation that already had books when this version first started: days from that first start. The notice
+ * shows on every one of them, so the screen tells from the first day.
+ */
+export const FREE_REGISTRATION_EXISTING_DAYS = 30;
+/** A new installation: the friendly notice shows from this many days before the deadline. */
 export const FREE_REGISTRATION_NOTICE_DAYS = 20;
+/**
+ * Days of use beyond the days from the first start to the deadline before the count alone decides: a clock put right
+ * once or twice counts a day more, and nobody with a right clock is ever asked before the date the screen shows.
+ */
+export const FREE_REGISTRATION_USE_SLACK_DAYS = 3;
 /** An open till shift keeps the company working past the deadline for at most this long. */
 export const FREE_REGISTRATION_SHIFT_GRACE_MS = 24 * 3_600_000;
-/** The app asks the portal about every 3 seconds while its window waits, for at most 15 minutes. */
+/** The app asks the portal about every 3 seconds while its window waits, for at most 30 minutes (as long as the portal keeps the request). */
 export const CLAIM_EVERY_MS = 3000;
-export const CLAIM_FOR_MS = 15 * 60_000;
+export const CLAIM_FOR_MS = 30 * 60_000;
 /** After a failed call the next one waits twice as long, up to a minute. */
 const CLAIM_BACKOFF_MAX_MS = 60_000;
 /** While it waits, the portal may ask for slower calls (Retry-After on its 202): never faster than every 3 seconds, up to a minute. */
@@ -164,18 +179,27 @@ export type FreeRegistrationState =
   | 'registered'
   /** a licence key was activated on this PC (also one that has ended since): a known customer */
   | 'not_needed'
-  /** it can't be told now (this PC's id, or its clock): a warning, never view only */
+  /**
+   * it can't be told now: this PC's id (a warning, never view only), or its clock, which is behind what the books
+   * already saw (a warning for `clockDaysLeft` more days of use, see `problem`)
+   */
   | 'unchecked'
   /** before the notice */
   | 'early'
-  /** the last 20 days: a friendly bar with the date */
+  /** a friendly bar with the date: every day for an installation that had books, the last 20 days for a new one */
   | 'notice'
   /** past the deadline, not registered: the company is viewed, not changed */
   | 'due';
 
 export interface FreeRegistrationStatus {
   state: FreeRegistrationState;
+  /**
+   * 'clock': this PC's clock is behind the latest day its books saw, or behind the day this version came out. With
+   * state 'unchecked' it only warns; with 'due' the time to put it right is over and the books' day counts.
+   */
   problem: 'pc' | 'clock' | null;
+  /** While the clock only warns: the days of use left, today's included, before the company is view only. */
+  clockDaysLeft: number | null;
   /** The last day the Free plan works without a registration (a running free month included). */
   deadline: string | null;
   noticeFrom: string | null;
@@ -186,7 +210,7 @@ export interface FreeRegistrationStatus {
   shiftOpenUntil: string | null;
 }
 
-const OFF: FreeRegistrationStatus = { state: 'off', problem: null, deadline: null, noticeFrom: null, registration: null, viewOnly: false, shiftOpenUntil: null };
+const OFF: FreeRegistrationStatus = { state: 'off', problem: null, clockDaysLeft: null, deadline: null, noticeFrom: null, registration: null, viewOnly: false, shiftOpenUntil: null };
 
 /** What the plan says, as planStatus worked it out (passed in: planStatus itself carries this status). */
 export interface PlanFacts {
@@ -199,7 +223,7 @@ export interface PlanFacts {
 
 /** Books: anything entered. An installation with books when this version first starts gets the longer time. */
 function hasBooks(db: Db): boolean {
-  for (const table of ['journal_entries', 'invoices', 'items', 'parties']) {
+  for (const table of ['entries', 'journal_entries', 'invoices', 'items', 'parties']) {
     try {
       if (db.prepare(`SELECT 1 AS n FROM ${table} LIMIT 1`).get()) return true;
     } catch { /* a table this edition names otherwise: the others decide */ }
@@ -213,37 +237,84 @@ function endOf(day: string): number {
   return new Date(y, m - 1, d + 1).getTime();
 }
 
+const dayOfMs = (ms: number): string => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const daysFromTo = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/** The company file holds a registration the portal signed for another PC: these books came from a registered PC. */
+function registeredElsewhere(db: Db, machine: string): boolean {
+  const text = readSetting(db, REGISTRATION_SETTING);
+  const registration = text ? readFreeRegistration(text) : null;
+  return !!registration && registration.machine !== machine;
+}
+
 /**
  * Where this PC stands. No network. Called with every reading of the plan and at every change a view-only company
- * could refuse, so what does not change between two calls is kept (the document once checked, the first start).
+ * could refuse, so what does not change between two calls is kept (the document once checked, the first start, the
+ * days of use).
  */
 export function freeRegistrationStatus(db: Db, plan: PlanFacts): FreeRegistrationStatus {
   if (!licensingConfig().strict) return OFF;
   const machine = confirmedMachineId(db);
   const registration = machine ? registrationOf(db, machine) : null;
   if (registration) return { ...OFF, state: 'registered', registration: { id: registration.id, issued: registration.issued } };
-  // the first day is this PC's, noted at the first reading of the plan whatever the plan is then (a licence taken off
-  // later starts no new days)
-  const start = machine ? freeRegistrationStart(db, () => hasBooks(db)) : null;
-  if (plan.hasLicenceKey) return { ...OFF, state: 'not_needed' };
+  // a known customer's PC: nothing is counted or noted against it (the first day is noted below once the key is gone)
+  if (plan.hasLicenceKey) {
+    if (machine) freeRegistrationStart(db, () => hasBooks(db));
+    return { ...OFF, state: 'not_needed' };
+  }
   // this PC can't be told: nothing is asked of it, and the page says why it can't register now
   if (!machine) return { ...OFF, state: 'unchecked', problem: 'pc' };
+  // the use made now is counted first, with what the books and the PC's records know about the time
+  const known = freeRegistrationDays(db, machine, () => registeredElsewhere(db, machine));
   const today = licensingToday();
-  // a clock behind the day the first version that asks came out is plainly wrong: no first day is noted under it, so
-  // setting the clock right starts the days then, with the notice, and never finds the company view only at once
-  if (!start || today < FREE_REGISTRATION_SINCE) return { ...OFF, state: 'unchecked', problem: 'clock' };
-  let deadline = addDays(start.date, start.hadBooks ? FREE_REGISTRATION_EXISTING_DAYS : TRIAL_DAYS - 1);
+  // the latest day known to have been reached: the clock's, unless the books and the PC's records saw a later one
+  const knownDay = known.clockBehind ? dayOfMs(known.knownMs) : today;
+  // the first day is this PC's, noted at the first reading of the plan whatever the plan is then (a licence taken off
+  // later starts no new days), and the books' own when they were already used by a version that asks
+  // (a first day later than everything this PC has seen was written under a wrong clock, confirmed since: it goes)
+  const start = freeRegistrationStart(db, () => hasBooks(db), known.starts, dayOfMs(known.knownMs));
+  const free = plan.source === 'free';
+  // The clock tells the day unless it is behind the first day, or behind the day the first version that asks came out
+  // with no first day noted: plainly wrong (a dead clock battery, the app started before Windows set the time, or a
+  // clock set back). No first day is noted under such a clock, so setting it right never finds the company view only
+  // at once; and its days of use are counted like any other PC's.
+  const clockTells = !!start && today >= start.date;
+  if (start && clockTells) noteStartInBooks(db, machine, start);
+  let deadline = start ? addDays(start.date, start.hadBooks ? FREE_REGISTRATION_EXISTING_DAYS : TRIAL_DAYS - 1) : null;
   // a free month that runs longer (started later) is never cut short
-  if (plan.trialEnds && plan.trialEnds > deadline && plan.trialEnds <= addDays(today, TRIAL_DAYS)) deadline = plan.trialEnds;
-  const noticeFrom = addDays(deadline, -FREE_REGISTRATION_NOTICE_DAYS);
+  if (deadline && plan.trialEnds && plan.trialEnds > deadline && plan.trialEnds <= addDays(today, TRIAL_DAYS)) deadline = plan.trialEnds;
+  // an installation that had books is told on every one of its days; a new one in the last 20 of its month
+  const noticeFrom = start && deadline ? (start.hadBooks ? start.date : addDays(deadline, -FREE_REGISTRATION_NOTICE_DAYS)) : null;
   const base = { ...OFF, deadline, noticeFrom };
-  // a clock that was turned back says nothing certain about the day: it warns, and never switches to view only
-  if (clockWentBack(db)) return { ...base, state: 'unchecked', problem: 'clock' };
-  if (today <= deadline || plan.source !== 'free') return { ...base, state: today >= noticeFrom ? 'notice' : 'early' };
-  // a till shift open over the deadline: the sale under way and the ones after it go on until the shift is closed
-  const until = endOf(deadline) + FREE_REGISTRATION_SHIFT_GRACE_MS;
-  if (licensingNow() < until && shiftOpen(db)) return { ...base, state: 'due', shiftOpenUntil: new Date(until).toISOString() };
-  return { ...base, state: 'due', viewOnly: true };
+  const wrongClock = { ...base, problem: 'clock' as const };
+  const notDue = (): FreeRegistrationStatus => (clockTells ? { ...base, state: knownDay >= noticeFrom! ? 'notice' : 'early' } : { ...wrongClock, state: 'unchecked' });
+  // a paid plan and a running free month are never interrupted
+  if (!free) return notDue();
+  if (clockTells && today > deadline!) {
+    // a till shift open over the deadline: the sale under way and the ones after it go on until the shift is closed
+    const until = endOf(deadline!) + FREE_REGISTRATION_SHIFT_GRACE_MS;
+    if (Math.max(licensingNow(), known.knownMs) < until && shiftOpen(db)) return { ...base, state: 'due', shiftOpenUntil: new Date(until).toISOString() };
+    return { ...base, state: 'due', viewOnly: true };
+  }
+  // The days of use, counted whatever the date says: as many as the days from the first one to the deadline, and 3
+  // to spare. With the count used up (a clock set back, or to the same day each morning) the count decides.
+  const useDaysLeft = (start && deadline ? daysFromTo(start.date, deadline) : FREE_REGISTRATION_EXISTING_DAYS) + 1 + FREE_REGISTRATION_USE_SLACK_DAYS - known.useDays + 1;
+  // an open till shift goes on until it is closed, for one more day of use at most
+  const shiftGoesOn = (): FreeRegistrationStatus => ({ ...wrongClock, state: 'due', shiftOpenUntil: new Date(licensingNow() + known.runLeftMs).toISOString() });
+  if (useDaysLeft <= 0) return useDaysLeft === 0 && shiftOpen(db) ? shiftGoesOn() : { ...wrongClock, state: 'due', viewOnly: true };
+  if (deadline && knownDay > deadline) {
+    // The clock is behind a day this PC's books already saw, and by that day the time is over. It may have been wrong
+    // (ahead) once and be right now: said, with what puts it right, for 7 more days of use. Then the books' day
+    // counts: a clock set back never holds the deadline off for longer than that.
+    const left = clockDoubtDaysLeft(db, machine);
+    if (left > 0) return { ...wrongClock, state: 'unchecked', clockDaysLeft: Math.min(left, useDaysLeft) };
+    return left === 0 && shiftOpen(db) ? shiftGoesOn() : { ...wrongClock, state: 'due', viewOnly: true };
+  }
+  if (!clockTells) return { ...wrongClock, state: 'unchecked', clockDaysLeft: useDaysLeft };
+  return notDue();
 }
 
 function shiftOpen(db: Db): boolean {
@@ -327,7 +398,7 @@ export type ClaimState =
   | 'offline'
   /** nothing is waiting (never started, cancelled, or the app was restarted) */
   | 'none'
-  /** the 15 minutes are over, or the website's confirmation ran out (30 minutes) */
+  /** the 30 minutes are over, or the website's confirmation ran out */
   | 'expired'
   /** the account has registered its 10 PCs of the year */
   | 'pc_limit'
@@ -395,7 +466,7 @@ async function claimOnce(db: Db, p: Pending, user: string): Promise<ClaimAnswer>
 
 /**
  * Asked by the waiting window about every 3 seconds: one call to the portal at most each time, none sooner than the
- * portal or the last failure allows, none after 15 minutes. Stops by itself when the window stops asking.
+ * portal or the last failure allows, none after 30 minutes. Stops by itself when the window stops asking.
  */
 export async function claimFreeRegistration(db: Db, user: string): Promise<ClaimAnswer> {
   const machine = mustBeAble(db);

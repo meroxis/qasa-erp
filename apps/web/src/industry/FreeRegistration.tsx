@@ -7,7 +7,7 @@ import { href } from '../router.ts';
 import { canSwitchCompanies, companiesApi } from './companies-api.ts';
 import { encodeQr, qrSvgPath } from './qr.ts';
 import {
-  freeRegistrationApi, freeRegistrationBar, hideNoticeFor, isCheckCode, isOfflineRegistrationUrl, isRegistrationUrl, MAX_DOCUMENT, nextAskMs, noticeHiddenOn,
+  clockDaysLeft, freeRegistrationApi, freeRegistrationBar, hideNoticeFor, isCheckCode, isOfflineRegistrationUrl, isRegistrationUrl, MAX_DOCUMENT, nextAskMs, noticeHiddenOn,
   showsRegistrationCard, stillWaiting, type ClaimState, type StartAnswer
 } from './free-registration.ts';
 
@@ -127,7 +127,8 @@ export function FreeRegistrationCard() {
       <h2>{t('fr_title')}</h2>
       <p style={{ margin: 0 }}>{t('fr_intro')}</p>
       {registration.state === 'unchecked' && registration.problem === 'pc' && <div className="alert info" role="status">{t('fr_pcUnknown')}</div>}
-      {registration.state === 'unchecked' && registration.problem === 'clock' && <div className="alert warn" role="status">{t('fr_clock')}</div>}
+      {registration.state === 'unchecked' && registration.problem === 'clock' && <div className="alert warn" role="status">{clockNote(t, clockDaysLeft(registration))}</div>}
+      {due && registration.problem === 'clock' && <div className="alert warn" role="status">{t('fr_clockDue')}</div>}
       {registration.deadline && registration.problem !== 'clock' && (
         <div className={'alert ' + (due ? 'warn' : 'info')} role="status">{t(due ? 'fr_due' : 'fr_deadline', { d: i18n.date(registration.deadline) })}</div>
       )}
@@ -166,6 +167,9 @@ export function FreeRegistrationCard() {
     </div>
   );
 }
+
+/** The warning about the PC's date: with the days of use left when they are counted. */
+const clockNote = (t: ReturnType<typeof useI18n>['t'], daysLeft: number | null): string => (daysLeft === null ? t('fr_clock') : t('fr_clockDays', { n: daysLeft }));
 
 /** The second way: this PC has no internet. A QR code for a phone, then the registration text pasted or opened here. */
 function NoInternet({ onDone }: { onDone(): Promise<void> }) {
@@ -241,8 +245,9 @@ function NoInternet({ onDone }: { onDone(): Promise<void> }) {
 
 /**
  * The registration's one bar over the pages (free-registration.ts decides which, if any): view only until the PC is
- * registered, a till shift that goes on selling until it is closed, the friendly note of the last 20 days with its
- * date, or the clock warning. The note and the warning can be put away for the day.
+ * registered, a till shift that goes on selling until it is closed, the friendly note with its date (on every day
+ * for a company that already had books), or the warning about the PC's date. The note and the warning can be put
+ * away for the day.
  */
 export function FreeRegistrationBar({ admin, page }: { admin: boolean; page: string }) {
   const i18n = useI18n();
@@ -294,8 +299,8 @@ export function FreeRegistrationBar({ admin, page }: { admin: boolean; page: str
   }
   return (
     <div className={'alert no-print ' + (bar.kind === 'clock' ? 'warn' : 'info')} role="status" style={{ margin: 0, borderRadius: 0, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-      <span style={{ flex: 1 }}>{bar.kind === 'clock' ? t('fr_clock') : t('fr_barNotice', { d: i18n.date(bar.deadline) })}</span>
-      {bar.kind === 'notice' && register}
+      <span style={{ flex: 1 }}>{bar.kind === 'clock' ? clockNote(t, bar.daysLeft) : t('fr_barNotice', { d: i18n.date(bar.deadline) })}</span>
+      {(bar.kind === 'notice' || bar.daysLeft !== null) && register}
       {later}
     </div>
   );

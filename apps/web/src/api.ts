@@ -152,6 +152,8 @@ export interface PlanStatus extends PlanResolution {
   freeRegistration?: {
     state: 'off' | 'registered' | 'not_needed' | 'unchecked' | 'early' | 'notice' | 'due';
     problem: 'pc' | 'clock' | null;
+    /** the PC's date is set too early and only warns for now: the days of use left, today's included (left out by older servers) */
+    clockDaysLeft?: number | null;
     /** the last day the Free plan works without it */
     deadline: string | null;
     noticeFrom: string | null;

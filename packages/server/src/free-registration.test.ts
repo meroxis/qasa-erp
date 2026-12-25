@@ -7,7 +7,8 @@ import type { FastifyInstance } from 'fastify';
 import { addDays, APP_VERSION } from '@qasa/core';
 import { buildApp, configureViewOnly } from './app.ts';
 import { openDatabase, type Db } from './db.ts';
-import { configureLicensing, FREE_REGISTRATION_SINCE, keyHash, machineId, readActivationToken, resetLicensingForTests, settleBackgroundCheck } from './activation.ts';
+import { configureLicensing, FREE_REGISTRATION_SINCE, keyHash, machineId, newTimeNonce, readActivationToken, resetLicensingForTests, settleBackgroundCheck } from './activation.ts';
+import { notePortalTime } from './free-registration-days.ts';
 import { planStatus, readLicenseKey, setLicensePublicKeyForTests } from './license.ts';
 import {
   checkCode, CLAIM_EVERY_MS, CLAIM_FOR_MS, freeRegistrationViewOnly, pcCheckCode, readFreeRegistration, requestIdOf
@@ -134,7 +135,7 @@ describe('who is asked for a registration, and from when', () => {
     setLicensePublicKeyForTests(pair.publicKey.export({ format: 'jwk' }).x!);
     await enterAnItem();
     later(400 * DAY);
-    expect(status()).toEqual({ state: 'off', problem: null, deadline: null, noticeFrom: null, registration: null, viewOnly: false, shiftOpenUntil: null });
+    expect(status()).toEqual({ state: 'off', problem: null, clockDaysLeft: null, deadline: null, noticeFrom: null, registration: null, viewOnly: false, shiftOpenUntil: null });
     expect(freeRegistrationViewOnly(db)).toBe(false);
     expect((await post('/api/plan/free-registration/start')).json()).toMatchObject({ error: 'free_registration_off' });
     expect((await get('/api/plan/free-registration')).json()).toMatchObject({ state: 'off', offline: null });
@@ -179,18 +180,20 @@ describe('who is asked for a registration, and from when', () => {
     expect(status()).toMatchObject({ state: 'due', viewOnly: true });
   });
 
-  it('gives an installation that already had books 60 days from the first start of this version', async () => {
+  it('gives an installation that already had books 30 days from the first start of this version, and tells it on every one of them', async () => {
     await enterAnItem();
-    const deadline = addDays(today(), 60);
-    expect(status()).toMatchObject({ state: 'early', deadline, noticeFrom: addDays(deadline, -20) });
-    later(39 * DAY);
-    expect(status().state).toBe('early');
-    later(1 * DAY);
-    expect(status().state).toBe('notice');
-    later(20 * DAY);
+    const first = today();
+    const deadline = addDays(first, 30);
+    // the notice from the very first day: the screen tells an existing shop at once
+    expect(status()).toMatchObject({ state: 'notice', deadline, noticeFrom: first, viewOnly: false });
+    later(15 * DAY);
+    expect(status()).toMatchObject({ state: 'notice', deadline, viewOnly: false });
+    later(15 * DAY);
+    // the last day: still everything
     expect(status()).toMatchObject({ state: 'notice', viewOnly: false });
+    expect(freeRegistrationViewOnly(db)).toBe(false);
     later(1 * DAY);
-    expect(status()).toMatchObject({ state: 'due', viewOnly: true, deadline });
+    expect(status()).toMatchObject({ state: 'due', viewOnly: true, deadline, problem: null });
   });
 
   it('never asks a PC on which a licence key was activated, also when the licence has ended since (a known customer)', async () => {
@@ -220,8 +223,8 @@ describe('who is asked for a registration, and from when', () => {
     const payload = { v: 1, id: 'QP-2027-0002', plan: 'pro', to: 'Las', issued: today(), expires: addDays(today(), 365) };
     const key = signed('QASA1', payload);
     expect((await post('/api/plan/license', { key })).statusCode).toBe(200);
-    expect(planStatus(db)).toMatchObject({ plan: 'free', activation: { state: 'needs_activation', inGrace: false }, freeRegistration: { state: 'early', deadline } });
-    later(61 * DAY);
+    expect(planStatus(db)).toMatchObject({ plan: 'free', activation: { state: 'needs_activation', inGrace: false }, freeRegistration: { state: 'notice', deadline } });
+    later(31 * DAY);
     expect(planStatus(db)).toMatchObject({ plan: 'free', license: { state: 'active' }, freeRegistration: { state: 'due', deadline, viewOnly: true } });
     expect(freeRegistrationViewOnly(db)).toBe(true);
     // the same key with the token of the PC it was activated on (the company file was copied from there)
@@ -269,7 +272,7 @@ describe('who is asked for a registration, and from when', () => {
     // a new, empty company file on the same PC
     const other = openDatabase(':memory:');
     try {
-      expect(planStatus(other).freeRegistration).toMatchObject({ state: 'early', deadline });
+      expect(planStatus(other).freeRegistration).toMatchObject({ state: 'notice', deadline });
       // the company file's own record removed or edited by hand: the PC's record still says the day
       deleteSetting(db, 'free_registration_from');
       configure();
@@ -287,18 +290,18 @@ describe('who is asked for a registration, and from when', () => {
     }
   });
 
-  it('starts the days again on a PC that never ran the app when a backup from another PC is restored there', async () => {
+  it('gives no new days on another PC to books a version that asks already used there: the books say the day themselves', async () => {
     await enterAnItem();
     const first = status().deadline;
-    later(50 * DAY);
-    // the same company file, opened on another PC (its seals are the old PC's)
+    later(20 * DAY);
+    // the same company file, opened on another PC (its seals are the old PC's, and this PC has no record at all)
     guid = '0a0a0a0a-1111-2222-3333-444444444444';
     rmSync(dir, { recursive: true, force: true });
     rmSync(copyDir, { recursive: true, force: true });
     configure();
-    const here = status();
-    expect(here).toMatchObject({ state: 'early', deadline: addDays(today(), 60), viewOnly: false });
-    expect(here.deadline! > first!).toBe(true);
+    expect(status()).toMatchObject({ state: 'notice', deadline: first, viewOnly: false });
+    later(11 * DAY);
+    expect(status()).toMatchObject({ state: 'due', deadline: first, viewOnly: true });
   });
 
   it('notes no first day while the clock is behind the day this version came out: set right, the days start then', async () => {
@@ -310,27 +313,33 @@ describe('who is asked for a registration, and from when', () => {
     expect(freeRegistrationViewOnly(db)).toBe(false);
     expect(readSetting(db, 'free_registration_from')).toBeUndefined();
     expect(existsSync(join(dir, 'trial-used.json')) ? readFileSync(join(dir, 'trial-used.json'), 'utf8') : '').not.toContain('freereg|');
-    // five minutes later Windows has set the time: not view only at once, but the full days with the notice to come
+    // five minutes later Windows has set the time: not view only at once, but the full days with the notice
     vi.setSystemTime(Date.parse('2027-02-01T09:05:00Z'));
-    const deadline = addDays(today(), 60);
-    expect(status()).toMatchObject({ state: 'early', problem: null, deadline, noticeFrom: addDays(deadline, -20), viewOnly: false });
+    const deadline = addDays(today(), 30);
+    expect(status()).toMatchObject({ state: 'notice', problem: null, deadline, noticeFrom: today(), viewOnly: false });
     expect(freeRegistrationViewOnly(db)).toBe(false);
     expect(readSetting(db, 'free_registration_from')).toContain(`${today()}|books.`);
     // and from then on as for everyone
-    later(40 * DAY);
-    expect(status().state).toBe('notice');
-    later(21 * DAY);
+    later(30 * DAY);
+    expect(status()).toMatchObject({ state: 'notice', viewOnly: false });
+    later(1 * DAY);
     expect(status()).toMatchObject({ state: 'due', deadline, viewOnly: true });
   });
 
-  it('does not count a first day in the future (written while the clock was wrong)', async () => {
+  it('does not count a first day in the future (written while the clock was wrong) once the portal has confirmed the clock', async () => {
     later(3650 * DAY);
     expect(status().deadline).toBe(addDays(today(), 29));
     vi.setSystemTime(START);
     configure();
-    // the clock is right again: the day in the future is replaced by today
-    deleteSetting(db, 'clock_high');
-    expect(status()).toMatchObject({ state: 'early', deadline: addDays(today(), 29) });
+    // the clock is right again, but nothing says so yet: it is behind everything this PC noted. A warning, no more
+    expect(status()).toMatchObject({ state: 'unchecked', problem: 'clock', viewOnly: false });
+    expect(freeRegistrationViewOnly(db)).toBe(false);
+    // the portal's signed time agrees with the clock: the day in the future is replaced by today
+    const nonce = newTimeNonce();
+    const time = new Date().toISOString();
+    expect(notePortalTime(db, `${time}.${sign(null, Buffer.from(`time|${time}|${nonce}`), pair.privateKey).toString('base64url')}`, nonce)).toBe(true);
+    expect(status()).toMatchObject({ state: 'early', problem: null, deadline: addDays(today(), 29), viewOnly: false });
+    expect(readSetting(db, 'free_registration_from')).toContain(`${today()}|new.`);
   });
 });
 
@@ -356,17 +365,17 @@ describe('fail safe: a problem warns, it never switches to view only', () => {
     expect(freeRegistrationViewOnly(db)).toBe(false);
   });
 
-  it('a clock that was turned back warns', async () => {
+  it('a clock found behind what the books saw warns first, with the days left to put it right, and never switches at once', async () => {
     await enterAnItem();
-    later(70 * DAY);
+    later(40 * DAY);
     expect(status()).toMatchObject({ state: 'due', viewOnly: true });
     // back before the deadline: the latest time this PC saw is ahead of its clock
-    later(-30 * DAY);
-    expect(status()).toMatchObject({ state: 'unchecked', problem: 'clock', viewOnly: false });
+    later(-20 * DAY);
+    expect(status()).toMatchObject({ state: 'unchecked', problem: 'clock', clockDaysLeft: 7, viewOnly: false });
     expect(freeRegistrationViewOnly(db)).toBe(false);
-    // the clock put right: asked again
-    later(30 * DAY);
-    expect(status()).toMatchObject({ state: 'due', viewOnly: true });
+    // the clock put right: asked again, as before
+    later(20 * DAY);
+    expect(status()).toMatchObject({ state: 'due', viewOnly: true, problem: null });
   });
 
   it('a company file whose record of the clock is another PC\'s says nothing about this PC\'s clock', async () => {
@@ -435,7 +444,7 @@ describe('registering with one press (the browser, then the app asks by itself)'
     portal.confirmed.add(rid);
     later(CLAIM_EVERY_MS);
     expect((await post('/api/plan/free-registration/claim')).json()).toEqual({ state: 'registered', waitMs: 0 });
-    expect(status()).toEqual({ state: 'registered', problem: null, deadline: null, noticeFrom: null, registration: { id: 'QF-2027-000001', issued: today() }, viewOnly: false, shiftOpenUntil: null });
+    expect(status()).toEqual({ state: 'registered', problem: null, clockDaysLeft: null, deadline: null, noticeFrom: null, registration: { id: 'QF-2027-000001', issued: today() }, viewOnly: false, shiftOpenUntil: null });
     // the secret was never given to the page, stored or written to the audit log
     for (const body of [res.body, (await get('/api/plan/free-registration')).body, (await get('/api/plan')).body, (await get('/api/audit')).body]) expect(body).not.toContain(secret);
     for (const row of db.prepare('SELECT value FROM settings').all() as { value: string }[]) expect(row.value).not.toContain(secret);
@@ -469,7 +478,7 @@ describe('registering with one press (the browser, then the app asks by itself)'
     expect(portal.calls).toHaveLength(1);
   });
 
-  it('waits longer after each failure, as long as the portal asks, and stops after 15 minutes', async () => {
+  it('waits longer after each failure, as long as the portal asks, and stops after 30 minutes, as long as the portal keeps the request', async () => {
     await post('/api/plan/free-registration/start');
     portal.status = 502;
     later(CLAIM_EVERY_MS);
@@ -734,8 +743,9 @@ describe('where the registration is kept: it belongs to the PC', () => {
     await register();
     guid = '0a0a0a0a-1111-2222-3333-444444444444';
     configure();
-    expect(status()).toMatchObject({ state: 'early', registration: null });
-    later(61 * DAY);
+    // (books that came from a registered PC: this PC has its own 30 days from its first start with them, no registration)
+    expect(status()).toMatchObject({ state: 'notice', registration: null, deadline: addDays(today(), 30), viewOnly: false });
+    later(31 * DAY);
     expect(status()).toMatchObject({ state: 'due', viewOnly: true });
     // an edited copy in the PC's own file counts as nothing either
     writeFileSync(join(dir, 'free-registration.json'), JSON.stringify({ [machineId(db)]: readSetting(db, 'free_registration') }));

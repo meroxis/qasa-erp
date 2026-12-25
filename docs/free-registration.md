@@ -5,9 +5,10 @@ my.qasaerp.com/free. It is free, takes one press with a Google account, and the 
 Without it, past the deadline, the company is **view only**: read, print, export, back up, sign in, enter a licence,
 register. Nothing is locked, hidden or deleted.
 
-Code: `packages/server/src/free-registration.ts` (rules, protocol, routes), `activation.ts` (the sealed records of the
-PC), `app.ts` (`configureViewOnly`, `VIEW_ONLY_ALLOWED`), `apps/desktop/src/companies.ts` (`viewOnlyReason`),
-`apps/web/src/industry/FreeRegistration.tsx` (the card on the Plans page and the bar).
+Code: `packages/server/src/free-registration.ts` (rules, protocol, routes), `free-registration-days.ts` (what the
+books and the PC know about the days: the first one, the days of use, the latest day reached), `activation.ts` (the
+sealed records of the PC), `app.ts` (`configureViewOnly`, `VIEW_ONLY_ALLOWED`), `apps/desktop/src/companies.ts`
+(`viewOnlyReason`), `apps/web/src/industry/FreeRegistration.tsx` (the card on the Plans page and the bar).
 
 ## Who is asked
 
@@ -18,27 +19,117 @@ exempts nobody: never activated on this PC, activated on another PC, its seat fr
 any Free one (else one key passed around would spare every PC it is pasted into). Tests, the website demo, servers run
 from the source code and phones are never asked.
 
-| Installation | Last day without a registration |
-|---|---|
-| Already had books when this version first started | 60 days after that first start |
-| New | The last day of its free month; 30 days from the first start when the month was never started |
+| Installation | Last day without a registration | The notice |
+|---|---|---|
+| Already had books when this version first started | 30 days after that first start | Every day, from the first one |
+| New | The last day of its free month; 30 days from the first start when the month was never started | The last 20 days |
 
-A free month started later is never cut short. The first start is sealed for the PC the way the trial start is (the
-company file's settings and `trial-used.json` in the app's folder and in `%LOCALAPPDATA%\Qasa ERP`, the earliest one
-counting), so a new company file, a restored backup or "start over" gets no new days. A company file that came from
-another PC starts that PC's own days. As with the trial, these are the Windows user's own files: someone who deletes
-every copy starts the days again. The notice shows in the last 20 days, one bar, closable for the day.
+A free month started later is never cut short. The notice is one bar, closable for the day (it is back the next day).
 
-**Fail safe.** A PC whose Windows id can't be read, a missing compiled module, a clock that was turned back or a
-portal that is down only warn. A clock turned back is known from the latest time the PC saw, sealed in the company
-file; a company file whose record is another PC's says nothing about this PC's clock. A clock behind the day the
-first version that asks came out (`FREE_REGISTRATION_SINCE` in `activation.ts`: set it to the release day, never
-later) is plainly wrong: no first day is noted under it, so an old PC that starts Qasa before Windows set the time is
-not view only the moment its clock is right.
+## The first day, and why deleting records gives no new days
 
-**A till shift open at the deadline** keeps the company working until it is closed, for 24 hours after the deadline at
-most; after that the shift can still be closed (`POST /api/pos/shifts/:id/close` is in `VIEW_ONLY_ALLOWED`). A sale is
-refused as a whole or booked as a whole, never half.
+The first day is kept in three places, and the earliest one counts:
+
+1. the company file's setting `free_registration_from`, sealed for this PC;
+2. this PC's own record, `trial-used.json` in the app's folder and in `%LOCALAPPDATA%\Qasa ERP` (a copy missing from
+   one is written again from the other);
+3. **the books themselves**: an entry in the company file's log (`audit_log`, entity `free_registration`, action
+   `first_day`, with the day, whether there were books, the first 8 characters of the PC's hashed id and the app's
+   version).
+
+The third is what holds when the first two are deleted. The log takes new entries only: the database itself refuses
+to change or delete one (the triggers `audit_no_update` and `audit_no_delete`), so no screen, no route, no import and
+no restore of settings can remove it, and a person who opens the file with a database tool meets the same refusal.
+So the marker files deleted, the company file's settings deleted, both, a reinstall, the company copied to a new
+folder or another Windows user, a backup restored, another PC: the books still say when a version that asks first
+ran on them, and that day counts. The PC's own records are then written again from it.
+
+**Why this is sound for a shop that updates late.** Only a version that asks writes such an entry. 2.0.2 and earlier
+write none, so books of any age that come from 2.0.2, whenever the shop updates, hold none and get the full 30 days
+with the notice from the first day. Old books are never evidence; only this entry is. (Dates of records would not do:
+a shop that used 2.0.2 for months after this version came out has records after `FREE_REGISTRATION_SINCE` too.)
+
+**What entries added by hand can do.** Entries can be added with a database tool (never changed or removed). The
+earliest first day, the highest count of days and the earliest doubt about the clock count, so an added entry can
+only bring the deadline nearer.
+
+**Books that came from a registered PC.** When the company file holds a registration the portal signed for another
+PC (the shop registered its old PC, then bought a new one, or Windows was installed again), the new PC is not
+registered (a registration counts on its own PC only), but only the entries this PC wrote count for it: it has its
+own 30 days from its first start with these books, with the notice from the first day, once (its own entry is in the
+books too). A signature of the portal can't be made up, so this opens nothing: whoever holds a real registration
+could use it on its own PC anyway. Books without such a registration keep their first day wherever they are opened.
+
+A restored backup made before the first start of a version that asks holds no entry, as a company file from 2.0.2
+does; there the PC's own records (1 and 2) still say the day.
+
+## Today: the latest day known to have been reached
+
+Setting the clock back does not hold the deadline off. "Today" is the latest of:
+
+- the PC's clock;
+- the latest time this PC saw while a version that asks ran (sealed in the setting `free_registration_use`);
+- the time of the latest entry the books' log took since such a version first ran on them (what older versions wrote
+  says nothing: a clock that was wrong for a day years ago holds nobody to it);
+- the portal's signed time, when it was ahead of the clock (the usage ping's answer, signed for that one request:
+  `X-Qasa-Time`; a plain `Date` header or an answer played back counts for nothing).
+
+**Days of use are counted without trusting the date.** A day of use is counted when the date is later than the last
+one counted, or when the app has run for 25 hours since (a counter of the process that only goes forward, whatever
+the clock is set to). A date that went back by more than a day is counted from there on. Each day is an entry in the
+books' log (`use_day`) and in the sealed setting, the higher count counting. With a right clock the count never runs
+ahead of the calendar (a PC that is never switched off counts one a day; a PC that wakes with an old date every
+morning until Windows sets the time counts one a day). When the count passes the days from the first one to the
+deadline, with 3 to spare (`FREE_REGISTRATION_USE_SLACK_DAYS`), the count decides whatever the date says: a clock
+set to the same day every morning, or kept before the day this version came out, uses its days up like any other.
+Nothing is counted on a registered PC, on a PC with an activated licence, or outside the official app.
+
+**A clock that was once wrongly far ahead never makes a company view only at once.** Then the records are ahead of
+a clock that is right, which looks the same as a clock set back. So: the screen says the PC's date looks wrong, what
+to do, and how many days of use are left (`FREE_REGISTRATION_CLOCK_GRACE_DAYS`, 7); nothing is restricted meanwhile.
+It is put right by either of:
+
+- the portal's signed time agreeing with the PC's clock (the daily usage ping does this by itself when the PC is
+  online): the records start again from now, for good;
+- registering the PC, which is free and also works without internet.
+
+After those 7 days of use the day the books saw counts, and the company is view only until the PC is registered. The
+day of use on which the doubt began is an entry in the books' log (`clock_doubt`), so deleting a setting or
+restarting does not begin the 7 days again.
+
+A clock behind the first day itself, or behind `FREE_REGISTRATION_SINCE` in `activation.ts` (set it to the release
+day of the first version that asks, never later) with no first day noted, tells no day at all. It warns with the
+days of use left by the count above, and no first day is ever noted under it: an old PC that starts Qasa before
+Windows set the time is not view only the moment its clock is right, and its first day is never moved to that old
+date.
+
+## Fail safe
+
+These win over everything above:
+
+- **A paid plan and a running free month are never interrupted**, whatever the clock and the records say, and no day
+  is counted against a PC with an activated licence.
+- **A till shift open when the time runs out** keeps the company working until it is closed: for 24 hours after the
+  deadline at most, or for one more day of use when it was the count of days or the clock's 7 days that ran out;
+  after that the shift can still be closed (`POST /api/pos/shifts/:id/close` is in `VIEW_ONLY_ALLOWED`). A sale is
+  refused as a whole or booked as a whole, never half.
+- **View only is never a lock**: viewing, printing, export, backup, sign-in, entering a licence key and registering
+  always work. Nothing is hidden or deleted.
+- **A PC whose Windows id can't be read, a missing compiled module and a portal that is down only warn.** So does
+  anything that can't be read at the moment a change is made.
+
+## Calls that could get around view only
+
+Every server on a company is built by `buildApp`, whose first hook refuses every request that changes records unless
+its route is in `VIEW_ONLY_ALLOWED`: this PC's own server, the office network's (which Qasa Relay also reaches), the
+phones' and the website API's (the Pro module builds each of them with `buildApp`). So the Pro routes, imports, the
+second company and an office PC that connects to this one all meet it. Nothing posts on a timer (the timers back up,
+check the plan and send webhooks). The Windows app turns strict mode on with a fixed `strict: true`; no environment
+variable or file switches it off, `QASA_NATIVE_LICENCE` is always set by the app itself, and the sample data exists
+only in the website's demo and the source-run server. Nothing was found open. Tests: `view-only.test.ts` (server and
+Pro: every route of every method, one by one), `pro/src/phone/phone-view-only.test.ts` (a paired phone),
+`free-registration-hardening.test.ts` (each attack and each fail-safe case), `apps/desktop/src/free-registration.test.ts`
+(strict mode is fixed).
 
 ## Wire protocol 1 (the app's side)
 
@@ -53,7 +144,8 @@ refused as a whole or booked as a whole, never half.
    `200 {"registration": "QREG1.…"}`, `202` waiting (asked again after its `Retry-After` seconds, never sooner than 3
    seconds and a minute at most, so the portal can slow the waiting PCs down), `410` expired, `409 {"error": "pc_limit" | "used"}`, `429` (the
    `Retry-After` seconds, else a minute). Anything else counts as a failure: the next call waits twice as long, up to a
-   minute. After 15 minutes, or when the card closes (`…/cancel`), the secret is forgotten.
+   minute. After 30 minutes (as long as the portal keeps the request), or when the card closes (`…/cancel`), the
+   secret is forgotten.
 3. The document: `QREG1.<payload base64url>.<Ed25519 signature base64url>`, payload exactly
    `{"v":1,"id":"QF-<year>-<6+ digits>","m":m,"issued":"YYYY-MM-DD"}`. It is checked offline with the public keys
    already in the app (official builds also in the compiled module), must name this PC, and must have exactly these
@@ -68,10 +160,13 @@ refused as a whole or booked as a whole, never half.
 
 It belongs to the PC: `free-registration.json` in the app's folder and in `%LOCALAPPDATA%\Qasa ERP` (keyed by the
 hashed machine id), and the open company file's setting `free_registration`. Whichever holds a valid one for this PC
-counts, and the others get a copy. On another PC it counts for nothing.
+counts, and the others get a copy. On another PC it counts for nothing: the document names its PC, the files are
+keyed by the PC's hashed id, and every one of the three is checked against this PC's id each time. A registration, a
+marker file or a company file copied from another PC gives nothing (`free-registration-hardening.test.ts`).
 
 ## What is sent
 
 To my.qasaerp.com, only while the person registers: the secret, the hashed machine id and the app version. The name
-and email are the account's on the website; the app never sees them. The anonymous usage ping is not linked to any of
+and email are the account's on the website; the app never sees them. The first day, the days of use and the doubt
+about the clock are written to the company file's own log and settings and are sent nowhere. The anonymous usage ping is not linked to any of
 this. See `docs/store-compliance.md`.

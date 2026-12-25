@@ -69,10 +69,10 @@ export type FreeBar =
   | { kind: 'viewOnly' }
   /** past the deadline, a till shift still open: selling goes on until it is closed, at the latest `until` */
   | { kind: 'shift'; until: string }
-  /** the last 20 days: a friendly note with the date, put away for the day */
+  /** a friendly note with the date (every day for a company that had books, the last 20 for a new one), put away for the day */
   | { kind: 'notice'; deadline: string }
-  /** the PC's clock was turned back: nothing is restricted, the admin is told */
-  | { kind: 'clock' }
+  /** the PC's date is set too early: nothing is restricted yet, the admin is told, with the days of use left when they are counted */
+  | { kind: 'clock'; daysLeft: number | null }
   | null;
 
 /**
@@ -90,8 +90,14 @@ export function freeRegistrationBar(
   if (registration.state === 'due' && registration.shiftOpenUntil) return { kind: 'shift', until: registration.shiftOpenUntil };
   if (!o.admin || o.page === 'plans' || o.hiddenOn === o.today) return null;
   if (registration.state === 'notice' && registration.deadline) return { kind: 'notice', deadline: registration.deadline };
-  if (registration.state === 'unchecked' && registration.problem === 'clock') return { kind: 'clock' };
+  if (registration.state === 'unchecked' && registration.problem === 'clock') return { kind: 'clock', daysLeft: clockDaysLeft(registration) };
   return null;
+}
+
+/** The days of use left while the PC's date only warns: a whole number from 1, else none is shown. */
+export function clockDaysLeft(registration: Pick<FreeRegistrationView, 'clockDaysLeft'>): number | null {
+  const n = registration.clockDaysLeft;
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 && n < 1000 ? n : null;
 }
 
 /** Whether the Plans page shows the registration card at all: only where a registration exists or can be asked for. */

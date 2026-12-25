@@ -150,7 +150,7 @@ describe('the Windows app, on the Free plan past the time to register', () => {
     expect((await post('/api/items', item('TEA'))).statusCode).toBe(201);
     expect(planStatus(db).freeRegistration).toMatchObject({ state: 'early', viewOnly: false });
     vi.setSystemTime(Date.now() + 15 * DAY);
-    // the last 20 days: a notice, and nothing is refused
+    // the last 20 days of a new installation: a notice, and nothing is refused
     expect(planStatus(db).freeRegistration.state).toBe('notice');
     expect((await post('/api/items', item('SUGAR'))).statusCode).toBe(201);
     vi.setSystemTime(Date.now() + 15 * DAY);
@@ -198,5 +198,34 @@ describe('the Windows app, on the Free plan past the time to register', () => {
     expect(offline.url).toMatch(/^https:\/\/my\.qasaerp\.com\/free#m=[0-9a-f]{32}&c=[0-9A-F]{8}$/);
     expect(isAllowedExternal(offline.url)).toBe(true);
     await post('/api/plan/free-registration/cancel');
+  });
+});
+
+describe('strict mode in the Windows app', () => {
+  const here = new URL('.', import.meta.url);
+  const source = (name: string) => readFileSync(new URL(name, here), 'utf8');
+
+  it('is switched on with a fixed value: no environment variable, switch or file of the user\'s turns it off', () => {
+    const server = source('server-process.ts');
+    const calls = [...server.matchAll(/configureLicensing\(([^)]*)\)/g)].map((m) => m[1]!);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatch(/^\{ strict: true, /);
+    // the only environment variable the server process touches is the one it sets itself, to the addon beside app.asar
+    const env = [...server.matchAll(/process\.env\.([A-Za-z_]+)/g)].map((m) => m[1]);
+    expect([...new Set(env)]).toEqual(['QASA_NATIVE_LICENCE']);
+    expect(server).toMatch(/if \(existsSync\(addon\)\) process\.env\.QASA_NATIVE_LICENCE = addon;\s*else delete process\.env\.QASA_NATIVE_LICENCE;/);
+    // the view-only check is wired once, to the plan as it is read at each change, and nothing unwires it
+    expect([...server.matchAll(/configureViewOnly\(/g)]).toHaveLength(1);
+    expect(server).not.toMatch(/configureViewOnly\(null\)/);
+    // the main process and the server process read no variable that names a mode
+    for (const name of ['main.ts', 'server-process.ts']) {
+      expect(source(name), name).not.toMatch(/process\.env\.(QASA_DEMO|QASA_DEV|QASA_STRICT|QASA_NO_LICEN[CS]E|NODE_ENV)/);
+    }
+  });
+
+  it('has no demo mode: the sample data is the website demo\'s and the source-run server\'s, never the app\'s', () => {
+    for (const name of ['main.ts', 'server-process.ts', 'company-api.ts']) {
+      expect(source(name), name).not.toMatch(/seedDemo|seed-demo|demo-data|QASA_DEMO/);
+    }
   });
 });

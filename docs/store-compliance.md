@@ -16,7 +16,7 @@ when an app sends anything over the network):
 |---|---|---|---|
 | Anonymous usage ping: random installation number, version, OS, language, plan, business types, number of companies and users, update channel, first report or not, a one-time nonce (not stored; never the licence number) | Daily; switchable off in Settings | my.qasaerp.com | No; never linked to a licence or a portal account |
 | Licence activation: licence key, hashed PC ID, PC name, app version, invoice public key | Once per PC, then about monthly | my.qasaerp.com (IP and country kept with the activation) | Yes (PC name, IP) |
-| Free plan registration of the PC: a one-time random secret, the hashed PC ID, the app version. The person signs in on my.qasaerp.com in their own browser (Google or email); the app itself never sees or sends the name, the email or a password | Once per PC, only while the person registers (the app asks about every 3 seconds for at most 15 minutes, then never again) | my.qasaerp.com (kept with the customer's account there: the registration number, the hashed PC ID, the date; name and email come from the account) | Yes (linked to the portal account the person chose; IP as for any web request) |
+| Free plan registration of the PC: a one-time random secret, the hashed PC ID, the app version. The person signs in on my.qasaerp.com in their own browser (Google or email); the app itself never sees or sends the name, the email or a password | Once per PC, only while the person registers (the app asks about every 3 seconds for at most 30 minutes, then never again) | my.qasaerp.com (kept with the customer's account there: the registration number, the hashed PC ID, the date; name and email come from the account) | Yes (linked to the portal account the person chose; IP as for any web request) |
 | Cloud backup (optional): encrypted backup files | Daily when connected | The customer's own Google Drive / OneDrive | Encrypted; Meroxis never receives it |
 | Qasa Relay (optional): encrypted office-network traffic | When switched on | Meroxis relay server (cannot read it) | IP addresses and times |
 | Website API (optional): data the customer allows | When the customer creates keys | The customer's own website | Customer's choice |
@@ -31,8 +31,10 @@ checked online again. The browser's address carries only a one-time request ID (
 secret or the PC ID. A PC without internet shows a QR code for a phone (the hashed PC ID after the `#`, which browsers
 do not send) and takes the registration as pasted text or a small file. Without a registration past the deadline the
 company is view only (read, print, export, back up, sign in, enter a licence, register); nothing is locked, hidden or
-deleted. The deadline is 60 days from the first start of that release for an installation that already had books, and
-the end of the free month (30 days) for a new one, with a notice in the last 20 days. PCs on which a licence key
+deleted. The deadline is 30 days from the first start of that release for an installation that already had books,
+with a notice on every one of those days, and the end of the free month (30 days) for a new one, with a notice in
+the last 20 days. So that the deadline can't be held off, the app notes the first day and each day of use in the
+company file's own log on the PC (nothing of this is sent anywhere). PCs on which a licence key
 was activated (also one that has ended since) are not asked. The anonymous usage ping stays unlinked: it carries neither the registration number nor
 the hashed PC ID. Check that the public privacy policy (`/privacy/`) and the terms say this before the release goes out.
 

@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { makeI18n, type Key } from './i18n.ts';
 import { FREE_REGISTRATION_TEXT } from './i18n/free-registration.ts';
 import {
-  freeRegistrationBar, isCheckCode, isOfflineRegistrationUrl, isRegistrationUrl, nextAskMs, showsRegistrationCard, stillWaiting, type FreeRegistrationView
+  clockDaysLeft, freeRegistrationBar, isCheckCode, isOfflineRegistrationUrl, isRegistrationUrl, nextAskMs, showsRegistrationCard, stillWaiting, type FreeRegistrationView
 } from './industry/free-registration.ts';
 
 // The Free plan's registration of this PC on the screens: which bar shows (never two), what the Plans page's card
@@ -32,8 +32,48 @@ it('shows the friendly note with the date to the admin, away from the Plans page
   expect(freeRegistrationBar(notice, { ...at, hiddenOn: '2027-03-01' })).toBeNull();
   // back the next day
   expect(freeRegistrationBar(notice, { ...at, hiddenOn: '2027-02-28' })).toEqual({ kind: 'notice', deadline: '2027-03-10' });
-  expect(freeRegistrationBar(view({ state: 'unchecked', problem: 'clock' }), at)).toEqual({ kind: 'clock' });
+  expect(freeRegistrationBar(view({ state: 'unchecked', problem: 'clock' }), at)).toEqual({ kind: 'clock', daysLeft: null });
   expect(freeRegistrationBar(view({ state: 'unchecked', problem: 'clock' }), { ...at, hiddenOn: '2027-03-01' })).toBeNull();
+});
+
+it('shows the note on every day of a company that already had books: from the first day, not the last 20', () => {
+  // the server says 'notice' from the first day for such a company (noticeFrom is its first day)
+  const first = view({ state: 'notice', deadline: '2027-03-31', noticeFrom: '2027-03-01' });
+  expect(freeRegistrationBar(first, at)).toEqual({ kind: 'notice', deadline: '2027-03-31' });
+  for (const today of ['2027-03-01', '2027-03-15', '2027-03-31']) expect(freeRegistrationBar(first, { ...at, today })).toEqual({ kind: 'notice', deadline: '2027-03-31' });
+  // put away for the day, back the next
+  expect(freeRegistrationBar(first, { ...at, hiddenOn: '2027-03-01' })).toBeNull();
+  expect(freeRegistrationBar(first, { ...at, today: '2027-03-02', hiddenOn: '2027-03-01' })).toEqual({ kind: 'notice', deadline: '2027-03-31' });
+});
+
+it('says when the PC\'s date is set too early, with the days of use left, and that registering puts it right', () => {
+  const warned = view({ state: 'unchecked', problem: 'clock', clockDaysLeft: 7 });
+  expect(freeRegistrationBar(warned, at)).toEqual({ kind: 'clock', daysLeft: 7 });
+  expect(freeRegistrationBar(warned, { ...at, admin: false })).toBeNull();
+  // a number that is no count of days is not shown
+  for (const bad of [0, -1, 1.5, 5000, Number.NaN, '7' as unknown as number, undefined]) {
+    expect(freeRegistrationBar(view({ state: 'unchecked', problem: 'clock', clockDaysLeft: bad as number }), at), String(bad)).toEqual({ kind: 'clock', daysLeft: null });
+  }
+  expect(clockDaysLeft({ clockDaysLeft: 3 })).toBe(3);
+  // past that time the company is view only, like any other that waits for its registration
+  expect(freeRegistrationBar(view({ state: 'due', problem: 'clock', viewOnly: true }), { ...at, admin: false })).toEqual({ kind: 'viewOnly' });
+  for (const l of LANGS) {
+    const i18n = i18nOf(l);
+    expect(i18n.t('fr_clockDays', { n: 7 })).toContain('7');
+    expect(i18n.t('fr_clockDays', { n: 7 })).not.toContain('{n}');
+  }
+  const en = i18nOf('en');
+  expect(en.t('fr_clockDays', { n: 7 })).toMatch(/Set the PC’s date and time right.*register this PC now.*free.*without internet.*Days of use left: 7/);
+  expect(en.t('fr_clockDue')).toMatch(/view only.*date is set too early.*Register this PC.*Nothing was deleted/);
+  // only the text without a count still says nothing is restricted meanwhile
+  expect(en.t('fr_clock')).toContain('Nothing is restricted meanwhile');
+});
+
+it('quotes the website\'s button exactly as the website writes it, in each language', () => {
+  expect(i18nOf('ar').t('fr_googleHint')).toContain('«استخدام قاصة على هذا الحاسوب»');
+  expect(i18nOf('ku').t('fr_googleHint')).toContain('«بەکارهێنانی قاسە لەسەر ئەم کۆمپیوتەرە»');
+  expect(i18nOf('en').t('fr_googleHint')).toContain('“Use Qasa on this PC”');
+  expect(i18nOf('ku').t('fr_check')).toBe('کۆدی پشکنین');
 });
 
 it('tells everyone at the PC that the company is view only, on every page, and that can\'t be put away', () => {
@@ -215,7 +255,18 @@ it('the card: only an admin registers; a PC that can\'t be told is asked nothing
   expect(text(unknown)).toContain('can’t tell which PC this is');
   expect(unknown.filter((n) => n.type === 'button' || n.type === 'details')).toHaveLength(0);
   shown.plan = planWith({ state: 'unchecked', problem: 'clock' });
-  expect(text(tree(FreeRegistrationCard()))).toContain('date or time looks wrong');
+  expect(text(tree(FreeRegistrationCard()))).toContain('date looks wrong (it is set too early)');
+  // with the days of use left when they are counted, and the way to register stays on the card
+  shown.plan = planWith({ state: 'unchecked', problem: 'clock', clockDaysLeft: 5 });
+  const warned = tree(FreeRegistrationCard());
+  expect(text(warned)).toContain('Days of use left: 5');
+  expect(text(warned.filter((n) => n.type === 'button'))).toContain('Register with Google');
+  // view only because of the date: said as what it is, never as a date that has passed
+  shown.plan = planWith({ state: 'due', problem: 'clock', viewOnly: true });
+  const late = tree(FreeRegistrationCard());
+  expect(text(late)).toContain('this PC’s date is set too early');
+  expect(text(late)).not.toContain('The time to register ended on');
+  expect(text(late.filter((n) => n.type === 'button'))).toContain('Register with Google');
   for (const state of ['off', 'not_needed'] as const) {
     shown.plan = planWith({ state });
     expect(FreeRegistrationCard()).toBeNull();
@@ -242,7 +293,7 @@ it('the bar: view only with the way to register for the admin, and "ask your adm
   shown.companyLimit = false;
 });
 
-it('the bar: the note of the last 20 days has the date and can be put away for the day', () => {
+it('the bar: the note has the date and can be put away for the day', () => {
   shown.plan = planWith({ state: 'notice' });
   shown.hiddenOn = null;
   const nodes = flatten(FreeRegistrationBar({ admin: true, page: 'home' }));

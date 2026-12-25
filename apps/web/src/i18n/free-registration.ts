@@ -21,9 +21,9 @@ export const FREE_REGISTRATION_TEXT = {
   ],
   fr_google: ['سجّل بحساب Google', 'Register with Google', 'بە هەژماری Google تۆمار بکە'],
   fr_googleHint: [
-    'يفتح متصفحك صفحة my.qasaerp.com. اختر هناك «المتابعة بحساب Google» (أو ببريدك الإلكتروني)، ثم اضغط «استخدم قاصة على هذا الحاسوب».',
+    'يفتح متصفحك صفحة my.qasaerp.com. اختر هناك «المتابعة بحساب Google» (أو ببريدك الإلكتروني)، ثم اضغط «استخدام قاصة على هذا الحاسوب».',
     'Your browser opens my.qasaerp.com. Continue with Google there (or with your email address), then press “Use Qasa on this PC”.',
-    'وێبگەڕەکەت my.qasaerp.com دەکاتەوە. لەوێ «بەردەوامبوون بە Google» هەڵبژێرە (یان بە ئیمەیڵەکەت)، پاشان «قاسە لەسەر ئەم کۆمپیوتەرە بەکاربهێنە» دابگرە.'
+    'وێبگەڕەکەت my.qasaerp.com دەکاتەوە. لەوێ «بەردەوامبوون بە Google» هەڵبژێرە (یان بە ئیمەیڵەکەت)، پاشان «بەکارهێنانی قاسە لەسەر ئەم کۆمپیوتەرە» دابگرە.'
   ],
   fr_sent: [
     'ما يُرسل: معرّف مشفّر (hash) لهذا الحاسوب ورقم إصدار البرنامج. ويحفظ الموقع اسم حسابك وبريدك الإلكتروني. دفاترك لا تغادر هذا الحاسوب أبداً.',
@@ -96,10 +96,21 @@ export const FREE_REGISTRATION_TEXT = {
     'Qasa ERP can’t tell which PC this is right now, so no registration is asked for and nothing is restricted. Close Qasa ERP and open it again; if this note stays, install it again from the Microsoft Store or qasaerp.com.',
     'قاسە ERP ئێستا ناتوانێت دڵنیا بێت ئەمە کام کۆمپیوتەرە، بۆیە داوای تۆمارکردن ناکرێت و هیچ شتێک سنووردار ناکرێت. قاسە ERP دابخە و دووبارە بیکەرەوە؛ ئەگەر ئەم تێبینییە مایەوە، دووبارە لە Microsoft Store یان qasaerp.com دایبمەزرێنە.'
   ],
+  // the PC's date is behind a day the app was already used on (or behind the day this version came out)
   fr_clock: [
-    'تاريخ هذا الحاسوب أو وقته يبدو غير صحيح (أُرجع إلى الوراء). صحّح الساعة. لا يُقيَّد شيء في هذه الأثناء.',
-    'This PC’s date or time looks wrong (it was turned back). Set the clock right. Nothing is restricted meanwhile.',
-    'بەروار یان کاتی ئەم کۆمپیوتەرە هەڵە دیارە (گەڕێنراوەتەوە دواوە). کاتژمێرەکە ڕاست بکەرەوە. لەم ماوەیەدا هیچ شتێک سنووردار ناکرێت.'
+    'تاريخ هذا الحاسوب يبدو غير صحيح (مضبوط على يوم أقدم من الصحيح). صحّح تاريخ الحاسوب ووقته. لا يُقيَّد شيء في هذه الأثناء.',
+    'This PC’s date looks wrong (it is set too early). Set the PC’s date and time right. Nothing is restricted meanwhile.',
+    'بەرواری ئەم کۆمپیوتەرە هەڵە دیارە (لەسەر ڕۆژێکی کۆنتر دانراوە). بەروار و کاتی کۆمپیوتەرەکە ڕاست بکەرەوە. لەم ماوەیەدا هیچ شتێک سنووردار ناکرێت.'
+  ],
+  fr_clockDays: [
+    'تاريخ هذا الحاسوب يبدو غير صحيح (مضبوط على يوم أقدم من الصحيح). صحّح تاريخ الحاسوب ووقته. وإن كانا صحيحين فسجّل هذا الحاسوب الآن: التسجيل مجاني ويعمل دون إنترنت أيضاً. لا يُقيَّد شيء الآن. أيام الاستخدام المتبقية: {n}. بعدها تصير الشركة للعرض فقط حتى يُسجَّل هذا الحاسوب.',
+    'This PC’s date looks wrong (it is set too early). Set the PC’s date and time right. If they are right, register this PC now: it is free and also works without internet. Nothing is restricted yet. Days of use left: {n}. After that this company can only be viewed until this PC is registered.',
+    'بەرواری ئەم کۆمپیوتەرە هەڵە دیارە (لەسەر ڕۆژێکی کۆنتر دانراوە). بەروار و کاتی کۆمپیوتەرەکە ڕاست بکەرەوە. ئەگەر ڕاستن، ئێستا ئەم کۆمپیوتەرە تۆمار بکە: بەخۆڕاییە و بێ ئینتەرنێتیش کار دەکات. ئێستا هیچ شتێک سنووردار ناکرێت. ڕۆژەکانی بەکارهێنانی ماوە: {n}. دوای ئەوە کۆمپانیاکە تەنها بۆ بینین دەبێت تا ئەم کۆمپیوتەرە تۆمار دەکرێت.'
+  ],
+  fr_clockDue: [
+    'الشركة الآن للعرض فقط: تاريخ هذا الحاسوب مضبوط على يوم أقدم من الصحيح، وانتهت مهلة تصحيحه. سجّل هذا الحاسوب (مجاناً، ويعمل دون إنترنت أيضاً) ليعود كل شيء إلى العمل. لم يُحذف شيء.',
+    'This company is view only: this PC’s date is set too early, and the time to put it right is over. Register this PC (free; it also works without internet) and everything works again. Nothing was deleted.',
+    'ئەم کۆمپانیایە ئێستا تەنها بۆ بینینە: بەرواری ئەم کۆمپیوتەرە لەسەر ڕۆژێکی کۆنتر دانراوە، و ماوەی ڕاستکردنەوەی تەواو بووە. ئەم کۆمپیوتەرە تۆمار بکە (بەخۆڕاییە و بێ ئینتەرنێتیش کار دەکات) تا هەموو شتێک دووبارە کار بکات. هیچ شتێک نەسڕاوەتەوە.'
   ],
   // the bars over the pages: never more than one of them
   fr_barNotice: [
@@ -120,7 +131,10 @@ export const FREE_REGISTRATION_TEXT = {
     'The time to register this PC has passed. Selling on the open till shift goes on until you close it, at the latest {d}; then the company is view only until this PC is registered.',
     'ماوەی تۆمارکردنی ئەم کۆمپیوتەرە تەواو بووە. فرۆشتن لەسەر شەفتە کراوەکە بەردەوام دەبێت تا دایدەخەیت، ئەوپەڕی تا {d}؛ دوای ئەوە کۆمپانیاکە تەنها بۆ بینین دەبێت تا کۆمپیوتەرەکە تۆمار دەکرێت.'
   ],
-  // the audit log: who registered this PC, and when
+  // the audit log: who registered this PC, and when; and what the app itself notes there until it is registered
+  a_first_day: ['أول يوم', 'First day', 'یەکەم ڕۆژ'],
+  a_use_day: ['يوم استخدام', 'Day of use', 'ڕۆژی بەکارهێنان'],
+  a_clock_doubt: ['تاريخ الحاسوب مشكوك فيه', 'PC date in doubt', 'بەرواری کۆمپیوتەر جێی گومانە'],
   e_free_registration: ['تسجيل هذا الحاسوب للخطة المجانية', 'Registration of this PC (Free plan)', 'تۆمارکردنی ئەم کۆمپیوتەرە (پلانی بەخۆڕایی)'],
   err_free_registration_required: [
     'هذا الحاسوب غير مسجَّل للخطة المجانية بعد، فلم يُحفظ التغيير. سجّله مجاناً من «الخطط» (يفعل ذلك المدير). كل سجلاتك هنا.',

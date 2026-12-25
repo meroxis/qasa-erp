@@ -51,6 +51,8 @@ export interface LicensingConfig {
   /** For tests: the machine's own id instead of Windows' MachineGuid, and the clock. */
   machineGuid?: (() => string | null) | undefined;
   now?: (() => number) | undefined;
+  /** For tests: the time this process has been running (milliseconds that only go forward, whatever the clock says). */
+  monotonic?: (() => number) | undefined;
   fetch?: typeof fetch | undefined;
 }
 
@@ -62,6 +64,7 @@ export function configureLicensing(patch: Partial<LicensingConfig>): void {
   config = { ...config, ...patch };
   cachedGuid = undefined;
   freeStarts = new WeakMap();
+  freeStartsStanding = new WeakMap();
   configured += 1;
 }
 
@@ -76,6 +79,7 @@ export function resetLicensingForTests(): void {
   config = { ...DEFAULTS };
   cachedGuid = undefined;
   freeStarts = new WeakMap();
+  freeStartsStanding = new WeakMap();
   configured += 1;
   inFlight = null;
   lastAttempt = 0;
@@ -610,6 +614,27 @@ export function clockWentBack(db: Db): boolean {
 
 /** The time now as the licensing reads it (tests set it). */
 export const licensingNow = (): number => nowMs();
+/** Milliseconds this process has run: they only go forward, whatever the PC's clock is set to (tests set it). */
+export const licensingRunMs = (): number => (config.monotonic ? config.monotonic() : performance.now());
+/** How far a clock may be behind what this PC already saw (a time zone, a small correction) before it counts. */
+export const CLOCK_SLACK = CLOCK_SLACK_MS;
+/** How far this PC's clock may be from the portal's signed time and still agree with it. */
+export const CLOCK_AGREES = CLOCK_AGREES_MS;
+
+/**
+ * A value the company file keeps under this PC's seal ("<value>.<seal>", the seal over "<purpose>|<value>"): null when
+ * it is missing, was edited by hand, or was sealed on another PC (a company file that came with a backup).
+ */
+export function readSealedSetting(db: Db, key: string, purpose: string): string | null {
+  const stored = readSetting(db, key);
+  const parts = stored ? splitSealed(stored) : null;
+  return parts && sealOk(db, `${purpose}|${parts[0]}`, parts[1]) ? parts[0] : null;
+}
+
+/** Keeps `value` (it holds no dot) in the company file under this PC's seal. */
+export function writeSealedSetting(db: Db, key: string, purpose: string, value: string): void {
+  writeSetting(db, key, `${value}.${seal(db, `${purpose}|${value}`)}`);
+}
 
 const FREE_FROM_SETTING = 'free_registration_from';
 /**
@@ -623,6 +648,10 @@ export const FREE_REGISTRATION_SINCE = '2026-12-26';
 /** The first start of a version that asks the Free plan for a registration, and whether there were books then. */
 export interface FreeStart { date: string; hadBooks: boolean }
 let freeStarts = new WeakMap<Db, FreeStart>();
+/** While the clock is behind the first day nothing is recorded: what was read is kept for that day and that known day. */
+let freeStartsStanding = new WeakMap<Db, { under: string; start: FreeStart | null }>();
+/** The first day is read again at the next question (the portal confirmed the clock: a day noted under a wrong one goes). */
+export const forgetFreeRegistrationStart = (db: Db): void => { freeStarts.delete(db); freeStartsStanding.delete(db); };
 
 const readFreeStart = (value: string): FreeStart | null => {
   const [date, kind, ...rest] = value.split('|');
@@ -631,27 +660,43 @@ const readFreeStart = (value: string): FreeStart | null => {
 
 /**
  * The day this PC first ran a version that asks the Free plan for a registration, sealed the way the trial start is:
- * in the company file and in this PC's own record (every copy of it), the earliest one counting, so a new company
- * file, a restored backup or "start over" keeps the PC's day. A company file from another PC (its seal is that PC's)
- * counts as none; so does a day in the future (written while the clock was wrong) and a day before
- * FREE_REGISTRATION_SINCE. With none, today is recorded, with what `hadBooks` says. Kept for as long as the settings
- * stay (asked at every change). Null while this PC's clock is behind FREE_REGISTRATION_SINCE: nothing is recorded or
- * kept, so the first day is the first one with a believable clock.
+ * in the company file and in this PC's own record (every copy of it), and `inBooks`, what the books themselves say
+ * (the entries such a version wrote to the company file's log, which nothing in the app can edit or delete:
+ * free-registration-days.ts). The earliest one counts, so a new company file, a restored backup, "start over", the
+ * app's folders emptied or the company file's setting removed keep the day. A day before FREE_REGISTRATION_SINCE
+ * counts as none, and so does a day later than `knownDay`, the latest day known to have been reached (it was written
+ * while the clock was wrong, and the clock has been confirmed since). With none, today is recorded, with what
+ * `hadBooks` says. Kept for as long as the settings stay (asked at every change).
+ *
+ * While this PC's clock is behind the first day, or behind FREE_REGISTRATION_SINCE, nothing is recorded or kept: the
+ * answer is the day already known, if there is one, else null. So a PC that starts with an old date until Windows
+ * sets the time never has that old date taken for its first day (it would be view only the moment the clock is
+ * right), and the first day of a PC without one is the first day with a believable clock.
  */
-export function freeRegistrationStart(db: Db, hadBooks: () => boolean): FreeStart | null {
+export function freeRegistrationStart(db: Db, hadBooks: () => boolean, inBooks: readonly FreeStart[] = [], knownDay?: string): FreeStart | null {
   const today = licensingToday();
-  if (today < FREE_REGISTRATION_SINCE) return null;
   const known = freeStarts.get(db);
-  if (known) return known;
+  if (known && today >= known.date) return known;
+  const under = `${today}|${knownDay ?? ''}`;
+  const standing = freeStartsStanding.get(db);
+  if (standing && standing.under === under) return standing.start;
+  const stands = (start: FreeStart | null): FreeStart | null => {
+    freeStartsStanding.set(db, { under, start });
+    return start;
+  };
   const stored = readSetting(db, FREE_FROM_SETTING);
   const parts = stored ? splitSealed(stored) : null;
   const own = parts && sealOk(db, `freereg|${parts[0]}`, parts[1]) ? readFreeStart(parts[0]) : null;
   const id = `freereg|${machineId(db)}`;
   const marked = markerFiles().length ? markerEntry(db, id, 'freereg') : 'none';
   const pc = marked !== 'none' && marked !== 'bad' ? readFreeStart(marked) : null;
-  const found = [own, pc].filter((s): s is FreeStart => s !== null).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const found = [own, pc, ...inBooks].filter((s): s is FreeStart => s !== null).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   // a day before any such version existed was written under a wrong clock: it is no first day (it had books if it says so)
   const earliest = found.find((s) => s.date >= FREE_REGISTRATION_SINCE) ?? null;
+  if (today < FREE_REGISTRATION_SINCE) return stands(earliest);
+  // the clock is behind the first day, and behind what this PC has seen since: the day stands, nothing is written
+  // (a caller that does not know what this PC has seen never replaces a first day)
+  if (earliest && earliest.date > today && (knownDay === undefined || earliest.date <= knownDay)) return stands(earliest);
   const start: FreeStart = earliest && earliest.date <= today ? earliest : { date: today, hadBooks: found.some((s) => s.hadBooks) || hadBooks() };
   const value = `${start.date}|${start.hadBooks ? 'books' : 'new'}`;
   if (!own || own.date !== start.date || own.hadBooks !== start.hadBooks) writeSetting(db, FREE_FROM_SETTING, `${value}.${seal(db, `freereg|${value}`)}`);
