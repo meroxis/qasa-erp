@@ -329,7 +329,7 @@ function DocList({ kinds, reloadKey, onChange }: { kinds: GoldDocKind[]; reloadK
                   {can && d.status === 'draft' && (
                     <span className="row" style={{ gap: 4 }}>
                       <button type="button" className="btn small primary" onClick={() => void act(() => goldApi.postDoc(d.id, lang))}>{t('gd_post')}</button>
-                      <button type="button" className="btn small ghost" aria-label={t('actDelete')} onClick={() => void act(() => goldApi.deleteDoc(d.id))}><Icon name="trash" size={14} /></button>
+                      <button type="button" className="btn small ghost" onClick={() => void act(() => goldApi.deleteDoc(d.id))}>{t('actDelete')}</button>
                     </span>
                   )}
                   {can && d.status === 'posted' && <button type="button" className="btn small ghost" onClick={() => void act(() => goldApi.cancelDoc(d.id))}>{t('gd_cancel')}</button>}
@@ -591,7 +591,7 @@ function ReceiptForm({ onClose, onDone }: { onClose(): void; onDone(): void }) {
                   <td className="amount">{p ? i18n.qty(p.fineMg) : '—'}</td>
                   <td className="amount">{i18n.money(goldOf(l.itemId), 'IQD')}</td>
                   <td className="amount" style={{ width: 160 }}><AmountInput value={l.making} placeholder={i18n.money(defaultMaking(l.itemId), 'IQD')} currency="IQD" onChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, making: v } : x)))} ariaLabel={t('gd_making')} /></td>
-                  <td><button type="button" className="btn icon ghost" aria-label={t('actDelete')} onClick={() => setLines(lines.filter((_, j) => j !== i))}><Icon name="trash" size={14} /></button></td>
+                  <td><button type="button" className="btn small ghost" onClick={() => setLines(lines.filter((_, j) => j !== i))}>{t('actDelete')}</button></td>
                 </tr>
               );
             })}

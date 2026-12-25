@@ -7,6 +7,7 @@ import { DataContext } from './components.tsx';
 import { I18nContext, makeI18n } from './i18n.ts';
 import { TillClothingButtons } from './industry/ClothingTools.tsx';
 import { may } from './may.ts';
+import { Gold } from './pages/Gold.tsx';
 import { Offers } from './pages/Offers.tsx';
 import { SupervisorPinModal } from './pos/SupervisorPin.tsx';
 import { ScreenAddress } from './pos/TillRulesSettings.tsx';
@@ -111,5 +112,26 @@ describe('the Offers page', () => {
         expect(names[2]).toBe(makeI18n(lang, 'western', () => {}, () => {}).t('actDelete'));
       }
     } finally { loaded.data = null; }
+  });
+});
+
+describe('the gold shop’s documents', () => {
+  it('name the Delete button of a draft, and of a piece on a new receipt', () => {
+    loaded.data = [{
+      partyId: 'p1', name: 'Mer', basisKarat: 21, basisMg: 0, fineMg: 0, value: 0,
+      id: 'd1', kind: 'delivery', number: null, date: '2026-12-25', status: 'draft', partyName: 'Mer', customerName: null,
+      currency: 'IQD', karat: 21, weightMg: 1000, amount: 0, lines: []
+    }];
+    try {
+      for (const lang of LANGS) {
+        const { t } = makeI18n(lang, 'western', () => {}, () => {});
+        const html = render(<Gold tab="suppliers" />, 'admin', lang, 'goldShop');
+        const drafts = html.slice(html.lastIndexOf('<tbody>'));
+        const names = [...drafts.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, '').trim());
+        expect(names, lang).toEqual([t('gd_post'), t('actDelete')]);
+      }
+    } finally { loaded.data = null; }
+    // the receipt's pieces are picked in its form, so this row is read from the source
+    expect(source('./pages/Gold.tsx')).toContain("setLines(lines.filter((_, j) => j !== i))}>{t('actDelete')}</button>");
   });
 });
