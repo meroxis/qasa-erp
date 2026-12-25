@@ -36,3 +36,26 @@ describe('a cheque’s amount', () => {
     expect(src('./pages/Banking.tsx')).not.toMatch(/i18n\.money\(([\w.]+)\.amount, \1\.currency\)\}(<\/strong>)? \{\1\.currency\}/);
   });
 });
+
+describe('arrows that go back', () => {
+  it('point left in English and right in Arabic and Kurdish', () => {
+    const css = src('./styles.css');
+    // the chevron is drawn pointing right: mirrored, except in the right-to-left languages
+    expect(css).toContain(".flip-back { transform: scaleX(-1); }");
+    expect(css).toContain("html[dir='rtl'] .flip-back { transform: none; }");
+    const back = [
+      ['./pages/Banking.tsx', 'bk_backToCheques'], ['./pages/Banking.tsx', 'bk_statements'], ['./pages/Clothing.tsx', 'cw_tabModels'],
+      ['./pages/DailySuppliers.tsx', 'mx_dsTitle'], ['./pages/FixedAssets.tsx', 'fa_title']
+    ] as const;
+    for (const [file, key] of back) expect(src(file), `${file} ${key}`).toMatch(new RegExp(`<Icon name="chevron" size=\\{\\d+\\} className="flip-back" />\\{t\\('${key}'\\)\\}`));
+    // the undo arrow is drawn pointing left
+    expect(src('./pos/Tiles.tsx')).toContain('<Icon name="undo" size={16} className="flip" />{t(\'cat_back\')}');
+  });
+
+  it('point apart on the day before and the day after', () => {
+    for (const file of ['./pages/Brief.tsx', './pages/DayClose.tsx']) {
+      expect(src(file), file).toContain('aria-label={t(\'br_prevDay\')}><Icon name="chevron" size={16} className="flip-back" />');
+      expect(src(file), file).toContain('aria-label={t(\'br_nextDay\')}><Icon name="chevron" size={16} className="flip" />');
+    }
+  });
+});

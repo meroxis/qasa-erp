@@ -559,7 +559,7 @@ export function ChequeDetail({ id }: { id: string }) {
   return (
     <div className="stack">
       <div className="row no-print" style={{ flexWrap: 'wrap' }}>
-        <a className="btn" href={href('banking/cheques')}><Icon name="chevron" size={16} />{t('bk_backToCheques')}</a>
+        <a className="btn" href={href('banking/cheques')}><Icon name="chevron" size={16} className="flip-back" />{t('bk_backToCheques')}</a>
         <span className="spacer" />
         {mayBank && c.actions.includes('deposit') && <button type="button" className="btn" onClick={() => setStep('deposit')}><Icon name="building" size={16} />{t('bk_actDeposit')}</button>}
         {mayBank && c.actions.includes('clear') && <button type="button" className="btn primary" onClick={() => setStep('clear')}><Icon name="check" size={16} />{t(c.direction === 'received' ? 'bk_actClear' : 'bk_actClearIssued')}</button>}
@@ -910,7 +910,7 @@ export function StatementDetail({ id }: { id: string }) {
   return (
     <div className="stack">
       <div className="row" style={{ flexWrap: 'wrap' }}>
-        <a className="btn" href={href('banking/reconcile')}><Icon name="chevron" size={16} />{t('bk_statements')}</a>
+        <a className="btn" href={href('banking/reconcile')}><Icon name="chevron" size={16} className="flip-back" />{t('bk_statements')}</a>
         <strong>{s.account.code} · {i18n.name(s.account.name)}</strong>
         <span className="muted num">{i18n.date(s.from)} – {i18n.date(s.to)} · {s.currency}</span>
         {s.status === 'reconciled' ? <span className="chip ok">{t('bk_reconciled')}</span> : <span className="chip warn">{t('bk_status_open')}</span>}

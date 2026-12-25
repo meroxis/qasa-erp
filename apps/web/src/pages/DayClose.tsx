@@ -162,8 +162,8 @@ export function DayClose() {
           <span>{t('date')}</span>
           <input className="input" type="date" value={date} max={todayIso()} onChange={(e) => e.target.value && setDate(e.target.value)} />
         </label>
-        <button type="button" className="btn ghost" onClick={() => setDate(addDays(date, -1))} aria-label={t('br_prevDay')}><Icon name="chevron" size={16} className="flip" /></button>
-        <button type="button" className="btn ghost" onClick={() => setDate(addDays(date, 1))} disabled={date >= todayIso()} aria-label={t('br_nextDay')}><Icon name="chevron" size={16} /></button>
+        <button type="button" className="btn ghost" onClick={() => setDate(addDays(date, -1))} aria-label={t('br_prevDay')}><Icon name="chevron" size={16} className="flip-back" /></button>
+        <button type="button" className="btn ghost" onClick={() => setDate(addDays(date, 1))} disabled={date >= todayIso()} aria-label={t('br_nextDay')}><Icon name="chevron" size={16} className="flip" /></button>
         <span className="spacer" />
         <WhatsAppSendButton kind="dayclose" docRef={date} phone={c?.ownerPhone} message={message} label="br_sendWhatsApp" primary disabled={!c} />
         <button type="button" className="btn" onClick={() => void copy()} disabled={!c}><Icon name="doc" size={16} />{t('br_copy')}</button>
