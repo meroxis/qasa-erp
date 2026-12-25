@@ -4,6 +4,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { DataContext } from './components.tsx';
 import { I18nContext, makeI18n } from './i18n.ts';
 import { ChequeDetail } from './pages/Banking.tsx';
+import { CONSIGNMENT_TEXT } from './i18n/consignment.ts';
+import { PHONE_TEXT } from './i18n/phone.ts';
+import { RELAY_TEXT } from './i18n/relay.ts';
 import { WHOLESALE_TEXT } from './i18n/wholesale.ts';
 
 const seen = vi.hoisted(() => ({ cheque: null as unknown }));
@@ -74,5 +77,21 @@ describe('texts that say what is true', () => {
       expect(i18n[lang].t('netSteps'), lang).toContain('Microsoft Store');
       expect(i18n[lang].t('netSteps'), lang).not.toContain('qasaerp.com');
     }
+  });
+});
+
+describe('Kurdish words', () => {
+  it('call posting to the books پۆست on the consignment page, never ناردن (send)', () => {
+    expect(CONSIGNMENT_TEXT.cg_post).toEqual(['ترحيل', 'Post', 'پۆستکردن']);
+  });
+
+  it('call the pairing code کۆدی بەستنەوە everywhere: the office network, the relay, the phones and the connect window', () => {
+    const name = 'کۆدی بەستنەوە';
+    expect(i18n.ku.t('netCode')).toBe(name);
+    expect(PHONE_TEXT.ph_qrLabel[2]).toContain(name);
+    expect(RELAY_TEXT.rl_steps[2]).toContain(name);
+    const connect = src('../../desktop/src/connect.html');
+    expect(connect).toContain(`code: ['رمز الاقتران', 'Pairing code', '${name}']`);
+    for (const text of [connect, src('../../desktop/src/texts.ts'), src('./i18n.ts'), src('./i18n/relay.ts')]) expect(text).not.toMatch(/کۆدی (جووتبوون|پەیوەندی)/);
   });
 });

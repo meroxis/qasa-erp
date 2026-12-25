@@ -824,7 +824,7 @@ const BASE = {
     'تۆڕی نووسینگە بکوژێنرێتەوە؟ تا دووبارە هەڵیبکەیتەوە، پەیوەندیی کۆمپیوتەرەکانی تر بەم کۆمپیوتەرەوە دەپچڕێت، هەروەها پەیوەندیی Qasa Relay و ئەو مۆبایل و کۆمپیوتەرانەی لە ڕێیەوە پەیوەندی دەکەن.'
   ],
   netAddress: ['عنوان هذا الحاسوب', 'This PC’s address', 'ناونیشانی ئەم کۆمپیوتەرە'],
-  netCode: ['رمز الاقتران', 'Pairing code', 'کۆدی پەیوەندی'],
+  netCode: ['رمز الاقتران', 'Pairing code', 'کۆدی بەستنەوە'],
   netNoAddress: ['هذا الحاسوب غير متصل بشبكة المكتب الآن.', 'This PC isn’t connected to the office network right now.', 'ئەم کۆمپیوتەرە ئێستا بە تۆڕی نووسینگەوە نەبەستراوە.'],
   netSteps: ['على كل حاسوب آخر: ثبّت قاصة ERP من Microsoft Store، ثم من قائمة «ملف» اختر «الاتصال بخادم المكتب…» واكتب العنوان والرمز، ثم يسجّل الشخص دخوله باسم مستخدمه (أنشئ المستخدمين في صفحة المستخدمين).', 'On each other PC: install Qasa ERP from the Microsoft Store, choose File → Connect to an office server…, enter the address and the code, then sign in with that person’s user (create users on the Users page).', 'لەسەر هەر کۆمپیوتەرێکی تر: قاسە ERP لە Microsoft Store دابمەزرێنە، پاشان لە لیستی «فایل» «پەیوەندی بە سێرڤەری نووسینگەوە…» هەڵبژێرە و ناونیشان و کۆدەکە بنووسە، پاشان کەسەکە بە بەکارهێنەری خۆی دەچێتە ژوورەوە (بەکارهێنەران لە پەڕەی بەکارهێنەران دروست بکە).'],
   netFirewall: ['في المرة الأولى قد يسأل ويندوز إن كان يُسمح لقاصة ERP باستخدام الشبكة: اسمح له على الشبكات الخاصة.', 'The first time, Windows may ask whether Qasa ERP may use the network: allow it on private networks.', 'یەکەم جار لەوانەیە ویندۆز بپرسێت ئایا قاسە ERP دەتوانێت تۆڕ بەکاربهێنێت: ڕێگەی پێبدە لەسەر تۆڕە تایبەتەکان.'],
