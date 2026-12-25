@@ -113,7 +113,9 @@ let cachedGuid: string | null | undefined;
 function windowsMachineGuid(): string | null {
   if (process.platform !== 'win32') return null;
   try {
-    const out = execFileSync('reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    // Windows' own reg.exe from its System32 folder where it is there, never one found beside the app or on the PATH
+    const system = join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', 'reg.exe');
+    const out = execFileSync(existsSync(system) ? system : 'reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
     return /MachineGuid\s+REG_SZ\s+([0-9a-fA-F-]{36})/.exec(out)?.[1]?.toLowerCase() ?? null;
   } catch {
     return null;
