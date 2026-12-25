@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { DataContext } from './components.tsx';
 import { I18nContext, makeI18n } from './i18n.ts';
 import { ChequeDetail } from './pages/Banking.tsx';
+import { WHOLESALE_TEXT } from './i18n/wholesale.ts';
 
 const seen = vi.hoisted(() => ({ cheque: null as unknown }));
 vi.mock('./components.tsx', async (importOriginal) => ({
@@ -56,6 +57,22 @@ describe('arrows that go back', () => {
     for (const file of ['./pages/Brief.tsx', './pages/DayClose.tsx']) {
       expect(src(file), file).toContain('aria-label={t(\'br_prevDay\')}><Icon name="chevron" size={16} className="flip-back" />');
       expect(src(file), file).toContain('aria-label={t(\'br_nextDay\')}><Icon name="chevron" size={16} className="flip" />');
+    }
+  });
+});
+
+describe('texts that say what is true', () => {
+  it('tell a rep what the phone app does today, and what stays on the page', () => {
+    const [ar, en, ku] = WHOLESALE_TEXT.ws_phoneHelp;
+    expect(en).toContain('send an order that arrives as a quotation');
+    expect(en).toContain('The route, visits, van and handovers to the office are done on this page.');
+    expect(`${ar} ${en} ${ku}`).not.toMatch(/released|soon|حين يصدر|قريب|دەردەچێت|بەم زووانە/);
+  });
+
+  it('name the Microsoft Store alone as the place to install the other PCs from', () => {
+    for (const lang of langs) {
+      expect(i18n[lang].t('netSteps'), lang).toContain('Microsoft Store');
+      expect(i18n[lang].t('netSteps'), lang).not.toContain('qasaerp.com');
     }
   });
 });

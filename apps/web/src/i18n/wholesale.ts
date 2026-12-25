@@ -150,7 +150,12 @@ export const WHOLESALE_TEXT = {
   ws_officeCash: ['قاصة المكتب للتسليم', 'Office safe for handovers', 'قاسەی ئۆفیس بۆ ڕادەستکردن'],
   ws_vanShort: ['يُحمَّل نقص السيارة على', 'A van’s shortage is charged to', 'کەمیی ئۆتۆمبێل دەخرێتە سەر'],
   ws_vanShortHelp: ['اتركه فارغاً لحساب جرد المخزن، أو اختر سلف الموظفين ليتحمّله المندوب.', 'Leave empty for the stock count’s account, or pick employee advances so the rep bears it.', 'بەتاڵی بهێڵە بۆ هەژماری ژمێرانی کۆگا، یان پێشەکیی کارمەندان هەڵبژێرە تا نوێنەر بیگرێتە ئەستۆ.'],
-  ws_phoneSoon: ['سيعمل تطبيق الهاتف بنفس هذه الخطوات للمندوب حين يصدر.', 'The phone app will do these same steps for the rep once it is released.', 'ئەپی مۆبایل هەمان ئەم هەنگاوانە بۆ نوێنەر دەکات کاتێک دەردەچێت.'],
+  // what the phone app really does for a rep (apps/mobile): an order reaches the office as a quotation, money as a receipt voucher
+  ws_phoneHelp: [
+    'من الهاتف (تطبيق قاصة لأندرويد) يستطيع المندوب، حسب صلاحيات مستخدمه، معرفة الأسعار والمخزون، وإرسال طلبية تصل كعرض سعر، وتسجيل ما قبضه من الزبون كسند قبض. أما الخط والزيارات والسيارة والتسليم للمكتب فمن هذه الصفحة.',
+    'On a phone (the Qasa app for Android) a rep can, as their user’s permissions allow, see prices and stock, send an order that arrives as a quotation, and record money received from a customer as a receipt voucher. The route, visits, van and handovers to the office are done on this page.',
+    'لە مۆبایلەوە (ئەپی قاسە بۆ ئەندرۆید) نوێنەر دەتوانێت، بەپێی دەسەڵاتی بەکارهێنەرەکەی، نرخ و بڕی کۆگا ببینێت، داواکارییەک بنێرێت کە وەک عەرزی نرخ دەگات، و ئەو پارەیەی لە کڕیار وەریدەگرێت وەک سەنەدی وەرگرتن تۆمار بکات. ڕێڕەو، سەردان، ئۆتۆمبێل و ڕادەستکردن بە ئۆفیس لەم پەڕەیەوە دەکرێن.'
+  ],
   ws_saved: ['حُفظ', 'Saved', 'پاشەکەوت کرا'],
   ws_weekday0: ['الأحد', 'Sunday', 'یەکشەممە'],
   ws_weekday1: ['الاثنين', 'Monday', 'دووشەممە'],
