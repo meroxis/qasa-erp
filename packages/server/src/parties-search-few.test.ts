@@ -50,4 +50,40 @@ describe('a search of the customers that finds a few', () => {
     expect(listParties(db, { q: '0750000' }).length).toBe(40);
     expect(listParties(db, { q: 'supplies' }).map((p) => p.id)).toEqual([supplier.id]);
   });
+
+  /** The same database, counting what is asked of it; `dialect` as a company on a database server reports itself. */
+  const counted = (dialect?: 'mysql') => {
+    let asked = 0;
+    const watched = new Proxy(db, {
+      get(target, prop) {
+        if (prop === 'dialect' && dialect) return dialect;
+        if (prop === 'prepare') return (sql: string) => { asked += 1; return target.prepare(sql); };
+        const value = Reflect.get(target, prop, target) as unknown;
+        return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      }
+    });
+    return { db: watched, asked: () => asked };
+  };
+
+  it('on a database server asks in one pass however few are found: never a trip over the network for each party', () => {
+    // 25 customers nobody sold to yet: each would be looked for in every table that can name a party
+    for (let i = 0; i < 25; i++) createParty(db, 'customer', { name: `Las new ${i}` }, user);
+    const file = counted();
+    const found = listParties(file.db, { q: 'las new' });
+    expect(found).toHaveLength(25);
+    const whole = counted('mysql');
+    const all = listParties(whole.db);
+    const passes = whole.asked();
+    const server = counted('mysql');
+    expect(listParties(server.db, { q: 'las new' })).toEqual(found);
+    // the search costs what the whole list costs (the same few passes), not more with each party found
+    expect(server.asked()).toBe(passes);
+    expect(server.asked()).toBeLessThan(10);
+    expect(file.asked()).toBeGreaterThan(25);
+    expect(all.filter((p) => p.name.startsWith('Las new'))).toEqual(found);
+    // one party found: still the same passes on a server
+    const one = counted('mysql');
+    expect(listParties(one.db, { q: 'las new 7' })).toHaveLength(1);
+    expect(one.asked()).toBe(passes);
+  });
 });

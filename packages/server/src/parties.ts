@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isLang, isMinorAmount, normalizeForSearch, type CurrencyCode, type Lang } from '@qasa/core';
-import type { Db } from './db.ts';
+import { isMysql, type Db } from './db.ts';
 import { featureAccountCodes } from './feature-accounts.ts';
 import { nextSequence, transaction } from './db.ts';
 import { audit } from './audit.ts';
@@ -182,7 +182,9 @@ export function listParties(db: Db, filters: PartyListFilters = {}, branch: Part
   const found = rows.filter((r) => !q || normalizeForSearch(`${r.code} ${r.name} ${r.phone ?? ''}`).includes(q));
   // a search that found a few: each one's balance from its own lines (the same sums, as one party's page reads them),
   // not the balance of every party of the company to show three of them (bench: 20,000 credit sales, at each search)
-  const few = !!q && found.length <= FEW_PARTIES;
+  // on a company file only: there each look is a call in this process. On a database server each would be a trip
+  // over the network that every till waits for (up to 18 for each party found), where the one pass takes three
+  const few = !!q && !isMysql(db) && found.length <= FEW_PARTIES;
   const sums = few ? new Map(found.flatMap((r) => [...balances(db, branch, r.id)])) : balances(db, branch);
   const used = few ? new Set(found.filter((r) => partyUsed(db, r.id)).map((r) => r.id)) : usedParties(db);
   const list = found
