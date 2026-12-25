@@ -169,17 +169,23 @@ export interface PartyListFilters {
   limit?: number | undefined;
 }
 
+/** up to this many parties found by a search are each read on their own; more, and all are read in one pass */
+const FEW_PARTIES = 25;
+
 export function listParties(db: Db, filters: PartyListFilters = {}, branch: PartyBranch = null): PartyView[] {
   const where: string[] = [];
   const params: string[] = [];
   if (filters.type) { where.push('type = ?'); params.push(filters.type); }
   if (filters.active !== undefined) where.push(`active = ${filters.active ? 1 : 0}`);
   const rows = db.prepare(`SELECT * FROM parties ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY code`).all(...params) as unknown as PartyRow[];
-  const sums = balances(db, branch);
-  const used = usedParties(db);
   const q = filters.q ? normalizeForSearch(filters.q) : '';
-  const list = rows
-    .filter((r) => !q || normalizeForSearch(`${r.code} ${r.name} ${r.phone ?? ''}`).includes(q))
+  const found = rows.filter((r) => !q || normalizeForSearch(`${r.code} ${r.name} ${r.phone ?? ''}`).includes(q));
+  // a search that found a few: each one's balance from its own lines (the same sums, as one party's page reads them),
+  // not the balance of every party of the company to show three of them (bench: 20,000 credit sales, at each search)
+  const few = !!q && found.length <= FEW_PARTIES;
+  const sums = few ? new Map(found.flatMap((r) => [...balances(db, branch, r.id)])) : balances(db, branch);
+  const used = few ? new Set(found.filter((r) => partyUsed(db, r.id)).map((r) => r.id)) : usedParties(db);
+  const list = found
     .map((r) => toView(r, sums.get(r.id), used.has(r.id)))
     .filter((p) => !filters.owing || partyOwes(p));
   // the rows come by code; the sort is stable, so equal balances keep that order
