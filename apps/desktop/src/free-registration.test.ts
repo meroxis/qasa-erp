@@ -7,7 +7,7 @@ import { buildApp, configureLicensing, configureViewOnly, machineId, openDatabas
 import { resetLicensingForTests } from '../../../packages/server/src/activation.ts';
 import { setLicensePublicKeyForTests } from '../../../packages/server/src/license.ts';
 import { companyApi, CARRIED_SETTINGS } from './company-api.ts';
-import { companyDirOf, MAIN_COMPANY, readRegistry, viewOnlyReason } from './companies.ts';
+import { companyDirOf, MAIN_COMPANY, readRegistry, rememberNo, viewOnlyReason } from './companies.ts';
 import { trialMarkerDirs } from './server-process.ts';
 import { isAllowedExternal } from './external-links.ts';
 
@@ -101,6 +101,46 @@ describe('why a company opens to be viewed', () => {
     expect(viewOnlyReason(r, 'c00000002', plan(3, true))).toBe('free_registration_required');
     // a plan read from a server that never heard of the registration
     expect(viewOnlyReason(r, MAIN_COMPANY, { limits: { companies: 1 } })).toBe(false);
+  });
+});
+
+describe('asking at every change, under load', () => {
+  it('reads the plan once a second while nothing is view only, and every time while something is', () => {
+    let asked = 0;
+    let answer: boolean | 'free_registration_required' = false;
+    let now = 1_000_000;
+    const check = rememberNo(() => { asked += 1; return answer; }, 1000, () => now);
+    for (let i = 0; i < 500; i++) expect(check()).toBe(false);
+    expect(asked).toBe(1);
+    now += 999;
+    expect(check()).toBe(false);
+    expect(asked).toBe(1);
+    now += 1;
+    // the deadline passed in the meantime: known within the second
+    answer = 'free_registration_required';
+    expect(check()).toBe('free_registration_required');
+    expect(asked).toBe(2);
+    // a yes is never kept: asked at each change, so registering lifts it at the very next one
+    expect(check()).toBe('free_registration_required');
+    expect(check()).toBe('free_registration_required');
+    expect(asked).toBe(4);
+    answer = false;
+    expect(check()).toBe(false);
+    expect(asked).toBe(5);
+    expect(check()).toBe(false);
+    expect(asked).toBe(5);
+    // the company limit's yes is not kept either
+    answer = true;
+    now += 1000;
+    expect(check()).toBe(true);
+    expect(check()).toBe(true);
+    expect(asked).toBe(7);
+    // a clock set back does not stretch the time a no is kept
+    answer = false;
+    expect(check()).toBe(false);
+    now -= 86_400_000;
+    expect(check()).toBe(false);
+    expect(asked).toBe(9);
   });
 });
 

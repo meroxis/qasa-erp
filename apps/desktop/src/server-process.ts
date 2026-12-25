@@ -9,7 +9,7 @@ import { createServer } from 'node:net';
 import { extname, join, normalize, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { buildApp, configureLicensing, configureVerifyKeyVault, configureViewOnly, openDatabase, planStatus, startUsagePings, type Db, type ViewOnlyReason } from '@qasa/server';
-import { companyDirOf, isCompanyId, MAIN_COMPANY, readRegistry, viewOnlyReason, writeRegistry } from './companies.ts';
+import { companyDirOf, isCompanyId, MAIN_COMPANY, readRegistry, rememberNo, viewOnlyReason, writeRegistry } from './companies.ts';
 import { companyApi, takeNewerLicence } from './company-api.ts';
 import { handleRecoverRequest, recoverableAdmins } from './recover.ts';
 import { startOver } from './start-over.ts';
@@ -395,14 +395,16 @@ async function startServer(bridge: Bridge, given: ServerInit): Promise<string> {
   // refusal then carries its own error, so the app says what to do and never blames the number of companies. Both
   // answers come from one reading of the plan, at each change.
   const open0 = db;
-  const viewOnly = (): ViewOnlyReason => {
+  // (while nothing is view only the answer is kept for a second: under load the plan is read once a second, not at
+  // every change; a company that is view only is asked every time, so it works again at once)
+  const viewOnly = rememberNo((): ViewOnlyReason => {
     try {
       return viewOnlyReason(readRegistry(given.userDataDir), companyId(), planStatus(open0));
     } catch {
       // the list or the plan can't be read just now: never a reason to refuse work
       return false;
     }
-  };
+  }, 1000);
   configureViewOnly(viewOnly);
   const why = viewOnly();
   if (why === true) log('the company', companyId(), 'is past the plan\'s company limit: it opens to be viewed');
