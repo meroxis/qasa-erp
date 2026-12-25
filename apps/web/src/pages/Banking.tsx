@@ -589,7 +589,7 @@ export function ChequeDetail({ id }: { id: string }) {
             <tr><th>{t('bk_chequeNumber')}</th><td className="ltr">{c.number}</td></tr>
             <tr><th>{t('bk_drawnBank')}</th><td>{c.bank}</td></tr>
             <tr><th>{t(c.direction === 'received' ? 'bk_drawer' : 'bk_payee')}</th><td>{c.party.name}{c.party.phone ? <span className="ltr muted"> · {c.party.phone}</span> : null}</td></tr>
-            <tr><th>{t('amount')}</th><td className="num"><strong>{i18n.money(c.amount, c.currency)}</strong> {c.currency}</td></tr>
+            <tr><th>{t('amount')}</th><td className="num"><strong>{i18n.money(c.amount, c.currency)}</strong></td></tr>
             <tr><th>{t('bk_issueDate')}</th><td className="num">{i18n.date(c.issueDate)}</td></tr>
             <tr><th>{t('bk_dueDate')}</th><td className="num">{i18n.date(c.dueDate)}</td></tr>
             {c.bankAccount && <tr><th>{t('bk_ourBank')}</th><td>{i18n.name(c.bankAccount.name)}</td></tr>}
@@ -658,7 +658,7 @@ function ChequeStepModal({ cheque, step, onClose, onDone }: { cheque: ChequeView
   return (
     <Modal title={`${title} · ${cheque.number}`} onClose={onClose}>
       <div className="stack">
-        <p style={{ margin: 0 }}>{cheque.party.name} — <strong className="num">{i18n.money(cheque.amount, cheque.currency)} {cheque.currency}</strong></p>
+        <p style={{ margin: 0 }}>{cheque.party.name} — <strong className="num">{i18n.money(cheque.amount, cheque.currency)}</strong></p>
         {step === 'cancel' && <div className="alert warn">{t('bk_cancelConfirm')}</div>}
         {step === 'undo' && <div className="alert warn">{t(undoEntry?.status === 'approved' ? 'bk_undoApproved' : 'bk_undoDraft')}</div>}
         {(step !== 'undo' || undoEntry?.status === 'approved') && (
