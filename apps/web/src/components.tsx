@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { formatQty, htmlLang, normalizeForSearch, parseAmount, parseQty, formatAmount, stripBidiIsolates, type CurrencyCode, type EntryStatus, type EntryType, type InvoiceStatus, type Lang } from '@qasa/core';
+import { formatQty, htmlLang, normalizeForSearch, parseAmount, parseQty, formatAmount, stripBidiIsolates, type CurrencyCode, type EntryStatus, type EntryType, type InvoiceStatus, type Lang, type Names } from '@qasa/core';
 import { ApiError, onBusyChange, type AccountView, type Permission, type PlanStatus, type Settings } from './api.ts';
 import { isKey, useI18n, type I18n, type Key } from './i18n.ts';
 import { may, type Action } from './may.ts';
@@ -135,7 +135,17 @@ export const useToast = () => useContext(ToastContext);
 
 /* ---------- errors ---------- */
 
-interface Detail { code?: string; line?: number; accountCode?: string; period?: string; available?: number; field?: string }
+interface Detail { code?: string; line?: number; item?: Names; accountCode?: string; period?: string; available?: number; field?: string }
+
+/**
+ * The {n} of "Line {n}: …": the line's number, and since 2.0.3 the item on it when the server names it ("2 (Sugar)").
+ * The name is set apart (FSI … PDI), so an English name reads right inside an Arabic or Kurdish sentence.
+ */
+function lineWithItem(d: Detail, i18n: I18n): string | number {
+  const name = d.item && typeof d.item === 'object' ? i18n.name(d.item) : '';
+  if (!name) return d.line ?? '';
+  return [d.line, `(\u2068${name}\u2069)`].filter(Boolean).join(' ');
+}
 
 export function errorMessages(error: unknown, i18n: I18n): string[] {
   const { t } = i18n;
@@ -145,7 +155,7 @@ export function errorMessages(error: unknown, i18n: I18n): string[] {
         // a message for the field when there is one ("err_account_invalid_gain"), else the code's own
         const byField = d.field ? `err_${d.code ?? 'internal'}_${d.field}` : '';
         const key = byField && isKey(byField) ? byField : 'err_' + (d.code ?? 'internal');
-        return isKey(key) ? t(key, { n: d.line ?? '', c: d.accountCode ?? '', p: d.period ?? '', a: d.available === undefined ? '' : formatQty(d.available) }) : t('err_internal');
+        return isKey(key) ? t(key, { n: lineWithItem(d, i18n), c: d.accountCode ?? '', p: d.period ?? '', a: d.available === undefined ? '' : formatQty(d.available) }) : t('err_internal');
       });
       return [...new Set(messages)];
     }

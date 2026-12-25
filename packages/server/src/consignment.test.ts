@@ -491,7 +491,7 @@ describe('goods on consignment', () => {
       // six loaves on the shelf, five of them the second bakery's
       const six = await postDoc({ kind: 'return', date: '2026-11-15', supplierId: other, warehouseId, rateX100: 140_000, lines: [{ itemId: breadId, qtyMilli: 6_000 }] });
       expect(six.statusCode).toBe(400);
-      expect(six.json().details).toEqual([{ code: 'stock_insufficient', line: 1, available: 5_000 }]);
+      expect(six.json().details).toMatchObject([{ code: 'stock_insufficient', line: 1, available: 5_000 }]);
       // one of the second bakery's sells; its receipt of five can't be undone with the first bakery's loaf standing in
       await ok('POST', '/api/consignment/settlements', { supplierId, currency: 'IQD', date: '2026-11-14' });
       const sale = await ok('POST', '/api/invoices', { kind: 'sale', date: '2026-11-15', partyId: customerId, warehouseId, currency: 'IQD', rateX100: 100, payment: 'credit', discount: 0, lines: [{ itemId: breadId, qtyMilli: 2_000, unitPrice: 2_000 }] });
@@ -557,7 +557,7 @@ describe('goods on consignment', () => {
     const milk = (await ok('POST', '/api/items', { code: 'MILK', name: { ar: 'حليب', en: 'Milk', ku: 'شیر' }, unit: 'piece', salePrice: 1_500, saleCurrency: 'IQD', trackExpiry: true })).id;
     await ok('PUT', `/api/consignment/items/${milk}`, { supplierId, currency: 'IQD', unitCost: 1_000 });
     const noExpiry = await postDoc(receipt([{ itemId: milk, qtyMilli: 5_000 }]));
-    expect(noExpiry.json().details).toEqual([{ code: 'expiry_required', line: 1 }]);
+    expect(noExpiry.json().details).toMatchObject([{ code: 'expiry_required', line: 1 }]);
     expect((await postDoc(receipt([{ itemId: milk, qtyMilli: 5_000, batchNo: 'M1', expiry: '2026-12-01' }]))).statusCode).toBe(200);
     expect((await postDoc({ kind: 'return', date: '2026-11-15', supplierId, warehouseId, lines: [{ itemId: milk, qtyMilli: 2_000 }] })).statusCode).toBe(200);
     const b = batchBalance(db, milk, warehouseId);

@@ -133,7 +133,7 @@ describe('purchase returns', () => {
     const invoice = await buy(4);
     await sell();
     const res = await post(`/api/invoices/${invoice.id}/returns`, { date: '2026-09-12', payment: 'credit', lines: [{ lineNo: 1, qtyMilli: 2000 }] });
-    expect(res.json().details).toEqual([{ code: 'stock_insufficient', line: 1, available: 1000 }]);
+    expect(res.json().details).toMatchObject([{ code: 'stock_insufficient', line: 1, available: 1000 }]);
   });
 
   it('is refused before the invoice date, and entries made by documents cannot be reversed by hand', async () => {
@@ -212,7 +212,7 @@ describe('opening stock', () => {
     const doc = (await post('/api/stock-docs', opening([{ itemId: acId, qtyMilli: 3000, unitCost: 500_000 }]))).json();
     await post(`/api/stock-docs/${doc.id}/post`);
     await sell();
-    expect((await post(`/api/stock-docs/${doc.id}/cancel`, { date: '2026-09-11' })).json().details).toEqual([{ code: 'stock_insufficient', line: 1, available: 0 }]);
+    expect((await post(`/api/stock-docs/${doc.id}/cancel`, { date: '2026-09-11' })).json().details).toMatchObject([{ code: 'stock_insufficient', line: 1, available: 0 }]);
   });
 
   it('is cancelled without a date given even when dated ahead: the reversal is dated on the document\'s own date', async () => {
@@ -242,7 +242,7 @@ describe('transfers between warehouses', () => {
     expect([tb.get('1371'), tb.get(erbil.accountCode)]).toEqual([3_600_000, 2_400_000]);
 
     const tooMuch = (await post('/api/stock-docs', { ...body, lines: [{ itemId: acId, qtyMilli: 7000 }] })).json();
-    expect((await post(`/api/stock-docs/${tooMuch.id}/post`)).json().details).toEqual([{ code: 'stock_insufficient', line: 1, available: 6000 }]);
+    expect((await post(`/api/stock-docs/${tooMuch.id}/post`)).json().details).toMatchObject([{ code: 'stock_insufficient', line: 1, available: 6000 }]);
     expect((await app.inject({ method: 'DELETE', url: `/api/stock-docs/${tooMuch.id}`, headers })).statusCode).toBe(204);
 
     expect((await post(`/api/stock-docs/${doc.id}/cancel`, { date: '2026-09-05' })).json().status).toBe('cancelled');

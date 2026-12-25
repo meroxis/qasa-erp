@@ -110,7 +110,7 @@ describe('batches and expiry dates', () => {
     // on 2027-02-15 batch A (2027-01-31) is past its date
     const blocked = await postNew(invoice('sale', '2027-02-15', [{ itemId: medId, qtyMilli: 40_000, unitPrice: 250 }]));
     expect(blocked.statusCode).toBe(400);
-    expect(blocked.json().details).toEqual([{ code: 'batch_expired', line: 1, available: 30_000, batch: 'A-2701', expiry: '2027-01-31' }]);
+    expect(blocked.json().details).toMatchObject([{ code: 'batch_expired', line: 1, available: 30_000, batch: 'A-2701', expiry: '2027-01-31' }]);
     // good stock is enough: FEFO skips the expired batch
     expect((await postNew(invoice('sale', '2027-02-15', [{ itemId: medId, qtyMilli: 10_000, unitPrice: 250 }]))).statusCode).toBe(200);
     expect(await byNumber()).toEqual({ 'A-2701': 20_000, 'B-2706': 20_000 });
@@ -212,7 +212,7 @@ describe('batches and expiry dates', () => {
     const undated = await ok('POST', '/api/adjustments', { date: '2026-10-08', warehouseId: mainId, reason: 'count', lines: [{ itemId: medId, qtyMilli: 2_000 }] });
     const refused = await call('POST', `/api/adjustments/${undated.id}/post`);
     expect(refused.statusCode).toBe(400);
-    expect(refused.json().details).toEqual([{ code: 'expiry_required', line: 1 }]);
+    expect(refused.json().details).toMatchObject([{ code: 'expiry_required', line: 1 }]);
     const surplus = await ok('POST', '/api/adjustments', { date: '2026-10-08', warehouseId: mainId, reason: 'count', lines: [{ itemId: medId, qtyMilli: 2_000, unitCost: 100, expiry: '2026-11-30' }] });
     await ok('POST', `/api/adjustments/${surplus.id}/post`);
     expect((await batches()).map((b) => [b.batch, b.expiry, b.qtyMilli])).toEqual([['', '2026-11-30', 2_000], ['A-2701', '2027-01-31', 15_000], ['B-2706', '2027-06-30', 30_000]]);
@@ -320,7 +320,7 @@ describe('batches and expiry dates', () => {
       { itemId: medId, qtyMilli: 1_000, unitPrice: 200, batchNo: stem + '2', expiry: '2027-06-30' }
     ]));
     expect(r.statusCode, r.body).toBe(400);
-    expect(r.json().details).toEqual([{ code: 'batch_no_invalid', line: 1 }, { code: 'batch_no_invalid', line: 2 }]);
+    expect(r.json().details).toMatchObject([{ code: 'batch_no_invalid', line: 1 }, { code: 'batch_no_invalid', line: 2 }]);
     // spaces collapse first: 40 kept characters typed with extra spaces are fine
     const spaced = await postNew(invoice('purchase', '2026-10-01', [{ itemId: medId, qtyMilli: 1_000, unitPrice: 200, batchNo: `  ${'M'.repeat(20)}    ${'N'.repeat(19)}  `, expiry: '2027-06-30' }]));
     expect(spaced.statusCode, spaced.body).toBe(200);

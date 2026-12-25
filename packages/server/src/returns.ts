@@ -7,6 +7,7 @@ import type { Db } from './db.ts';
 import { transaction } from './db.ts';
 import { audit } from './audit.ts';
 import { conflict, invalid } from './errors.ts';
+import { withItems } from './line-items.ts';
 import { loadAccounts } from './accounts.ts';
 import { assertValid, insertEntry, nextNumber } from './journal.ts';
 import { getParty } from './parties.ts';
@@ -231,7 +232,7 @@ export function createReturn(db: Db, originalId: string, input: ReturnInput, use
       stock.set(l.itemId, { qtyMilli: s.qtyMilli - l.qtyMilli, value: s.value - value });
       moves.push({ itemId: l.itemId, qtyMilli: -l.qtyMilli, value: -value });
     }
-    if (stockErrors.length) throw invalid(stockErrors);
+    if (stockErrors.length) throw invalid(withItems(db, stockErrors, (line) => lines.find((l) => l.sourceLine === line)?.itemId));
     // batch items leave from the batch the purchase line brought in
     const taken = new Map<string, number>();
     const batchErrors: BatchError[] = [];
@@ -242,7 +243,7 @@ export function createReturn(db: Db, originalId: string, input: ReturnInput, use
       addTaken(taken, r);
       for (const p of r) batchMoves.push({ batchId: p.batchId, itemId: l.itemId, warehouseId: original.warehouseId, qtyMilli: -p.qtyMilli, lineNo: i + 1 });
     });
-    if (batchErrors.length) throw invalid(batchErrors);
+    if (batchErrors.length) throw invalid(withItems(db, batchErrors, (line) => lines.find((l) => l.sourceLine === line)?.itemId));
     const totalOut = lines.reduce((s, l) => s + (l.trackStock ? l.cost ?? 0 : 0), 0);
     const diff = baseTotal - totalOut;
     // amounts in the invoice currency split in the same proportion, so the entry balances in both currencies

@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ReactNode } from 'react';
-import { setReachable } from '../api.ts';
+import { setReachable, type ItemView } from '../api.ts';
 import { I18nContext, makeI18n } from '../i18n.ts';
 import { DiscardDialog, OutboxPage, visibleEntries } from '../pages/Outbox.tsx';
 import { outboxClient, resetOutboxForTests, setOutboxUser, startOutbox, type OutboxBridge, type OutboxEntry, type OutboxState, type Who } from './outbox.ts';
 import { OutboxBanner, outboxNotice } from './OutboxBanner.tsx';
+import { keptLines, RefusedSaleLines } from './outbox-refusal.tsx';
 import { OUTBOX_TEXT } from '../i18n/outbox.ts';
 
 const entries: OutboxEntry[] = [];
@@ -71,12 +72,42 @@ describe('the outbox bar and list', () => {
     expect(entries.map((e) => e.id)).toEqual(['c']);
     const html = render(<OutboxBanner page="home" />);
     expect(html).not.toContain('Offline');
-    // (one: "needs", 1.4.1)
-    expect(html).toContain('1 not accepted by the server and needs a person');
+    // 2.0.3: the one refused is named by its receipt, with the reason
+    expect(html).toMatch(/did not accept receipt .OFF-Counter1-0003.: Line 1: not enough in stock/);
     expect(html).toContain('role="alert"');
     entries.splice(0);
     await outboxClient()!.refresh();
     expect(render(<OutboxBanner page="home" />)).toBe('');
+  });
+
+  it('names the receipt and the item of a refused sale, on the bar and on the list, and lists what the sale holds (2.0.3)', async () => {
+    const milk = { ar: 'حليب', en: 'Milk', ku: 'شیر' };
+    const sugar = { ar: 'سكر', en: 'Sugar', ku: 'شەکر' };
+    const refusedSale = entry({
+      id: 'bad', reference: 'OFF-Counter1-0007', state: 'refused', body: { lines: [{ itemId: 'milk', qtyMilli: 2000, unitPrice: 1000 }, { itemId: 'sugar', unit: 'box', unitQtyMilli: 3000, unitPrice: 1500 }] },
+      error: { status: 400, code: 'validation', details: [{ code: 'stock_insufficient', line: 2, itemId: 'sugar', item: sugar, available: 0 }] }
+    });
+    expect(keptLines(refusedSale)).toEqual([
+      { lineNo: 1, itemId: 'milk', qtyMilli: 2000, unit: null, refused: false }, { lineNo: 2, itemId: 'sugar', qtyMilli: 3000, unit: 'box', refused: true }
+    ]);
+    entries.push(refusedSale);
+    await outboxClient()!.refresh();
+    const plain = (html: string) => html.replace(/[\u2066-\u2069]/g, '');
+    expect(plain(render(<OutboxBanner page="home" />))).toContain('did not accept receipt OFF-Counter1-0007: Line 2 (Sugar): not enough in stock (available 0)');
+    expect(plain(render(<OutboxBanner page="home" />, 'ku'))).toContain('ڕیزی 2 (شەکر)');
+    expect(plain(render(<OutboxPage admin />, 'ar'))).toMatch(/الوصل OFF-Counter1-0007.*السطر 2 \(سكر\)/);
+    const items = new Map([['milk', { id: 'milk', name: milk, unit: 'piece' }], ['sugar', { id: 'sugar', name: sugar, unit: 'piece' }]]) as unknown as ReadonlyMap<string, ItemView>;
+    const admin = render(<RefusedSaleLines entry={refusedSale} items={items} links />);
+    expect(admin).toMatch(/1\.<\/span> <bdi>Milk<\/bdi> × <span class="num">2</);
+    expect(admin).toMatch(/outbox-line-bad"><span class="num">2\.<\/span> <a href="#\/item\/sugar"><bdi>Sugar<\/bdi><\/a> × <span class="num">3</);
+    expect(render(<RefusedSaleLines entry={refusedSale} items={items} links={false} />)).not.toContain('href');
+    // another cashier's refusal is counted on the bar, never described
+    who = { id: 'u-las', name: 'Las', admin: false };
+    const las = render(<OutboxBanner page="home" />);
+    expect(las).toContain('1 not accepted by the server');
+    expect(las).not.toContain('OFF-Counter1-0007');
+    expect(las).not.toContain('Sugar');
+    who = { id: 'u-mer', name: 'Mer', admin: true };
   });
 
   it('tells sending from waiting from offline', () => {

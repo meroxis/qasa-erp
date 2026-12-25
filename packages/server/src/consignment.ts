@@ -7,6 +7,7 @@ import type { Db } from './db.ts';
 import { nextSequence, transaction } from './db.ts';
 import { audit } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
+import { withItems } from './line-items.ts';
 import { loadAccounts } from './accounts.ts';
 import { planStatus } from './license.ts';
 import { isPeriodLocked, readSetting } from './settings.ts';
@@ -711,7 +712,8 @@ export function postConsignmentDoc(db: Db, id: string, actor: Actor, lang: Consi
       planned.push({ item, qtyMilli: -l.qtyMilli, value: -value, ccy: -ccy, seq: l.seq });
     }
   }
-  if (errors.length) throw invalid(errors);
+  const itemOf = (line: number) => view.lines.find((l) => l.seq === line)?.itemId;
+  if (errors.length) throw invalid(withItems(db, errors, itemOf));
 
   const batchMoves: BatchMove[] = [];
   const inbound: { lineNo: number; itemId: string; qtyMilli: number; batchNo: string | null; expiry: string | null }[] = [];
@@ -730,7 +732,7 @@ export function postConsignmentDoc(db: Db, id: string, actor: Actor, lang: Consi
       inbound.push({ lineNo: l.seq, itemId: l.itemId, qtyMilli: l.qtyMilli, batchNo: l.batchNo, expiry: l.expiry });
     }
   }
-  if (batchErrors.length) throw invalid(batchErrors);
+  if (batchErrors.length) throw invalid(withItems(db, batchErrors, itemOf));
 
   const total = planned.reduce((s, p) => s + Math.abs(p.value), 0);
   const stockAccount = warehouseAccount(db, row.warehouse_id);
@@ -800,7 +802,7 @@ export function cancelConsignmentDoc(db: Db, id: string, actor: Actor, date?: st
     else if (after.value < 0 || (after.qtyMilli === 0 && after.value !== 0)) errors.push({ code: 'stock_already_used', itemId });
     remaining.set(itemId, after);
   }
-  if (errors.length) throw invalid(errors);
+  if (errors.length) throw invalid(withItems(db, errors));
   assertReversible(db, sourceType, id);
   transaction(db, () => {
     const reversalId = row.entry_id ? reverseEntryInternal(db, row.entry_id, actor.name, cancelDate) : null;

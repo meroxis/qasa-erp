@@ -327,7 +327,7 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
         <div className="qd-receipt-lines">
           {model.lines.map((l, i) => (
             <div className="qd-rline" key={i}>
-              <div className="qd-rname">{itemName(l.name)}{show.itemCode && l.code && <span className="qd-muted"> · <span className="ltr qd-nb">{l.code}</span></span>}</div>
+              <div className="qd-rname"><span className="num">{L.int(i + 1)}.</span> {itemName(l.name)}{show.itemCode && l.code && <span className="qd-muted"> · <span className="ltr qd-nb">{l.code}</span></span>}</div>
               <div className="qd-rcalc num">
                 <span>{qtyText(L, l.qtyMilli)}{show.unit && l.unit ? ` ${unitName(L, l.unit)}` : ''} × {money(l.unitPrice)}</span>
                 <strong>{money(l.amount)}</strong>

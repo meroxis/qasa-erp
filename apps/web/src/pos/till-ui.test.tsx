@@ -113,6 +113,13 @@ describe('the cart', () => {
     expect(html).toContain('Change price');
   });
 
+  it('numbers its lines 1, 2, 3 in the digits chosen, as the receipt does (2.0.3)', () => {
+    const sugar = { ...tea, id: 'i2', code: 'SUG', name: { ar: 'سكر', en: 'Sugar', ku: 'شەکر' } } as ItemView;
+    const html = wrap(<CartLines cart={[{ item: tea, qtyMilli: 1000, unitPrice: 1000, unit: null }, { item: sugar, qtyMilli: 1000, unitPrice: 500, unit: null }]} currency="IQD" warehouseId="w"
+      offerByLine={{}} offerNames={{}} flash={null} rxItems={new Set()} onQty={() => {}} onUnit={() => {}} onLine={() => {}} onRemove={() => {}} onPrice={null} />);
+    expect(html).toMatch(/pos-line-n num">1<.*Tea.*pos-line-n num">2<.*Sugar/);
+  });
+
   it('says so when empty', () => {
     expect(wrap(<CartLines cart={[]} currency="IQD" warehouseId="w" offerByLine={{}} offerNames={{}} flash={null} rxItems={new Set()}
       onQty={() => {}} onUnit={() => {}} onLine={() => {}} onRemove={() => {}} onPrice={null} />)).toContain('pos-empty');
