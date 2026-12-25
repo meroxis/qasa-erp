@@ -137,7 +137,7 @@ function Day({ reps }: { reps: RepView[] }) {
         {day.data && <span className="muted">{t(WEEKDAYS[day.data.weekday]!)}</span>}
         {day.data && day.data.stops.length > 0 && <PrintPartButton id="ws-route" label={t('ux_printRoute')} />}
       </div>
-      <p className="muted small" style={{ margin: 0 }}>{t('ws_phoneSoon')}</p>
+      <p className="muted small" style={{ margin: 0 }}>{t('ws_phoneHelp')}</p>
       <ErrorBox error={day.error ?? error} />
       {day.data && !day.data.stops.length && <div className="alert info">{t('ws_noStops')}</div>}
       {day.data && day.data.stops.length > 0 && (

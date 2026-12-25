@@ -102,7 +102,7 @@ export function PosCategories({ list, value, onChange }: { list: readonly Catego
     <div className="pos-cats" role="group" aria-label={t('cat_title')}>
       {open ? (
         <>
-          <button type="button" className="btn" onClick={() => onChange(current?.parentId ? open.id : '')}><Icon name="undo" size={16} />{t('cat_back')}</button>
+          <button type="button" className="btn" onClick={() => onChange(current?.parentId ? open.id : '')}><Icon name="undo" size={16} className="flip" />{t('cat_back')}</button>
           <button type="button" className="btn" aria-pressed={value === open.id} onClick={() => onChange(open.id)}>{i18n.name(open.name)}</button>
         </>
       ) : (

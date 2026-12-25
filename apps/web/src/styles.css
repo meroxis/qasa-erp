@@ -400,6 +400,9 @@ html[dir='rtl'] .bidi { text-align: right; }
 .small { font-size: var(--fs-small); }
 .spacer { flex: 1; }
 html[dir='rtl'] .flip { transform: scaleX(-1); }
+/* the same chevron on a link or button that goes back: left in English, right in Arabic and Kurdish */
+.flip-back { transform: scaleX(-1); }
+html[dir='rtl'] .flip-back { transform: none; }
 
 /* keyboard focus: Fluent's high-contrast ring, kept off mouse clicks */
 :focus-visible { outline: 2px solid var(--focus-outer); outline-offset: 1px; }
