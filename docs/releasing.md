@@ -292,6 +292,17 @@ it makes the saved brand and medicine search keys again once (`refoldSearchKeys`
    What was submitted for 2.0.1 is kept in `apps/desktop/release-notes/store-2.0.1.json` for the tests.
 3. **The website** shows 2.0.2 when it is next deployed.
 
+## Release day for 2.0.3 (a patch of 2.0.2; the company file stays at schema 22)
+
+2.0.3 is built from the branch `release/2.0.3`, made from the tag `v2.0.2` on the app and on Pro, because `main` carries
+the unreleased 2.1 (restaurants). 2.0.0 to 2.0.3 open the same company file. In an office it is enough to update the
+office server PC: the other PCs open its pages, so they name the item and number the basket at once.
+
+1. **Tag Pro, then the app**, both on `release/2.0.3`. Then merge both branches into `main`.
+2. **The Store** gets the 2.0.3 `microsoft-store-package` artifact with the 2.0.3 "What's new" in `store-listing.json`.
+   What was submitted for 2.0.2 is kept in `apps/desktop/release-notes/store-2.0.2.json` for the tests.
+3. **The website** shows 2.0.3 when it is next deployed.
+
 ## Release notes format
 
 The notes are the GitHub release body (taken from `apps/desktop/release-notes/<version>.md`). The app shows them under **What's new**, as plain text with a little formatting and never as HTML.

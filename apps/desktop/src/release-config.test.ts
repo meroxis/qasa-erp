@@ -1982,18 +1982,11 @@ describe('the release notes of 2.0.1 (kept as shipped: the header on every paper
   });
 });
 
-describe('the release notes of this version (2.0.2: the till, papers in the customer\'s language, searches, plan messages; no change to the company file)', () => {
-  const version = (JSON.parse(read('apps/desktop/package.json')) as { version: string }).version;
+describe('the release notes of 2.0.2 (the till, papers in the customer\'s language, searches, plan messages; no change to the company file)', () => {
   const notes = read('apps/desktop/release-notes/2.0.2.md');
   const section = (lang: 'ar' | 'en' | 'ku') => new RegExp(`^::: ${lang}\\n([\\s\\S]*?)^:::$`, 'm').exec(notes)?.[1] ?? '';
-  const store = (JSON.parse(read('apps/desktop/store-listing.json')) as { listings: Record<'en-us' | 'ar' | 'ku-arab', { releaseNotes: string }> }).listings;
+  const store = (JSON.parse(read('apps/desktop/release-notes/store-2.0.2.json')) as { listings: Record<'en-us' | 'ar' | 'ku-arab', { releaseNotes: string }> }).listings;
   const LANGS = ['en-us', 'ar', 'ku-arab'] as const;
-
-  it('is 2.0.2, the same in the app, the core and the lock file', () => {
-    expect(version).toBe('2.0.2');
-    expect(read('packages/core/src/version.ts')).toContain("APP_VERSION = '2.0.2'");
-    expect((JSON.parse(read('package-lock.json')) as { packages: Record<string, { version?: string }> }).packages['apps/desktop']?.version).toBe('2.0.2');
-  });
 
   it('has the same sections and bullets in each language', () => {
     expect(section('en').split('\n').filter((l) => l.startsWith('### '))).toEqual(['### Licences from 0.1.8', '### New', '### Changed', '### Fixed']);
@@ -2025,6 +2018,52 @@ describe('the release notes of this version (2.0.2: the till, papers in the cust
 
   it('has a release day in docs/releasing.md', () => {
     expect(read('docs/releasing.md')).toContain('## Release day for 2.0.2 ');
+  });
+});
+
+describe('the release notes of this version (2.0.3: numbered items, refused offline sales named, fixes; no change to the company file)', () => {
+  const version = (JSON.parse(read('apps/desktop/package.json')) as { version: string }).version;
+  const notes = read('apps/desktop/release-notes/2.0.3.md');
+  const section = (lang: 'ar' | 'en' | 'ku') => new RegExp(`^::: ${lang}\\n([\\s\\S]*?)^:::$`, 'm').exec(notes)?.[1] ?? '';
+  const store = (JSON.parse(read('apps/desktop/store-listing.json')) as { listings: Record<'en-us' | 'ar' | 'ku-arab', { releaseNotes: string }> }).listings;
+  const LANGS = ['en-us', 'ar', 'ku-arab'] as const;
+
+  it('is 2.0.3, the same in the app, the core and the lock file', () => {
+    expect(version).toBe('2.0.3');
+    expect(read('packages/core/src/version.ts')).toContain("APP_VERSION = '2.0.3'");
+    expect((JSON.parse(read('package-lock.json')) as { packages: Record<string, { version?: string }> }).packages['apps/desktop']?.version).toBe('2.0.3');
+  });
+
+  it('has the same sections and bullets in each language', () => {
+    expect(section('en').split('\n').filter((l) => l.startsWith('### '))).toEqual(['### Licences from 0.1.8', '### New', '### Changed', '### Fixed']);
+    const shape = (lang: 'ar' | 'en' | 'ku') => section(lang).split('\n').filter((l) => /^(### |- )/.test(l)).map((l) => l.slice(0, 2)).join('');
+    expect(shape('ar')).toBe(shape('en'));
+    expect(shape('ku')).toBe(shape('en'));
+  });
+
+  it('opens the same company file as 2.0.0 to 2.0.2, as the notes say: the schema stays 22', () => {
+    expect(notes).toContain('2.0.0, 2.0.1, 2.0.2 and 2.0.3 open the same file');
+    expect(read('packages/server/src/db.ts')).toMatch(/\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \}\n\];/);
+  });
+
+  it('names 2.0.3 first in the Store "What\'s new", with what to know when coming from 1.6.0, within 1500 characters', () => {
+    expect(LANGS.map((l) => store[l].releaseNotes.split('\n')[0])).toEqual(['Qasa ERP 2.0.3.', 'قاصة ERP 2.0.3.', 'قاسە ERP 2.0.3.']);
+    for (const lang of LANGS) {
+      const text = store[lang].releaseNotes;
+      expect(text.length, lang).toBeLessThanOrEqual(1500);
+      for (const word of ['1.6.0', '22', 'MariaDB', 'Starter', '165,000']) expect(text, `${lang} ${word}`).toContain(word);
+      expect(text.split('\n'), lang).toHaveLength(5);
+    }
+  });
+
+  it('writes Kurdish with no tatweel and no Arabic letters, and English with one apostrophe', () => {
+    const ku = section('ku') + store['ku-arab'].releaseNotes;
+    expect(ku).not.toMatch(/[ـىيك]/);
+    expect(notes + store['en-us'].releaseNotes).not.toMatch(/\w'[\w\s]/);
+  });
+
+  it('has a release day in docs/releasing.md', () => {
+    expect(read('docs/releasing.md')).toContain('## Release day for 2.0.3 ');
   });
 });
 
