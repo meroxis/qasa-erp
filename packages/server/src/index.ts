@@ -3,6 +3,8 @@ export {
   SCHEMA_VERSION, initDatabase, transaction, type Db, type DbStatement, type SqlParam, type SqlValue
 } from './db.ts';
 export { copyCompany, CopyError, type CopySummary } from './db-copy.ts';
+// a backup made beside the server, so the tills go on selling while it copies and checks (snapshot.ts)
+export { fileFactsBeside, snapshotCompanyFile, type FileFacts } from './snapshot.ts';
 export { MYSQL_TRIGGERS } from './schema-mysql.ts';
 export { answeredActor, buildApp, changesRecords, configureViewOnly, registeredRoutes, VIEW_ONLY_ALLOWED, type ViewOnlyReason } from './app.ts';
 export { freeRegistrationViewOnly, readFreeRegistration, type FreeRegistrationStatus } from './free-registration.ts';

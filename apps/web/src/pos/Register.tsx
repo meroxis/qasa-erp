@@ -263,7 +263,10 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     const generic = pharmacy ? shown.filter((it) => !direct.includes(it) && normalizeForSearch(medicines.get(it.id)?.genericName ?? '').includes(n)) : [];
     return [...direct, ...generic].slice(0, 40);
   }, [qGrid, shown, cat, catList, searchable, pharmacy, medicines]);
-  const anyMatch = useMemo(() => anyItemMatches(q, searchable.map((s) => s.key)), [q, searchable]);
+  // the keys as one list, made when the items change: made again at every typed letter, a scanner's thirteen digits each
+  // built a list as long as the shop's items (100,000) before anything was looked up
+  const searchKeys = useMemo(() => searchable.map((s) => s.key), [searchable]);
+  const anyMatch = useMemo(() => anyItemMatches(q, searchKeys), [q, searchKeys]);
 
   const unitPriceOf = useCallback((item: ItemView, unit: LineUnit) => {
     const own = unit ? item.units.find((u) => u.unit === unit)?.salePrice ?? null : null;

@@ -134,24 +134,33 @@ export function planStatus(db: Db, today: string = licensingToday()): PlanStatus
   const trialStarted = trustedTrialStart(db, readSetting(db, TRIAL_SETTING) ?? null);
   const resolved = resolvePlan({ license: counts ? license : null, trialStarted, today });
   if (licensingConfig().strict) maybeCheckInBackground(db, activation);
-  // the month as a range of days, which the invoices_date index answers (a "LIKE" read every invoice, at every request)
-  const salesThisMonth = count(db, "SELECT COUNT(*) AS n FROM invoices WHERE kind = 'sale' AND status = 'posted' AND date >= ? AND date <= ?",
-    `${today.slice(0, 7)}-01`, `${today.slice(0, 7)}-31`);
   // A known customer's PC is not asked for the Free plan's registration: one where the portal activated this key (its
   // token names this PC and this key; the licence may have ended since, the last check-in may be long ago), or one
   // whose 0.1.8 key still counts while the app activates it. A key that is only stored proves nothing about this PC:
   // never activated here, activated on another PC, freed, revoked or passed around, it leaves the PC a Free one.
   const licensedHere = !!license && (activation.inGrace || activation.state === 'active' || activation.state === 'stale' || activation.state === 'clock');
-  return {
+  // What the company used this month is counted when it is read, once (the plan page, the usage note), not at every
+  // question about the plan: who is signed in, and every "does the plan have this" of a till sale, asked for the plan
+  // and never read the count, which reads the month's invoices (bench: 15 tills, a month of 8,000 sales).
+  let used: PlanStatus['usage'] | undefined;
+  const usage = (): PlanStatus['usage'] => used ??= {
+    warehouses: count(db, 'SELECT COUNT(*) AS n FROM warehouses'),
+    // the month as a range of days, which the invoices_date index answers (a "LIKE" read every invoice, at every request)
+    salesThisMonth: count(db, "SELECT COUNT(*) AS n FROM invoices WHERE kind = 'sale' AND status = 'posted' AND date >= ? AND date <= ?",
+      `${today.slice(0, 7)}-01`, `${today.slice(0, 7)}-31`)
+  };
+  const status = {
     ...resolved,
     license: license ? { ...license, state: licenseState(license, today) } : null,
     trialAvailable: !trialStarted && !license && !trialUsedOnThisPc(db),
-    trialStarted,
-    usage: { warehouses: count(db, 'SELECT COUNT(*) AS n FROM warehouses'), salesThisMonth },
-    nudge: resolved.plan === 'free' && salesThisMonth >= GROWTH_NUDGE_INVOICES,
-    activation,
-    freeRegistration: freeRegistrationStatus(db, { source: resolved.source, hasLicenceKey: licensedHere, trialEnds: resolved.trialEnds, trialActive: resolved.trialActive })
-  };
+    trialStarted
+  } as PlanStatus;
+  // (each in the place it always had in the answer: usage, nudge, activation, freeRegistration)
+  Object.defineProperty(status, 'usage', { enumerable: true, configurable: true, get: usage });
+  Object.defineProperty(status, 'nudge', { enumerable: true, configurable: true, get: () => resolved.plan === 'free' && usage().salesThisMonth >= GROWTH_NUDGE_INVOICES });
+  status.activation = activation;
+  status.freeRegistration = freeRegistrationStatus(db, { source: resolved.source, hasLicenceKey: licensedHere, trialEnds: resolved.trialEnds, trialActive: resolved.trialActive });
+  return status;
 }
 
 /** Throws "plan_limit" when adding one more would go over the current plan. Existing records always keep working. */
