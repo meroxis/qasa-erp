@@ -68,7 +68,11 @@ describe('texts that say what is true', () => {
   it('tell a rep what the phone app does today, and what stays on the page', () => {
     const [ar, en, ku] = WHOLESALE_TEXT.ws_phoneHelp;
     expect(en).toContain('send an order that arrives as a quotation');
-    expect(en).toContain('The route, visits, van and handovers to the office are done on this page.');
+    expect(en).toContain('The route, visits, collections, van and handovers to the office are done on this page.');
+    // a receipt made on the phone is not a rep's collection and is missing from the handover: the text must not offer it
+    expect(ar).toContain('والتحصيلات');
+    expect(ku).toContain('کۆکراوەکان');
+    expect(`${ar} ${en} ${ku}`).not.toMatch(/receipt voucher|سند قبض|سەنەدی وەرگرتن/);
     expect(`${ar} ${en} ${ku}`).not.toMatch(/released|soon|حين يصدر|قريب|دەردەچێت|بەم زووانە/);
   });
 
