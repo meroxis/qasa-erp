@@ -18,6 +18,7 @@ import { CommandPalette } from './industry/CommandPalette.tsx';
 import { Tour, TOUR_EVENT, tourDone } from './industry/Tour.tsx';
 import { UpdateBanner } from './industry/UpdateBanner.tsx';
 import { CompanyViewOnlyBanner } from './industry/CompanyViewOnly.tsx';
+import { FreeRegistrationBar } from './industry/FreeRegistration.tsx';
 import { WhatsNewAfterUpdate } from './industry/WhatsNew.tsx';
 import { RemoteSupportFromMenu } from './industry/RemoteSupport.tsx';
 import { BackupNoticeBar } from './industry/BackupNotice.tsx';
@@ -994,6 +995,8 @@ export function App() {
               )}
               <UpdateBanner />
               <CompanyViewOnlyBanner plan={plan?.plan} />
+              {/* the Free plan's registration of this PC: one bar at most, and none where the company limit's bar shows */}
+              {import.meta.env.MODE !== 'demo' && <FreeRegistrationBar admin={isAdmin} page={page ?? ''} />}
               <WhatsNewAfterUpdate />
               <RemoteSupportFromMenu />
               <PrintNotices />

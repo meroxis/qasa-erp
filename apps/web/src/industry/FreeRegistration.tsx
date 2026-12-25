@@ -1,0 +1,302 @@
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { todayIso } from '@qasa/core';
+import { ApiError, PLAN_CHANGED_EVENT } from '../api.ts';
+import { ErrorBox, Icon, useData, useLoad, useToast } from '../components.tsx';
+import { useI18n, type Key } from '../i18n.ts';
+import { href } from '../router.ts';
+import { canSwitchCompanies, companiesApi } from './companies-api.ts';
+import { encodeQr, qrSvgPath } from './qr.ts';
+import {
+  freeRegistrationApi, freeRegistrationBar, hideNoticeFor, isCheckCode, isOfflineRegistrationUrl, isRegistrationUrl, MAX_DOCUMENT, nextAskMs, noticeHiddenOn,
+  showsRegistrationCard, stillWaiting, type ClaimState, type StartAnswer
+} from './free-registration.ts';
+
+/** What the card says when the waiting stopped without a registration. */
+const STOPPED: Partial<Record<ClaimState, Key>> = { expired: 'fr_expired', none: 'fr_expired', pc_limit: 'fr_pcLimit', used: 'fr_used', failed: 'fr_failed' };
+
+/**
+ * Plans page: "Register this PC, free". One big button opens the website in the browser (Continue with Google there,
+ * then one button); the card shows the check code the website shows too and waits, asking the app's own server every
+ * few seconds, until the registration arrives by itself. A second way for a PC without internet: a QR code for a
+ * phone, and the registration text pasted or opened from a file. Says honestly what is sent.
+ */
+export function FreeRegistrationCard() {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const toast = useToast();
+  const { plan, reloadPlan, permissions } = useData();
+  const registration = plan?.freeRegistration;
+  const admin = !permissions || permissions.includes('admin');
+  const [started, setStarted] = useState<StartAnswer | null>(null);
+  const [note, setNote] = useState<ClaimState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const waiting = useRef(false);
+
+  // while the card waits: ask, wait as long as the answer says, ask again; stops with the card
+  useEffect(() => {
+    if (!started) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    waiting.current = true;
+    const ask = async () => {
+      let answer;
+      try {
+        answer = await freeRegistrationApi.claim();
+      } catch {
+        // the app's own server did not answer this once: asked again a little later
+        answer = { state: 'offline' as const, waitMs: 6000 };
+      }
+      if (!live) return;
+      if (answer.state === 'registered') {
+        waiting.current = false;
+        setStarted(null);
+        setNote(null);
+        await reloadPlan();
+        toast(t('fr_done'));
+        return;
+      }
+      setNote(answer.state);
+      if (stillWaiting(answer.state)) timer = setTimeout(() => void ask(), nextAskMs(answer));
+      else {
+        waiting.current = false;
+        setStarted(null);
+      }
+    };
+    timer = setTimeout(() => void ask(), nextAskMs(started));
+    return () => {
+      live = false;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [started]);
+  // the card closed while it waited (another page, the window): the secret is forgotten
+  useEffect(() => () => { if (waiting.current) void freeRegistrationApi.cancel().catch(() => {}); }, []);
+
+  if (!registration || !showsRegistrationCard(registration)) return null;
+
+  async function begin() {
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const answer = await freeRegistrationApi.start();
+      if (answer.state === 'registered') {
+        await reloadPlan();
+        return;
+      }
+      // only the portal's own registration page is ever opened (the Windows app hands it to the system browser)
+      if (!isRegistrationUrl(answer.url) || !isCheckCode(answer.check)) {
+        void freeRegistrationApi.cancel().catch(() => {});
+        setNote('failed');
+        return;
+      }
+      window.open(answer.url, '_blank', 'noopener,noreferrer');
+      setStarted(answer);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function stop() {
+    waiting.current = false;
+    setStarted(null);
+    setNote(null);
+    void freeRegistrationApi.cancel().catch(() => {});
+  }
+
+  if (registration.state === 'registered' && registration.registration) {
+    return (
+      <div className="card pad stack">
+        <div className="row">
+          <h2>{t('fr_title')}</h2>
+          <span className="chip ok">{t('fr_registered')}</span>
+        </div>
+        <p className="muted" style={{ margin: 0 }}>
+          {t('fr_registeredHelp', { id: registration.registration.id, d: i18n.date(registration.registration.issued) })}
+        </p>
+      </div>
+    );
+  }
+
+  const due = registration.state === 'due';
+  return (
+    <div className="card pad stack" id="free-registration">
+      <h2>{t('fr_title')}</h2>
+      <p style={{ margin: 0 }}>{t('fr_intro')}</p>
+      {registration.state === 'unchecked' && registration.problem === 'pc' && <div className="alert info" role="status">{t('fr_pcUnknown')}</div>}
+      {registration.state === 'unchecked' && registration.problem === 'clock' && <div className="alert warn" role="status">{t('fr_clock')}</div>}
+      {registration.deadline && registration.problem !== 'clock' && (
+        <div className={'alert ' + (due ? 'warn' : 'info')} role="status">{t(due ? 'fr_due' : 'fr_deadline', { d: i18n.date(registration.deadline) })}</div>
+      )}
+      {!admin && <p className="muted" style={{ margin: 0 }}>{t('fr_askAdmin')}</p>}
+
+      {admin && registration.problem !== 'pc' && !started && (
+        <>
+          <div className="row">
+            <button type="button" className="btn primary" style={{ fontSize: 16, padding: '12px 22px' }} disabled={busy} onClick={() => void begin()}>
+              <Icon name="star" size={18} />{t('fr_google')}
+            </button>
+          </div>
+          <p className="muted small" style={{ margin: 0 }}>{t('fr_googleHint')}</p>
+          {note && STOPPED[note] && <div className="alert warn" role="status">{t(STOPPED[note]!)}</div>}
+        </>
+      )}
+
+      {admin && started && (
+        <div className="alert info stack" role="status" aria-live="polite">
+          <strong>{t(note === 'offline' ? 'fr_offlineWait' : 'fr_waiting')}</strong>
+          <div className="row" style={{ gap: 12, alignItems: 'baseline' }}>
+            <span>{t('fr_check')}</span>
+            <strong className="ltr num" style={{ fontSize: 26, letterSpacing: 2 }}>{started.check}</strong>
+          </div>
+          <span className="small">{t('fr_checkHelp')}</span>
+          <div className="row">
+            {isRegistrationUrl(started.url) && <a className="btn small" href={started.url} target="_blank" rel="noopener noreferrer">{t('fr_openAgain')}</a>}
+            <button type="button" className="btn small ghost" onClick={stop}>{t('fr_stop')}</button>
+          </div>
+        </div>
+      )}
+
+      <p className="muted small" style={{ margin: 0 }}>{t('fr_sent')}</p>
+      <ErrorBox error={error} />
+      {admin && registration.problem !== 'pc' && <NoInternet onDone={async () => { stop(); await reloadPlan(); toast(t('fr_done')); }} />}
+    </div>
+  );
+}
+
+/** The second way: this PC has no internet. A QR code for a phone, then the registration text pasted or opened here. */
+function NoInternet({ onDone }: { onDone(): Promise<void> }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const { data } = useLoad(() => (open ? freeRegistrationApi.view() : Promise.resolve(null)), [open]);
+  const offline = data?.offline && isOfflineRegistrationUrl(data.offline.url) ? data.offline : null;
+  const qr = useMemo(() => (offline ? qrSvgPath(encodeQr(offline.url, 'M'), 2) : null), [offline]);
+
+  async function fromFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    // a registration is a few hundred characters: a larger file is not one
+    if (file.size > 64 * 1024) {
+      setError(new ApiError(400, 'free_registration_invalid', null));
+      return;
+    }
+    setText((await file.text()).slice(0, MAX_DOCUMENT));
+  }
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await freeRegistrationApi.enter(text.slice(0, MAX_DOCUMENT));
+      setText('');
+      await onDone();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <details open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary style={{ cursor: 'pointer', fontWeight: 600 }}>{t('fr_noInternet')}</summary>
+      {open && (
+        <div className="stack" style={{ marginTop: 10 }}>
+          <p style={{ margin: 0 }}>{t('fr_noInternetHelp')}</p>
+          {offline && qr && (
+            <div className="row" style={{ gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+              <svg role="img" aria-label={t('fr_qrLabel')} width={168} height={168} viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" style={{ flexShrink: 0, background: '#fff' }}>
+                <path d={qr.path} fill="#000" />
+              </svg>
+              <div className="plan-facts">
+                <span className="muted">{t('fr_pcCode')}</span><strong className="ltr num" style={{ wordBreak: 'break-all', userSelect: 'all' }}>{offline.code}</strong>
+                <span className="muted">{t('fr_check')}</span><strong className="ltr num">{offline.check}</strong>
+              </div>
+            </div>
+          )}
+          <label className="field">
+            <span>{t('fr_paste')}</span>
+            <textarea className="input ltr license-key" rows={4} spellCheck={false} autoComplete="off" maxLength={MAX_DOCUMENT} value={text} onChange={(e) => setText(e.target.value)} placeholder="QREG1.…" />
+          </label>
+          <div className="row">
+            <button type="button" className="btn primary" disabled={busy || !text.trim()} onClick={() => void save()}>{t('fr_save')}</button>
+            <label className="btn">
+              {t('fr_openFile')}
+              <input type="file" accept=".txt,.qreg,text/plain" hidden onChange={(e) => void fromFile(e)} />
+            </label>
+          </div>
+          <ErrorBox error={error} />
+        </div>
+      )}
+    </details>
+  );
+}
+
+/**
+ * The registration's one bar over the pages (free-registration.ts decides which, if any): view only until the PC is
+ * registered, a till shift that goes on selling until it is closed, the friendly note of the last 20 days with its
+ * date, or the clock warning. The note and the warning can be put away for the day.
+ */
+export function FreeRegistrationBar({ admin, page }: { admin: boolean; page: string }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const { plan, reloadPlan } = useData();
+  const registration = plan?.freeRegistration;
+  const today = todayIso();
+  // the plan this page holds grows old while the app stays open over the deadline: read again when the server refuses
+  // a change for the registration, and now and then while a registration is still to come
+  const unsettled = !!registration && ['early', 'notice', 'due', 'unchecked'].includes(registration.state);
+  useEffect(() => {
+    if (!unsettled) return;
+    const again = () => { void reloadPlan(); };
+    window.addEventListener(PLAN_CHANGED_EVENT, again);
+    const timer = setInterval(again, 15 * 60_000);
+    return () => {
+      window.removeEventListener(PLAN_CHANGED_EVENT, again);
+      clearInterval(timer);
+    };
+  }, [unsettled, reloadPlan]);
+  const [hiddenOn, setHiddenOn] = useState<string | null>(() => noticeHiddenOn());
+  // a company past the plan's company limit has that bar, and only that one (asked only when this one would show)
+  const mayShow = !!registration && (registration.viewOnly || registration.state === 'due');
+  const { data: limit } = useLoad(() => (mayShow && canSwitchCompanies() ? companiesApi.state() : Promise.resolve({ viewOnly: false })), [mayShow, plan?.plan]);
+  const bar = freeRegistrationBar(registration, { admin, page, today, hiddenOn, companyLimit: mayShow && (limit?.viewOnly ?? false) });
+  if (!bar) return null;
+  const register = admin
+    ? <a className="btn small primary" href={href('plans')}>{t('fr_barRegister')}</a>
+    : <span>{t('fr_askAdmin')}</span>;
+  const later = (
+    <button type="button" className="btn small ghost" onClick={() => { hideNoticeFor(today); setHiddenOn(today); }}>{t('fr_later')}</button>
+  );
+  if (bar.kind === 'viewOnly') {
+    return (
+      <div className="alert warn no-print" role="status" style={{ margin: 0, borderRadius: 0, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <strong>{t('fr_barViewOnly')}</strong>
+        <span>{t('fr_barViewOnlyText')}</span>
+        {page !== 'plans' && register}
+      </div>
+    );
+  }
+  if (bar.kind === 'shift') {
+    return (
+      <div className="alert warn no-print" role="status" style={{ margin: 0, borderRadius: 0, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <span>{t('fr_barShift', { d: i18n.dateTime(bar.until) })}</span>
+        {page !== 'plans' && register}
+      </div>
+    );
+  }
+  return (
+    <div className={'alert no-print ' + (bar.kind === 'clock' ? 'warn' : 'info')} role="status" style={{ margin: 0, borderRadius: 0, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+      <span style={{ flex: 1 }}>{bar.kind === 'clock' ? t('fr_clock') : t('fr_barNotice', { d: i18n.date(bar.deadline) })}</span>
+      {bar.kind === 'notice' && register}
+      {later}
+    </div>
+  );
+}

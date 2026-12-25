@@ -4,6 +4,7 @@ import { api, request, type PlanStatus } from '../api.ts';
 import { ErrorBox, Icon, useBuildHas, useData, useToast } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { AgreeLine } from '../industry/LegalPanel.tsx';
+import { FreeRegistrationCard } from '../industry/FreeRegistration.tsx';
 
 const demo = import.meta.env.MODE === 'demo';
 const CONTACT = 'mailto:info@qasaerp.com?subject=' + encodeURIComponent('Qasa ERP Starter / Pro / Business');
@@ -265,6 +266,9 @@ export function Plans() {
         {plan.trialAvailable && <p className="muted small" style={{ margin: 0 }}>{t('trialHelp')}</p>}
         <ErrorBox error={error} />
       </div>
+
+      {/* the Free plan's registration of this PC (the official Windows app): any time, and needed after the free month */}
+      {!demo && <FreeRegistrationCard />}
 
       <div className="card pad stack">
         <h2>{t('activateTitle')}</h2>

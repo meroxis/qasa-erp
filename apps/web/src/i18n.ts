@@ -12,6 +12,7 @@ import { BRIEF_TEXT } from './i18n/brief.ts';
 import { CLOUD_TEXT } from './i18n/cloud.ts';
 import { RELAY_TEXT } from './i18n/relay.ts';
 import { ACTIVATION_TEXT } from './i18n/activation.ts';
+import { FREE_REGISTRATION_TEXT } from './i18n/free-registration.ts';
 import { FX_TEXT } from './i18n/fx.ts';
 import { VERIFY_TEXT } from './i18n/verify.ts';
 import { GEN_TEXT } from './i18n/generators.ts';
@@ -646,7 +647,7 @@ const BASE = {
   removeLicenseConfirm: ['إزالة الترخيص؟ يعود البرنامج إلى الخطة المجانية وتبقى كل البيانات. يُعاد مقعد هذا الحاسوب لتفعّل المفتاح نفسه على حاسوب آخر؛ وإن كان هذا الحاسوب غير متصل بالإنترنت فحرّر مقعده من my.qasaerp.com.', 'Remove the license? Qasa ERP goes back to the Free plan and keeps all data. This PC’s seat is given back so you can activate the same key on another PC; if this PC is offline, free its seat at my.qasaerp.com.', 'مۆڵەت لاببرێت؟ قاسە ERP دەگەڕێتەوە بۆ پلانی بەخۆڕایی و هەموو داتاکان دەمێنن. شوێنی ئەم کۆمپیوتەرە دەگەڕێتەوە تا هەمان کلیل لەسەر کۆمپیوتەرێکی تر چالاک بکەیت؛ ئەگەر ئەم کۆمپیوتەرە بە ئینتەرنێتەوە نەبەستراوە، شوێنەکەی لە my.qasaerp.com ئازاد بکە.'],
   licenseRemoved: ['أزيل الترخيص', 'License removed', 'مۆڵەت لابرا'],
   startTrial: ['ابدأ شهرك المجاني ({n} يوماً)', 'Start your free month ({n} days)', 'مانگی بەخۆڕاییت دەست پێبکە ({n} ڕۆژ)'],
-  trialHelp: ['شهر مجاني واحد لكل حاسوب، بلا مفتاح ولا دفع، فيه كل الميزات عدا Qasa Relay. بعد انتهائه تعود للخطة المجانية وتبقى كل بياناتك.', 'One free month per PC, no key or payment needed, with every feature except Qasa Relay. When it ends you return to Free and keep all your data.', 'یەک مانگی بەخۆڕایی بۆ هەر کۆمپیوتەرێک، بێ کلیل و بێ پارەدان، بە هەموو تایبەتمەندییەکانەوە جگە لە Qasa Relay. دوای کۆتاییهاتنی دەگەڕێیتەوە بۆ بەخۆڕایی و هەموو داتاکانت دەمێنن.'],
+  trialHelp: ['شهر مجاني واحد لكل حاسوب، بلا مفتاح ولا دفع، فيه كل الميزات عدا Qasa Relay. بعد انتهائه تعود للخطة المجانية وتبقى كل بياناتك. وتطلب الخطة المجانية بعدها تسجيل هذا الحاسوب مرة واحدة، مجاناً.', 'One free month per PC, no key or payment needed, with every feature except Qasa Relay. When it ends you return to Free and keep all your data. The Free plan then asks you to register this PC once, free.', 'یەک مانگی بەخۆڕایی بۆ هەر کۆمپیوتەرێک، بێ کلیل و بێ پارەدان، بە هەموو تایبەتمەندییەکانەوە جگە لە Qasa Relay. دوای کۆتاییهاتنی دەگەڕێیتەوە بۆ بەخۆڕایی و هەموو داتاکانت دەمێنن. پاشان پلانی بەخۆڕایی داوا دەکات ئەم کۆمپیوتەرە یەک جار، بەخۆڕایی، تۆمار بکەیت.'],
   trialStarted: ['بدأ شهرك المجاني', 'Your free month has started', 'مانگی بەخۆڕاییت دەستی پێکرد'],
   getPlan: ['اطلب Starter أو Pro أو Business', 'Get Starter, Pro or Business', 'Starter، Pro یان Business وەربگرە'],
   buyHelp: ['اشترِ الترخيص أو جدّده من بوابة العملاء، وادفع عبر Wayl أو حوالة مصرفية أو نقداً. يصلك مفتاح الترخيص بالبريد، فالصقه في خانة مفتاح الترخيص هنا.', 'Buy or renew a license in the customer portal, and pay with Wayl, a bank transfer or cash. The license key comes by email: paste it into the license key box on this page.', 'مۆڵەت لە دەروازەی کڕیاران بکڕە یان نوێی بکەرەوە، و بە Wayl یان حەواڵەی بانکی یان بە نەقد پارە بدە. کلیلی مۆڵەتەکە بە ئیمەیڵ دێت: لە خانەی کلیلی مۆڵەتی ئەم پەڕەیەدا دایبنێ.'],
@@ -657,7 +658,8 @@ const BASE = {
   f_companies: ['الشركات', 'Companies', 'کۆمپانیاکان'],
   f_users: ['المستخدمون', 'Users', 'بەکارهێنەران'],
   f_pcs: ['الحواسيب التي يُفعَّل عليها الترخيص', 'PCs the licence is activated on', 'ئەو کۆمپیوتەرانەی مۆڵەتیان لەسەر چالاک دەکرێت'],
-  v_onePc: ['حاسوب واحد، بلا تفعيل', 'One PC, no activation', 'یەک کۆمپیوتەر، بێ چالاککردن'],
+  // the Free plan needs no licence and no activation; its PC is registered once, free (free-registration.ts)
+  v_onePc: ['حاسوب واحد، بتسجيل مجاني', 'One PC, free registration', 'یەک کۆمپیوتەر، بە تۆمارکردنی بەخۆڕایی'],
   v_upTo: ['حتى {n}', 'Up to {n}', 'تا {n}'],
   f_pcsNote: ['يُفعَّل الترخيص على كل حاسوب يحفظ ملف الشركة، حتى العدد أعلاه (وقد يسمح ترخيصك بأكثر). أما الحواسيب الأخرى على شبكة المكتب فتتصل بذلك الحاسوب ولا تحتاج تفعيلاً: تُحسب مستخدمين فقط.', 'A licence is activated on each PC that keeps the company file, up to the number above (your licence may allow more). The other PCs on the office network connect to that PC and need no activation: they count only as users.', 'مۆڵەت لەسەر هەر کۆمپیوتەرێک چالاک دەکرێت کە فایلی کۆمپانیاکە هەڵدەگرێت، تا ئەو ژمارەیەی سەرەوە (لەوانەیە مۆڵەتەکەت ڕێگە بە زیاتر بدات). کۆمپیوتەرەکانی تری سەر تۆڕی نووسینگە پەیوەندی بەو کۆمپیوتەرەوە دەکەن و پێویستیان بە چالاککردن نییە: تەنها وەک بەکارهێنەر دەژمێردرێن.'],
   pcDiesQ: ['ماذا لو تعطّل حاسوبي؟', 'What if my PC dies?', 'ئەگەر کۆمپیوتەرەکەم تێکچوو چی؟'],
@@ -1113,7 +1115,7 @@ const BASE = {
 
 /** The industry features keep their texts in files of their own (i18n/), in the same three languages. */
 const D = { ...BASE, ...AUDIT_TEXT, ...REAL_ESTATE_TEXT, ...MOBILE_TEXT, ...PARTS_TEXT, ...ENGINEERING_TEXT,
-  ...PAYROLL_TEXT, ...POS_TEXT, ...QUOTES_TEXT, ...PIPELINE_TEXT, ...MEDIA_TEXT, ...BRIEF_TEXT, ...CLOUD_TEXT, ...RELAY_TEXT, ...ACTIVATION_TEXT, ...FX_TEXT, ...VERIFY_TEXT, ...GEN_TEXT, ...WEBAPI_TEXT, ...PHONE_TEXT, ...USAGE_TEXT, ...SOLAR_TEXT, ...LEGAL_TEXT, ...BRANCH_TEXT, ...BANK_TEXT, ...WAVE2_TEXT, ...ASSET_TEXT, ...ADJ_TEXT, ...PO_TEXT, ...COMPANY_TEXT, ...SCALE_TEXT, ...LABEL_TEXT, ...PRINTER_TEXT, ...SAFETY_TEXT, ...UI_TEXT, ...UNIT_TEXT, ...BATCH_TEXT, ...STORE_TEXT, ...CATALOG_TEXT, ...PHARMACY_TEXT, ...HARDENING_TEXT, ...OUTBOX_TEXT, ...DAY_CLOSE_TEXT, ...WHATSAPP_TEXT, ...LOYALTY_TEXT, ...SUPPORT_TEXT, ...SETTINGS_SECTION_TEXT, ...LOOK_TEXT, ...INVOICE_SPEED_TEXT, ...ITEMS14_TEXT, ...SALES14_TEXT, ...SHELL14_TEXT, ...PRINT14_TEXT, ...DOC_APPROVAL_TEXT, ...ITEM_QUICK_TEXT, ...LONG_LIST_TEXT, ...COUNT_TEXT, ...AMOUNTS_TEXT, ...POS_USE_TEXT, ...TILL_QUICK_TEXT,
+  ...PAYROLL_TEXT, ...POS_TEXT, ...QUOTES_TEXT, ...PIPELINE_TEXT, ...MEDIA_TEXT, ...BRIEF_TEXT, ...CLOUD_TEXT, ...RELAY_TEXT, ...ACTIVATION_TEXT, ...FREE_REGISTRATION_TEXT, ...FX_TEXT, ...VERIFY_TEXT, ...GEN_TEXT, ...WEBAPI_TEXT, ...PHONE_TEXT, ...USAGE_TEXT, ...SOLAR_TEXT, ...LEGAL_TEXT, ...BRANCH_TEXT, ...BANK_TEXT, ...WAVE2_TEXT, ...ASSET_TEXT, ...ADJ_TEXT, ...PO_TEXT, ...COMPANY_TEXT, ...SCALE_TEXT, ...LABEL_TEXT, ...PRINTER_TEXT, ...SAFETY_TEXT, ...UI_TEXT, ...UNIT_TEXT, ...BATCH_TEXT, ...STORE_TEXT, ...CATALOG_TEXT, ...PHARMACY_TEXT, ...HARDENING_TEXT, ...OUTBOX_TEXT, ...DAY_CLOSE_TEXT, ...WHATSAPP_TEXT, ...LOYALTY_TEXT, ...SUPPORT_TEXT, ...SETTINGS_SECTION_TEXT, ...LOOK_TEXT, ...INVOICE_SPEED_TEXT, ...ITEMS14_TEXT, ...SALES14_TEXT, ...SHELL14_TEXT, ...PRINT14_TEXT, ...DOC_APPROVAL_TEXT, ...ITEM_QUICK_TEXT, ...LONG_LIST_TEXT, ...COUNT_TEXT, ...AMOUNTS_TEXT, ...POS_USE_TEXT, ...TILL_QUICK_TEXT,
   ...RECEIPT_PHOTO_TEXT, ...PETROL_TEXT, ...SMR_TEXT, ...TILL_TEXT, ...TILL_UI_TEXT, ...CONSIGNMENT_TEXT, ...OFFER_TEXT, ...BIZ_CHOICE_TEXT, ...GOLD_TEXT, ...WHOLESALE_TEXT, ...MKX_TEXT, ...CLOTHING_TEXT, ...UXF_TEXT, ...PRODUCT_LOOKUP_TEXT, ...ITEM_REMOVE_TEXT };
 
 export type Key = keyof typeof D;
