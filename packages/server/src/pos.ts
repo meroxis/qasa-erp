@@ -325,16 +325,27 @@ function salesOf(db: Db, shiftId: string): { sales: Money; cash: Money; count: n
  * it and still open when it was paid, so the same money is never taken off two drawers.
  */
 function refundsOf(db: Db, row: ShiftRow): Money {
-  const [where, params] = shiftReturnsWhere(row);
   // what left the drawer: the returns' credits to its safe (points and gift vouchers given back never do, and a sale
-  // rounded down pays back the rounded cash)
-  const rows = db.prepare(`SELECT i.currency AS currency, COALESCE(SUM(l.credit - l.debit), 0) AS total
-                           FROM invoices i JOIN entry_lines l ON l.entry_id = i.entry_id AND l.account_code = i.cash_account
-                           WHERE ${where}
+  // rounded down pays back the rounded cash).
+  // The returns of shiftReturnsWhere, read as its two halves, which share no return: the ones kept for this shift
+  // (found by the shift), and the ones kept for no shift, by the safe and the time they were posted. Asked in one
+  // question ("this OR that"), the database read every invoice the company ever made, at every till sale (bench: 15
+  // tills on 100,000 sales).
+  const paid = "i.kind = 'sale_return' AND i.status = 'posted' AND i.payment = 'cash'";
+  const [window, params] = inShiftWindow(row, 'i.posted_at');
+  const kept = db.prepare(`SELECT i.currency AS currency, COALESCE(SUM(l.credit - l.debit), 0) AS total
+                           FROM pos_shift_refunds f CROSS JOIN invoices i ON i.id = f.invoice_id
+                             JOIN entry_lines l ON l.entry_id = i.entry_id AND l.account_code = i.cash_account
+                           WHERE f.shift_id = ? AND ${paid}
                            GROUP BY i.currency`)
+    .all(row.id) as { currency: CurrencyCode; total: number }[];
+  const others = db.prepare(`SELECT i.currency AS currency, COALESCE(SUM(l.credit - l.debit), 0) AS total
+                             FROM invoices i JOIN entry_lines l ON l.entry_id = i.entry_id AND l.account_code = i.cash_account
+                             WHERE ${paid} AND NOT EXISTS (SELECT 1 FROM pos_shift_refunds f WHERE f.invoice_id = i.id) AND ${window}
+                             GROUP BY i.currency`)
     .all(...params) as { currency: CurrencyCode; total: number }[];
   const refunds = zero();
-  for (const r of rows) refunds[r.currency] = Number(r.total);
+  for (const r of [...kept, ...others]) refunds[r.currency] = (refunds[r.currency] ?? 0) + Number(r.total);
   return refunds;
 }
 
