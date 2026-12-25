@@ -83,6 +83,11 @@ describe('clothing models', () => {
     // each one an item of its own, found by its barcode as any item
     const item = (await call('GET', `/api/items/${model.variants[0].itemId}`)).json();
     expect(item).toMatchObject({ code: 'POLO-S-BLK', name: { en: 'Polo shirt · S · Black' }, salePrice: 25_000 });
+    // and the model by a variant's barcode, typed in Arabic digits too, or by its code
+    const arabic = model.variants[0].barcode.replace(/\d/g, (d: string) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+    for (const q of [model.variants[0].barcode, arabic, 'polo-s-blk']) {
+      expect((await call('GET', `/api/clothing/models?q=${encodeURIComponent(q)}`)).json().models.map((m: { id: string }) => m.id), q).toEqual([model.id]);
+    }
     // the same code twice is refused
     expect((await call('POST', '/api/clothing/models', { code: 'POLO', name: n('Again'), sizes: ['M'], colorIds: [], salePrice: 1, saleCurrency: 'IQD' })).json().error).toBe('cl_model_code_taken');
     // a colour code is upper case and short; one already taken is refused

@@ -129,6 +129,15 @@ describe('gold and jewellery shops', () => {
     expect(rowsOf(ringId).at(-1)).toBe(ring(80));
   });
 
+  it('finds a piece by its barcode typed in Arabic or Persian digits', async () => {
+    await setUp();
+    db.prepare('UPDATE items SET barcode = ? WHERE id = ?').run('6210123', ringId);
+    for (const q of ['6210123', '٦٢١٠١٢٣', '۶۲۱۰۱۲۳']) {
+      expect((await ok('GET', `/api/gold/items?q=${encodeURIComponent(q)}`)).map((i: { itemId: string }) => i.itemId), q).toEqual([ringId]);
+    }
+    expect(await ok('GET', `/api/gold/items?q=${encodeURIComponent('٦٢١٠')}`)).toEqual([]); // a barcode is found whole
+  });
+
   it('prices every piece from the day’s board: weight × the karat’s selling price + making', async () => {
     await setUp();
     expect(salePrice(ringId)).toBe(525_000); // 5 g × 100,000 + 5 g × 5,000
