@@ -7,6 +7,8 @@ import { closedPageAddress, href, useRoute } from './router.ts';
 import { Home } from './pages/Home.tsx';
 import type { EntryStatus } from '@qasa/core';
 import { PasswordModal, SignIn, Users } from './pages/Users.tsx';
+import { SupervisorPinModal } from './pos/SupervisorPin.tsx';
+import { may } from './may.ts';
 import { SupportButton } from './industry/SupportButton.tsx';
 import { BranchSwitcher } from './industry/BranchSwitcher.tsx';
 import { BRANCH_EVENT } from './industry/branches-api.ts';
@@ -183,6 +185,7 @@ export function App() {
   /** null while loading; with sign-in on and nobody signed in, the sign-in page shows instead of the app */
   const [me, setMe] = useState<Me | null>(null);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [settingPin, setSettingPin] = useState(false);
   const [online, setOnline] = useState(true);
   // 1.4: on this PC, or on the office PC this one is connected to: the status line and the backup hints say which
   const dataPlace = useDataPlace();
@@ -977,10 +980,12 @@ export function App() {
                   admin={isAdmin}
                   signInRequired={me.signInRequired}
                   onChangePassword={() => setChangingPassword(true)}
+                  onSetPin={!isAdmin && may(me.user?.permissions, 'ownPin') ? () => setSettingPin(true) : undefined}
                   onSignOut={() => void signOut()}
                 />
               </header>
               {changingPassword && <PasswordModal needsCurrent onClose={() => setChangingPassword(false)} />}
+              {settingPin && <SupervisorPinModal onClose={() => setSettingPin(false)} />}
               {searching && <CommandPalette viewer={viewer} onClose={() => setSearching(false)} />}
               {touring && settings && settings.businessTypes !== null && <Tour user={favUser} businessTypes={settings.businessTypes} office={dataPlace?.kind === 'office'} onClose={() => setTouring(false)} />}
               {/* the first time an admin opens the company: what does it do? (decides the menu; changed later under System) */}
@@ -1077,13 +1082,15 @@ function useNarrow(): boolean {
 }
 
 /** The person at the top of the window: who is working, their plan, and their own settings. */
-function UserMenu({ name, role, plan, admin, signInRequired, onChangePassword, onSignOut }: {
+function UserMenu({ name, role, plan, admin, signInRequired, onChangePassword, onSetPin, onSignOut }: {
   name: string;
   role: string;
   plan: { label: string; paid: boolean } | null;
   admin: boolean;
   signInRequired: boolean;
   onChangePassword(): void;
+  /** 2.0.3: a till supervisor who is not an admin sets their own PIN from here (an admin has it in Settings → Tills) */
+  onSetPin?: (() => void) | undefined;
   onSignOut(): void;
 }) {
   const { t } = useI18n();
@@ -1130,6 +1137,7 @@ function UserMenu({ name, role, plan, admin, signInRequired, onChangePassword, o
           {admin && <a className="menu-item" href={href('plans')} onClick={close}><Icon name="star" size={16} />{t('planLicense')}</a>}
           {admin && canSwitchCompanies() && <a className="menu-item" href={href('companies')} onClick={close}><Icon name="building" size={16} />{t('co_menu')}</a>}
           {signInRequired && <button type="button" className="menu-item" onClick={() => { close(); button.current?.focus(); onChangePassword(); }}><Icon name="key" size={16} />{t('changePassword')}</button>}
+          {signInRequired && onSetPin && <button type="button" className="menu-item" data-action="own-pin" onClick={() => { close(); button.current?.focus(); onSetPin(); }}><Icon name="key" size={16} />{t('tu_myPin')}</button>}
           {signInRequired && (
             <>
               <div className="menu-sep" />
