@@ -60,6 +60,25 @@ describe('text stays inside its box', () => {
     expect(read('./pages/Accounts.tsx')).toContain('<span className="tree-code num">{a.code}</span>\n                      <span className="tree-name">');
   });
 
+  it('the till rules: the form takes the card’s width under its title, and a group of fields may be narrower than its help', () => {
+    // "Needs a supervisor's PIN" ran over the card's title and out of its other edge in English and Kurdish: the fields
+    // beside the title never shrink (.setting-ctl), and a fieldset is as wide as its longest line of help
+    expect(rule('.setting-ctl')).toContain('flex-shrink: 0;');
+    expect(rule('.setting.with-form')).toContain('flex-wrap: wrap;');
+    expect(rule('.setting.with-form > .setting-ctl')).toContain('flex: 1 1 100%; min-inline-size: 0; align-items: stretch;');
+    expect(rule('.setting.with-form fieldset')).toContain('min-inline-size: 0;');
+    // after the rule it changes, or that one would win
+    expect(css.indexOf('\n.setting.with-form > .setting-ctl {')).toBeGreaterThan(css.indexOf('\n.setting-ctl {'));
+    // the till rules' card uses it, and no other card of the page has a group of fields in it. The screen pictures' card
+    // too: in a window of 1100 px its title had 25 px left beside the long lines on pairing a screen
+    const rules = read('./pos/TillRulesSettings.tsx');
+    expect(rules).toContain('data-setting="pos-rules">\n      <div className="setting with-form">');
+    expect(rules).toContain('data-setting="pos-screen">\n      <div className="setting with-form">');
+    const card = rules.slice(rules.indexOf('\nfunction RulesCard('), rules.indexOf('\nfunction ', rules.indexOf('\nfunction RulesCard(') + 1));
+    expect(card.split('<fieldset')).toHaveLength(5);
+    expect(rules.split('<fieldset')).toHaveLength(5);
+  });
+
   it('the footer line’s example is a line of its own under the box, not a placeholder cut short', () => {
     const print = read('./pages/PrintDesign.tsx');
     expect(print).not.toContain("placeholder={t('pp_footerHint')}");

@@ -74,7 +74,7 @@ function RulesCard({ rules, onSaved }: { rules: TillRulesView; onSaved(): void }
   );
   return (
     <div className="settings-group" data-setting="pos-rules">
-      <div className="setting">
+      <div className="setting with-form">
         <Icon name="key" size={20} className="setting-icon" />
         <div className="setting-text"><strong>{t('tu_rules')}</strong><span>{t('tu_rulesHelp')}</span></div>
         <div className="setting-ctl stack" style={{ gap: 12 }}>
@@ -210,7 +210,7 @@ function ScreenCard() {
   };
   return (
     <div className="settings-group" data-setting="pos-screen">
-      <div className="setting">
+      <div className="setting with-form">
         <Icon name="panel" size={20} className="setting-icon" />
         <div className="setting-text"><strong>{t('tu_pictures')}</strong><span>{t('tu_slideshow')}</span></div>
         <div className="setting-ctl stack" style={{ gap: 8 }}>

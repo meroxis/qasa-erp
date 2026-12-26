@@ -965,6 +965,12 @@ input.input, select.input { block-size: var(--control-h); padding-block: 0; }
 .setting-ctl { flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-2); }
 .setting-ctl .input { inline-size: 300px; }
 .setting-ctl .input.amount { inline-size: 160px; }
+/* a setting that is a form of its own (the till rules and the screen pictures, with groups of fields and long lines of
+   help): the form takes the card's whole width under the title. A fieldset is never narrower than its content unless it
+   is told so. */
+.setting.with-form { flex-wrap: wrap; row-gap: var(--sp-3); }
+.setting.with-form > .setting-ctl { flex: 1 1 100%; min-inline-size: 0; align-items: stretch; }
+.setting.with-form fieldset { min-inline-size: 0; }
 .setting.disabled .setting-text > strong, .setting.disabled .setting-icon { color: var(--ink-3); }
 .setting.actions { min-block-size: 56px; justify-content: flex-end; }
 
