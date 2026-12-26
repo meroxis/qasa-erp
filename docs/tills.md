@@ -99,3 +99,26 @@ The cash drawer opens on a cash sale unless the till was told it has none (Setti
 "opens on a cash sale", and a PC with no till set up opens it too). It opens through the receipt printer chosen in
 Settings → Printers on that PC; where none is chosen nothing happens and nothing is said at every sale. A receipt or
 label printer chosen for the first time prints without the print window (the box can be unticked).
+
+## The tiles and the 3D pictures (2.0.x)
+
+A tile (`PosTile` in `apps/web/src/pos/Tiles.tsx`) shows the item's picture or its first letters, its name, price and
+stock, and on its corner how many of it this sale has already (`cartCounts` in `pos/shared.ts`, said to screen readers
+too).
+
+With **3D pictures** (Settings → Sales and point of sale, beside the big pictures, and More in the till; this PC only,
+`qasa.pos.pictures3d`, on by default) the product stands in front of its tile, casts a shadow and leans towards the
+mouse:
+
+- `industry/picture-cut.ts` takes the plain white off, on the numbers of a small copy: what is almost white and joined
+  to the picture's edges. White inside the product stays. A picture whose edges are not one plain almost-white colour,
+  and a white product nobody could tell from the white behind it, is shown uncut, as a card. A picture with its own
+  transparency keeps it. The stored picture never changes. White goods photographed on pure white look best with a
+  light grey line or shadow around them, or saved with a transparent background.
+- `industry/standing-pictures.ts` makes each picture once per visit, only for tiles on screen, one at a time and only
+  when the browser is free, and keeps the last 240 by item, picture date and size. They are `data:` addresses: the app's
+  security policy (`img-src 'self' data:`) shows no `blob:` ones, and it stays that way.
+- `industry/till-pictures.ts` has the switch and the leaning: only with a mouse, only where motion is welcome
+  (`prefers-reduced-motion`), and not when graphics acceleration is off.
+
+Switched off, the pictures are flat, as they were.
