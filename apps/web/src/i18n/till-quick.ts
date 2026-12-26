@@ -31,6 +31,9 @@ export const TILL_QUICK_TEXT = {
     'دوگمە خێراکان دەستکاری دەکرێن کاتێک ئەم کۆمپیوتەرە بە سێرڤەرەکە دەگات.'
   ],
 
+  // on a tile: how much of the item this sale has already (read out; the corner shows the number)
+  tq_inSale: ['{n} في هذا البيع', '{n} in this sale', '{n} لەم فرۆشتنەدا'],
+
   // Settings → Sales and point of sale
   tq_bigTitle: ['صور كبيرة في نقطة البيع', 'Big pictures on the till', 'وێنەی گەورە لە خاڵی فرۆشتن'],
   tq_bigHelp: [

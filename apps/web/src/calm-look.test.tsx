@@ -67,7 +67,7 @@ const dark = [block(":root[data-theme='dark'] {"), block(":root:not([data-theme=
 const token = (from: string, name: string) => new RegExp(`--${name}: (#[0-9A-Fa-f]{6});`).exec(from)?.[1] ?? '';
 
 describe('the colours', () => {
-  const names = ['btn-bg', 'btn-stroke', 'go', 'go-hover', 'go-press', 'go-edge', 'on-go', ...TONES.map((t) => `tone-${t}`)];
+  const names = ['btn-bg', 'btn-stroke', 'badge', 'on-badge', 'go', 'go-hover', 'go-press', 'go-edge', 'on-go', ...TONES.map((t) => `tone-${t}`)];
 
   it('are set for light and for both ways to dark, and the two dark ones are the same', () => {
     for (const n of names) {
@@ -82,6 +82,11 @@ describe('the colours', () => {
     const [button, surface, ink] = [c('btn-bg'), c('surface'), c('ink')];
     for (const state of ['go', 'go-hover', 'go-press']) expect(contrast(c('on-go'), c(state)), state).toBeGreaterThanOrEqual(4.5);
     expect(contrast(ink, button)).toBeGreaterThanOrEqual(7);
+    // the count on a till tile; the till's total box and an item's initials (5% and 7% of the text's colour)
+    expect(contrast(c('on-badge'), c('badge'))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(c('ink-2'), mix(ink, 0.05, surface))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(c('ink-2'), mix(ink, 0.07, surface))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(c('accent-soft-ink'), c('accent-soft'))).toBeGreaterThanOrEqual(4.5);
     for (const t of TONES) {
       const tone = c(`tone-${t}`);
       // on a button: at rest, with 12% of its tone under the pointer, 20% while pressed (styles.css .btn)
@@ -92,6 +97,19 @@ describe('the colours', () => {
       // on its own 14% tint (a tile's or a figure's icon)
       expect(contrast(tone, mix(tone, 0.14, surface)), `${t} on its tint`).toBeGreaterThanOrEqual(3);
     }
+  });
+});
+
+describe('the till', () => {
+  const pos = readFileSync(new URL('./pos.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const panel = readFileSync(new URL('./pos/PaymentPanel.tsx', import.meta.url), 'utf8');
+
+  it('has one strong button, Sale: the total, Sale & print and the categories are quiet', () => {
+    expect(panel.match(/btn primary/g)).toHaveLength(1);
+    expect(panel).toContain('className="btn primary pos-touch pos-pay-btn"');
+    expect(pos).toMatch(/\.pos-total-box \{[^}]*background: color-mix\(in srgb, var\(--ink\) 5%, var\(--surface\)\); color: var\(--ink\);/);
+    // a chosen category is chosen as everything is: no colour of its own here
+    expect(pos).not.toMatch(/\.pos-cats \.btn\[aria-pressed=.true.\] \{/);
   });
 });
 
@@ -107,7 +125,7 @@ describe('the buttons', () => {
     const press = css.slice(css.indexOf('/* ---------- press feedback'), css.indexOf('/* ---------- forms'));
     for (const what of ['.btn', '.nav-item', '.nav-group-btn', '.menu-item', '.launch-tile > a', '.settings-tile', '.pos-tile', 'button.pos-quick-btn']) expect(press, what).toContain(what);
     const rules = press.split('\n').filter((l) => l.includes(':is(:active'));
-    expect(rules.length).toBeGreaterThanOrEqual(4);
+    expect(rules.length).toBe(3);
     for (const r of rules) expect(r).toContain(":is(:active, [data-pressed]):not(:disabled, [aria-disabled='true'])");
     const still = press.replace(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}/, '');
     expect(press).toContain('transform: scale(');

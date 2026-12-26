@@ -16,9 +16,9 @@ import { baseQtyOf, offlineReceipt, offlineRefusal, payTillSale, rememberTill, s
 import '../pos.css';
 import {
   addRefusal, cartShortNote, changeLineUnit, chosenMethod, creditNeedsCustomer, moveQuick, parseScan, pickAfterLink, posSaleLine, priceIn, priceRateFor, quickIdsFor, quickRowItems,
-  salePayments, tileOffer, tillMethods, toggleQuick, type TillMethod, cashPartOf, changeInDinars, splitPayments, type SplitMethod
+  salePayments, tillMethods, toggleQuick, type TillMethod, cashPartOf, changeInDinars, splitPayments, type SplitMethod
 } from '../pages/pos-logic.ts';
-import { inUnits, salePriceFor, unitChoices, unitLabel, type LineUnit } from '../industry/units.ts';
+import { salePriceFor, unitChoices, type LineUnit } from '../industry/units.ts';
 import { useExpiredConfirm } from '../industry/BatchFields.tsx';
 import { pharmacyApi, type MedicineView } from '../industry/pharmacy-api.ts';
 import { useControlledPrompt, usePharmacyOn, useRxItems } from '../industry/PharmacyPrompts.tsx';
@@ -28,8 +28,8 @@ import { addRowKind, anyItemMatches, mayAddItem, typedForForm, western } from '.
 import { findByScaleBarcode } from '../industry/scale-barcode.ts';
 import { offerName, offersApi, tillOfferPreview } from '../industry/offers-api.ts';
 import { may } from '../may.ts';
-import { fromServerOrTill, lineKey, lineTotal, tillWho, type CartLine } from './shared.ts';
-import { ItemPicture, PosCategories, QuickRow } from './Tiles.tsx';
+import { cartCounts, fromServerOrTill, lineKey, lineTotal, tillWho, type CartLine } from './shared.ts';
+import { medicineLine, PosCategories, PosTile, QuickRow } from './Tiles.tsx';
 import { Receipt, ReceiptWhatsApp, printReceipt } from './Receipt.tsx';
 import { CloseShift } from './CloseShift.tsx';
 import { CartLines } from './Cart.tsx';
@@ -825,6 +825,11 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     if (full) { toast(t('tq_full', { n: i18n.int(POS_QUICK_MAX) })); return; }
     saveQuick(next);
   };
+  // a tile's tap, the same function for the whole visit, so a sale's new line draws again only its own tile
+  const tapped = useRef<(item: ItemView) => void>(() => undefined);
+  tapped.current = (item) => { if (editingQuick) tapWhileEditing(item.id); else { add(item); focusSearch(); } };
+  const tapTile = useCallback((item: ItemView) => tapped.current(item), []);
+  const inSale = useMemo(() => cartCounts(cart, baseQtyOf), [cart]);
   const editQuick = () => {
     if (!editingQuick) { setQuickError(null); setEditingQuick(true); return; }
     void quickSaves.current.then(() => reloadSettings()).finally(() => { setEditingQuick(false); focusSearch(); });
@@ -895,29 +900,10 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
             error={quickError} onPick={(it) => { add(it); focusSearch(); }} onEdit={editQuick} onMove={(id, step) => saveQuick(moveQuick(quickIds, id, step))} />
           {catList.length > 0 && <PosCategories list={catList} value={cat} onChange={setCat} />}
           <div className={'pos-grid' + (editingQuick ? ' pos-grid-editing' : '')}>
-            {matches.map((it) => {
-              const name = i18n.name(it.name);
-              const out = it.trackStock && it.qtyMilli <= 0;
-              const offer = tileOffer(it, currency, priceRate);
-              const isQuick = editingQuick && quickIds.includes(it.id);
-              return (
-                <button key={it.id} type="button" className={'pos-tile' + (out ? ' out' : '') + (isQuick ? ' quick-on' : '')}
-                  aria-pressed={editingQuick ? isQuick : undefined}
-                  onClick={() => { if (editingQuick) tapWhileEditing(it.id); else { add(it); focusSearch(); } }}>
-                  {editingQuick && <span className="pos-tile-star" aria-hidden="true">{isQuick ? '★' : '☆'}</span>}
-                  <ItemPicture item={it} name={name} />
-                  <span className="pos-tile-name">{name}</span>
-                  {medicines.get(it.id)?.genericName && (
-                    <span className="small muted">
-                      {medicines.get(it.id)!.genericName}{medicines.get(it.id)!.shelf ? ` · ${medicines.get(it.id)!.shelf}` : ''}
-                      {medicines.get(it.id)!.rxOnly ? ' · Rx' : ''}
-                    </span>
-                  )}
-                  <span className="pos-tile-price num">{offer.price === null ? '—' : i18n.money(offer.price, currency)}{offer.unit && offer.price !== null ? ` / ${unitLabel(i18n, offer.unit)}` : ''}</span>
-                  {it.trackStock && <span className={'pos-tile-stock small num' + (out ? ' bad' : '')}>{out ? t('pos_outOfStock') : `${t('pos_stock')}: ${inUnits(i18n, it, it.qtyMilli)}`}</span>}
-                </button>
-              );
-            })}
+            {matches.map((it) => (
+              <PosTile key={it.id} item={it} currency={currency} priceRate={priceRate} medicine={medicineLine(medicines.get(it.id))} inSale={inSale.get(it.id) ?? 0}
+                editing={editingQuick} quick={editingQuick && quickIds.includes(it.id)} onTap={tapTile} />
+            ))}
             {matches.length === 0 && (
               <div className="stack" style={{ gap: 8 }}>
                 <p className="muted" style={{ margin: 0 }}>{t('pos_noItems')}</p>

@@ -152,6 +152,8 @@
      what it means (tones.ts). Contrast is checked in calm-look.test.tsx: text 4.5:1, icons 3:1, at rest, hover and press */
   --btn-bg: #EFF1F4;
   --btn-stroke: #D3D9E2;
+  --badge: #3F6CC4;
+  --on-badge: #FFFFFF;
   --go: #2F7D5B;
   --go-hover: #2A7051;
   --go-press: #246247;
@@ -252,6 +254,8 @@
 
     --btn-bg: #2B313B;
     --btn-stroke: #3A414E;
+    --badge: #3F6CC4;
+    --on-badge: #FFFFFF;
     --go: #2F7D5B;
     --go-hover: #338460;
     --go-press: #2C7757;
@@ -347,6 +351,8 @@
 
     --btn-bg: #2B313B;
     --btn-stroke: #3A414E;
+    --badge: #3F6CC4;
+    --on-badge: #FFFFFF;
     --go: #2F7D5B;
     --go-hover: #338460;
     --go-press: #2C7757;

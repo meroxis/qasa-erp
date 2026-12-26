@@ -164,7 +164,7 @@ export function PaymentPanel(p: {
         <button type="button" className="btn primary pos-touch pos-pay-btn" onClick={p.onPay} disabled={!p.canPay}>
           <Icon name="check" size={22} />{t('tu_sale')} <span className="kbd">F9</span>
         </button>
-        <button type="button" className="btn primary pos-touch pos-pay-btn pos-pay-print" onClick={p.onPayPrint} disabled={!p.canPay}>
+        <button type="button" className="btn pos-touch pos-pay-btn pos-pay-print" onClick={p.onPayPrint} disabled={!p.canPay}>
           <Icon name="printer" size={22} />{t('tu_salePrint')} <span className="kbd">F10</span>
         </button>
       </div>
