@@ -1,3 +1,4 @@
+import { daysBetween } from '@qasa/core';
 import { request, requestQuietly, type PlanStatus } from '../api.ts';
 
 /**
@@ -104,6 +105,31 @@ export function freeRegistrationBar(
   return null;
 }
 
+/** The note opens as a window too on each of this many last days (the last day itself is one of them). */
+export const POPUP_LAST_DAYS = 3;
+
+/** What the window says: the date (or the days of use left, as the bar does), and whether these are the last days. */
+export type FreePopup = { deadline: string; daysLeft: null; last: boolean } | { deadline: null; daysLeft: number; last: boolean };
+
+/**
+ * Whether the friendly note opens as a window as well, over the page that just opened: once, the first time this PC
+ * shows the note, and once a day on the last 3 days. The bar is easy to pass over for a month, and what follows it is a
+ * shop that can't sell. Only where the bar shows its note (so: the admin, not on the Plans page, not on a day it was
+ * put away), and never on the till, where it would stand in the way of a sale. View only has its bar on every page.
+ */
+export function freeRegistrationPopup(
+  registration: FreeRegistrationView | null | undefined,
+  o: { admin: boolean; page: string; today: string; hiddenOn: string | null; shownOn: string | null }
+): FreePopup | null {
+  if (o.page === 'pos') return null;
+  const bar = freeRegistrationBar(registration, { ...o, companyLimit: false });
+  if (bar?.kind !== 'notice' && bar?.kind !== 'noticeDays') return null;
+  const left = bar.kind === 'noticeDays' ? bar.daysLeft : daysBetween(o.today, bar.deadline) + 1;
+  const last = left <= POPUP_LAST_DAYS;
+  if (o.shownOn !== null && (!last || o.shownOn === o.today)) return null;
+  return bar.kind === 'noticeDays' ? { deadline: null, daysLeft: bar.daysLeft, last } : { deadline: bar.deadline, daysLeft: null, last };
+}
+
 /** The days of use left while the PC's date only warns: a whole number from 1, else none is shown. */
 export function clockDaysLeft(registration: Pick<FreeRegistrationView, 'clockDaysLeft'>): number | null {
   return daysOf(registration.clockDaysLeft);
@@ -125,6 +151,33 @@ export function noticeHiddenOn(): string | null {
 }
 export function hideNoticeFor(day: string): void {
   try { localStorage.setItem(HIDDEN_KEY, day); } catch { /* shown again next time */ }
+}
+
+const POPUP_KEY = 'qasa.freeRegistration.popup';
+/** kept here too: where nothing can be stored the window still opens once, not on every page */
+let popupDay: string | null = null;
+/** The last day somebody saw the window and closed it on this PC, or null when nobody did. */
+export function popupShownOn(): string | null {
+  // (what this run of the app knows comes first: a full storage may still hold an older day)
+  if (popupDay !== null) return popupDay;
+  try { return localStorage.getItem(POPUP_KEY); } catch { return null; }
+}
+export function notePopupShown(day: string): void {
+  popupDay = day;
+  try { localStorage.setItem(POPUP_KEY, day); } catch { /* popupDay holds it until the app closes */ }
+}
+
+/**
+ * "Register with Google" was pressed in the window: the card on the Plans page starts by itself when it opens, within
+ * a few seconds of the press (a page that kept the person where they were must not start it later on).
+ */
+const BEGIN_WITHIN_MS = 10_000;
+let beginPressed = 0;
+export function askCardToBegin(now = Date.now()): void { beginPressed = now; }
+export function takeCardBegin(now = Date.now()): boolean {
+  const fresh = beginPressed > 0 && now >= beginPressed && now - beginPressed < BEGIN_WITHIN_MS;
+  beginPressed = 0;
+  return fresh;
 }
 
 /** The registration text out of what was pasted or read from a file: at most what the server takes. */

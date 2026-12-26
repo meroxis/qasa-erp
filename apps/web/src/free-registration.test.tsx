@@ -4,7 +4,8 @@ import { makeI18n, type Key } from './i18n.ts';
 import { asksBusinessType } from './industry/CompanyViewOnly.tsx';
 import { FREE_REGISTRATION_TEXT } from './i18n/free-registration.ts';
 import {
-  clockDaysLeft, freeRegistrationBar, isCheckCode, isOfflineRegistrationUrl, isRegistrationUrl, nextAskMs, showsRegistrationCard, stillWaiting, type FreeRegistrationView
+  askCardToBegin, clockDaysLeft, freeRegistrationBar, freeRegistrationPopup, isCheckCode, isOfflineRegistrationUrl, isRegistrationUrl, nextAskMs, notePopupShown, popupShownOn,
+  showsRegistrationCard, stillWaiting, takeCardBegin, type FreeRegistrationView
 } from './industry/free-registration.ts';
 
 // The Free plan's registration of this PC on the screens: which bar shows (never two), what the Plans page's card
@@ -35,6 +36,61 @@ it('shows the friendly note with the date to the admin, away from the Plans page
   expect(freeRegistrationBar(notice, { ...at, hiddenOn: '2027-02-28' })).toEqual({ kind: 'notice', deadline: '2027-03-10' });
   expect(freeRegistrationBar(view({ state: 'unchecked', problem: 'clock' }), at)).toEqual({ kind: 'clock', daysLeft: null });
   expect(freeRegistrationBar(view({ state: 'unchecked', problem: 'clock' }), { ...at, hiddenOn: '2027-03-01' })).toBeNull();
+});
+
+it('opens the note as a window once, the first time it shows, and once a day on the last 3 days', () => {
+  const notice = view({ state: 'notice', deadline: '2027-03-31', noticeFrom: '2027-03-01' });
+  const o = { admin: true, page: 'home', today: '2027-03-01', hiddenOn: null, shownOn: null };
+  expect(freeRegistrationPopup(notice, o)).toEqual({ deadline: '2027-03-31', daysLeft: null, last: false });
+  // every day of the 31, opened once on each day the app is used: which days show it
+  const days: string[] = [];
+  let shownOn: string | null = null;
+  for (let day = 1; day <= 31; day += 1) {
+    const today = `2027-03-${String(day).padStart(2, '0')}`;
+    for (const page of ['home', 'invoices', 'home']) {
+      if (freeRegistrationPopup(notice, { ...o, today, page, shownOn })) { days.push(today); shownOn = today; }
+    }
+  }
+  expect(days).toEqual(['2027-03-01', '2027-03-29', '2027-03-30', '2027-03-31']);
+  expect(freeRegistrationPopup(notice, { ...o, today: '2027-03-29', shownOn: '2027-03-01' })).toEqual({ deadline: '2027-03-31', daysLeft: null, last: true });
+  // first shown on one of the last days: not twice on that day
+  expect(freeRegistrationPopup(notice, { ...o, today: '2027-03-30', shownOn: '2027-03-30' })).toBeNull();
+  // the days of use left decide where they are what is shown
+  expect(freeRegistrationPopup(view({ state: 'notice', deadline: '2027-03-31', useDaysLeft: 3 }), { ...o, shownOn: '2027-02-20' })).toEqual({ deadline: null, daysLeft: 3, last: true });
+  expect(freeRegistrationPopup(view({ state: 'notice', deadline: '2027-03-31', useDaysLeft: 4 }), { ...o, shownOn: '2027-02-20' })).toBeNull();
+});
+
+it('never opens that window on the till, for anybody but the admin, on the Plans page, on a day the note was put away, or without a note', () => {
+  const o = { admin: true, page: 'home', today: '2027-03-09', hiddenOn: null, shownOn: null };
+  const notice = view({ state: 'notice' });
+  expect(freeRegistrationPopup(notice, o)).not.toBeNull();
+  for (const not of [{ page: 'pos' }, { page: 'plans' }, { admin: false }, { hiddenOn: '2027-03-09' }]) expect(freeRegistrationPopup(notice, { ...o, ...not }), JSON.stringify(not)).toBeNull();
+  for (const state of ['off', 'registered', 'not_needed', 'early'] as const) expect(freeRegistrationPopup(view({ state }), o), state).toBeNull();
+  // view only and an open shift have their own bars, on every page; a wrong date and a PC that can't be told are no reason to register now
+  for (const patch of [{ state: 'due', viewOnly: true }, { state: 'due', shiftOpenUntil: '2027-03-12T00:00:00.000Z' }, { state: 'unchecked', problem: 'clock', clockDaysLeft: 2 }, { state: 'unchecked', problem: 'pc', pcDaysLeft: 2 }] as const) {
+    expect(freeRegistrationPopup(view(patch), o), JSON.stringify(patch)).toBeNull();
+  }
+  expect(freeRegistrationPopup(undefined, o)).toBeNull();
+});
+
+it('remembers that the window was shown even where nothing can be stored, and starts the card only right after the press', () => {
+  // (no localStorage in this test at all: the day is still held until the app closes)
+  expect(popupShownOn()).toBeNull();
+  notePopupShown('2027-03-01');
+  expect(popupShownOn()).toBe('2027-03-01');
+  // a full storage that still holds an older day does not bring it back on every page
+  vi.stubGlobal('localStorage', { getItem: () => '2027-02-01', setItem: () => { throw new Error('full'); } });
+  notePopupShown('2027-03-02');
+  expect(popupShownOn()).toBe('2027-03-02');
+  vi.unstubAllGlobals();
+  expect(takeCardBegin()).toBe(false);
+  askCardToBegin(1_000);
+  expect(takeCardBegin(1_500)).toBe(true);
+  // once only, and not minutes later on another visit to the page
+  expect(takeCardBegin(1_600)).toBe(false);
+  askCardToBegin(1_000);
+  expect(takeCardBegin(60_000)).toBe(false);
+  expect(takeCardBegin(1_500)).toBe(false);
 });
 
 it('shows the note on every day of a company that already had books: from the first day, not the last 20', () => {
@@ -190,18 +246,19 @@ vi.mock('./i18n.ts', async (original) => {
   return { ...real, useI18n: () => real.makeI18n('en', 'western', () => {}, () => {}) };
 });
 vi.mock('./components.tsx', () => ({
-  ErrorBox: 'ErrorBox', Icon: 'Icon', useToast: () => () => {},
+  ErrorBox: 'ErrorBox', Icon: 'Icon', Modal: 'Modal', useToast: () => () => {},
   useData: () => ({ plan: shown.plan, permissions: shown.permissions, reloadPlan: async () => {} }),
   useLoad: () => ({ data: { viewOnly: shown.companyLimit } })
 }));
-vi.mock('./router.ts', () => ({ href: (s: string) => `#/${s}` }));
+const went = vi.hoisted(() => [] as string[]);
+vi.mock('./router.ts', () => ({ href: (s: string) => `#/${s}`, go: (s: string) => { went.push(s); } }));
 vi.mock('./industry/companies-api.ts', () => ({ canSwitchCompanies: () => true, companiesApi: { state: async () => ({ viewOnly: false }) } }));
 vi.mock('./industry/free-registration.ts', async (original) => ({
   ...(await original<typeof import('./industry/free-registration.ts')>()), noticeHiddenOn: () => shown.hiddenOn, hideNoticeFor: () => {}
 }));
 vi.mock('@qasa/core', async (original) => ({ ...(await original<typeof import('@qasa/core')>()), todayIso: () => '2027-03-01' }));
 
-const { FreeRegistrationBar, FreeRegistrationCard } = await import('./industry/FreeRegistration.tsx');
+const { FreeRegistrationBar, FreeRegistrationCard, FreeRegistrationWindow } = await import('./industry/FreeRegistration.tsx');
 
 type Node = ReactElement<Record<string, unknown>>;
 function flatten(value: unknown): Node[] {
@@ -310,6 +367,33 @@ it('the bar: the note has the date and can be put away for the day', () => {
   expect(FreeRegistrationBar({ admin: false, page: 'home' })).toBeNull();
   shown.plan = planWith({ state: 'early' });
   expect(FreeRegistrationBar({ admin: true, page: 'home' })).toBeNull();
+});
+
+it('the window: the date, "Register with Google" that goes on to the card by itself, and "Later"', () => {
+  let closed = 0;
+  const nodes = flatten(FreeRegistrationWindow({ popup: { deadline: '2027-03-31', daysLeft: null, last: false }, onClose: () => { closed += 1; } }));
+  expect(nodes[0]!.props.title).toBe('Register this PC, free');
+  expect(text(nodes)).toContain('Please register by');
+  expect(text(nodes)).toContain('Nothing is ever deleted');
+  // what is sent is said before the button is pressed, as on the card
+  expect(text(nodes)).toContain('hashed id of this PC');
+  // a press beside it does not close it: it opens by itself, maybe under a click
+  expect(nodes[0]!.props.stay).toBe(true);
+  const buttons = nodes.filter((n) => n.type === 'button');
+  expect(buttons).toHaveLength(2);
+  // the second click of a double click on what was there before: nothing is pressed
+  for (const b of buttons) (b.props.onClick as () => void)();
+  expect([closed, went.length, takeCardBegin()]).toEqual([0, 0, false]);
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 600);
+  expect(text(buttons)).toContain('Later');
+  (buttons[1]!.props.onClick as () => void)();
+  expect([closed, went.length, takeCardBegin()]).toEqual([1, 0, false]);
+  (buttons[0]!.props.onClick as () => void)();
+  expect([closed, went, takeCardBegin()]).toEqual([2, ['plans'], true]);
+  clock.mockRestore();
+  // on the last days in the warning's colour; with the days of use left where those count
+  expect(flatten(FreeRegistrationWindow({ popup: { deadline: '2027-03-31', daysLeft: null, last: true }, onClose: () => {} })).some((n) => n.props.className === 'alert warn')).toBe(true);
+  expect(text(flatten(FreeRegistrationWindow({ popup: { deadline: null, daysLeft: 2, last: true }, onClose: () => {} })))).toContain('Days of use left: 2');
 });
 
 it('says the days of use left instead of the date when they will run out before it', () => {

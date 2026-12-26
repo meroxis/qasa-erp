@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { todayIso } from '@qasa/core';
 import { ApiError, PLAN_CHANGED_EVENT } from '../api.ts';
-import { ErrorBox, Icon, useData, useLoad, useToast } from '../components.tsx';
+import { ErrorBox, Icon, Modal, useData, useLoad, useToast } from '../components.tsx';
 import { useI18n, type Key } from '../i18n.ts';
-import { href } from '../router.ts';
+import { go, href } from '../router.ts';
 import { canSwitchCompanies, companiesApi } from './companies-api.ts';
 import { encodeQr, qrSvgPath } from './qr.ts';
 import {
-  clockDaysLeft, daysOf, freeRegistrationApi, freeRegistrationBar, hideNoticeFor, isCheckCode, isOfflineRegistrationUrl, isRegistrationUrl, MAX_DOCUMENT, nextAskMs, noticeHiddenOn,
-  showsRegistrationCard, stillWaiting, type ClaimState, type StartAnswer
+  askCardToBegin, clockDaysLeft, daysOf, freeRegistrationApi, freeRegistrationBar, freeRegistrationPopup, hideNoticeFor, isCheckCode, isOfflineRegistrationUrl, isRegistrationUrl,
+  MAX_DOCUMENT, nextAskMs, notePopupShown, noticeHiddenOn, popupShownOn, showsRegistrationCard, stillWaiting, takeCardBegin, type ClaimState, type FreePopup, type StartAnswer
 } from './free-registration.ts';
 
 /** What the card says when the waiting stopped without a registration. */
@@ -72,6 +72,13 @@ export function FreeRegistrationCard() {
   }, [started]);
   // the card closed while it waited (another page, the window): the secret is forgotten
   useEffect(() => () => { if (waiting.current) void freeRegistrationApi.cancel().catch(() => {}); }, []);
+  // "Register with Google" was pressed in the window over another page: this card goes on from there
+  useEffect(() => {
+    if (!takeCardBegin() || !admin || !registration || !showsRegistrationCard(registration) || registration.state === 'registered' || registration.problem === 'pc') return;
+    document.getElementById('free-registration')?.scrollIntoView({ block: 'nearest' });
+    void begin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!registration || !showsRegistrationCard(registration)) return null;
 
@@ -156,6 +163,7 @@ export function FreeRegistrationCard() {
       {admin && started && (
         <div className="alert info stack" role="status" aria-live="polite">
           <strong>{t(note === 'offline' ? 'fr_offlineWait' : 'fr_waiting')}</strong>
+          <span>{t('fr_googleHint')}</span>
           <div className="row" style={{ gap: 12, alignItems: 'baseline' }}>
             <span>{t('fr_check')}</span>
             <strong className="ltr num" style={{ fontSize: 26, letterSpacing: 2 }}>{started.check}</strong>
@@ -321,5 +329,70 @@ export function FreeRegistrationBar({ admin, page }: { admin: boolean; page: str
       {(bar.kind !== 'clock' || bar.daysLeft !== null) && register}
       {later}
     </div>
+  );
+}
+
+/**
+ * The note as a window (free-registration.ts decides when): it opens as a page opens and never over one in use, so it
+ * can't come between somebody and what they are typing. `ready`: no other window of the app's start is open or about
+ * to be ("What's new" after an update, the welcome tour, the first question). The bar stays, whatever is pressed here.
+ */
+export function FreeRegistrationPopup({ admin, page, route, ready }: { admin: boolean; page: string; route: string; ready: boolean }) {
+  const { plan } = useData();
+  const registration = plan?.freeRegistration;
+  const loaded = !!registration;
+  const [open, setOpen] = useState<{ route: string; popup: FreePopup } | null>(null);
+  useEffect(() => {
+    const today = todayIso();
+    const popup = ready ? freeRegistrationPopup(registration, { admin, page, today, hiddenOn: noticeHiddenOn(), shownOn: popupShownOn() }) : null;
+    setOpen(popup && { route, popup });
+    // as a page opens, or once the app has started; not when the plan is read again under a page in use
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, loaded, route]);
+  if (!open || open.route !== route || registration?.state !== 'notice') return null;
+  // noted as shown when somebody closes it, not when it opens: a window the app moved on from was not read
+  return <FreeRegistrationWindow popup={open.popup} onClose={() => { notePopupShown(todayIso()); setOpen(null); }} />;
+}
+
+/** Windows' own time for a double click. */
+const NOT_MEANT_MS = 500;
+
+export function FreeRegistrationWindow({ popup, onClose }: { popup: FreePopup; onClose(): void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const box = useRef<HTMLDivElement>(null);
+  const openedAt = useRef(performance.now());
+  // The window takes the keyboard, on no button (a barcode reader's Enter must not press one), and holds it while it is
+  // open: a page still loading behind it may put the cursor in its search box. That box gets it back afterwards.
+  useEffect(() => {
+    let back = document.activeElement;
+    const hold = (e: FocusEvent) => {
+      if (!(e.target instanceof HTMLElement) || box.current?.closest('.modal')?.contains(e.target)) return;
+      back = e.target;
+      box.current?.focus();
+    };
+    box.current?.focus();
+    document.addEventListener('focusin', hold);
+    return () => {
+      document.removeEventListener('focusin', hold);
+      if (back instanceof HTMLElement && back.isConnected) back.focus();
+    };
+  }, []);
+  // the second click of a double click on what was here before (What's new's button, a menu row) presses nothing
+  const meant = (then: () => void) => () => { if (performance.now() - openedAt.current >= NOT_MEANT_MS) then(); };
+  return (
+    <Modal title={t('fr_title')} onClose={onClose} stay>
+      <div className="stack" ref={box} tabIndex={-1} style={{ outline: 'none' }}>
+        <p style={{ margin: 0 }}>{t('fr_popupIntro')}</p>
+        <div className={'alert ' + (popup.last ? 'warn' : 'info')}>
+          {popup.deadline !== null ? t('fr_deadline', { d: i18n.date(popup.deadline) }) : t('fr_deadlineDays', { n: popup.daysLeft })}
+        </div>
+        <div className="row">
+          <button type="button" className="btn primary" onClick={meant(() => { askCardToBegin(); onClose(); go('plans'); })}><Icon name="star" size={16} />{t('fr_google')}</button>
+          <button type="button" className="btn ghost" onClick={meant(onClose)}>{t('fr_popupLater')}</button>
+        </div>
+        <p className="muted small" style={{ margin: 0 }}>{t('fr_sent')}</p>
+      </div>
+    </Modal>
   );
 }

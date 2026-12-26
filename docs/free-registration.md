@@ -28,6 +28,13 @@ from the source code and phones are never asked.
 
 A free month started later is never cut short. The notice is one bar, closable for the day (it is back the next day).
 
+The admin also gets the notice as a window (`freeRegistrationPopup`, `FreeRegistrationPopup`): once, the first time the
+PC shows the notice, and once a day on the last 3 days, the last day included. It opens as a page opens and never over a
+page in use, never on the till or the Plans page, and only after the other windows of the app's start (What's new after
+an update, the first question, the welcome tour) are closed. "Register with Google" in it opens the Plans page, whose
+card then starts by itself. It counts as shown when somebody closes it, and only its buttons and Esc close it. The bar
+stays whatever is pressed. View only and an open till shift have their bar only.
+
 ## The first day, and why deleting records gives no new days
 
 The first day is kept in three places, and the earliest one counts:

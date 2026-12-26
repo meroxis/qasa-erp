@@ -349,7 +349,8 @@ passes. The commands and every check of the first two steps are in the detailed 
    - The run is green, https://github.com/meroxis/qasa-erp/releases/latest leads to 2.0.3, its `latest.yml` says
      `version: 2.0.3`, and `Qasa-ERP-Setup.exe` is there.
    - On a test PC with 2.0.2 and a few records on the Free plan: it updates itself, What's new opens with the
-     registration, the bar shows a day 30 days ahead, and a sale still saves. On one with a paid licence: no bar.
+     registration, after it the window "Register this PC, free" opens once, the bar shows a day 30 days ahead, and a sale
+     still saves. On one with a paid licence: no window and no bar.
    - Look at the portal on the first evening: registrations arrive in Admin → Free plan PCs, and its error log is quiet.
 5. **The Store** gets the 2.0.3 `microsoft-store-package` artifact, with the 2.0.3 "What's new", the changed description
    and the changed last feature of the three languages, and the changed notes for certification, all from

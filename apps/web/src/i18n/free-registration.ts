@@ -142,6 +142,13 @@ export const FREE_REGISTRATION_TEXT = {
   ],
   fr_barRegister: ['سجّل هذا الحاسوب', 'Register this PC', 'ئەم کۆمپیوتەرە تۆمار بکە'],
   fr_later: ['ذكّرني غداً', 'Remind me tomorrow', 'سبەینێ بیرم بخەرەوە'],
+  // the same note as a window: once at first, and on each of the last 3 days
+  fr_popupIntro: [
+    'تحتاج الخطة المجانية إلى تسجيل هذا الحاسوب مرة واحدة. التسجيل مجاني ويستغرق دقيقة.',
+    'The Free plan needs this PC registered once. It is free and takes a minute.',
+    'پلانی بەخۆڕایی پێویستی بە یەک جار تۆمارکردنی ئەم کۆمپیوتەرە هەیە. تۆمارکردن بەخۆڕاییە و خولەکێک دەخایەنێت.'
+  ],
+  fr_popupLater: ['لاحقاً', 'Later', 'دواتر'],
   fr_barViewOnly: ['هذه الشركة للعرض فقط حتى يُسجَّل هذا الحاسوب.', 'This company is view only until this PC is registered.', 'ئەم کۆمپانیایە تەنها بۆ بینینە تا ئەم کۆمپیوتەرە تۆمار دەکرێت.'],
   fr_barViewOnlyText: [
     'التسجيل مجاني ويستغرق دقيقة. كل سجلاتك هنا: يمكنك عرضها وطباعتها وتصديرها ونسخها احتياطياً. وإن اشتريت مفتاح ترخيص ففعّله من «الخطط».',

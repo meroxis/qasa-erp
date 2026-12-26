@@ -19,7 +19,7 @@ import { CommandPalette } from './industry/CommandPalette.tsx';
 import { Tour, TOUR_EVENT, tourDone } from './industry/Tour.tsx';
 import { UpdateBanner } from './industry/UpdateBanner.tsx';
 import { CompanyViewOnlyBanner, FirstBusinessQuestion } from './industry/CompanyViewOnly.tsx';
-import { FreeRegistrationBar } from './industry/FreeRegistration.tsx';
+import { FreeRegistrationBar, FreeRegistrationPopup } from './industry/FreeRegistration.tsx';
 import { WhatsNewAfterUpdate } from './industry/WhatsNew.tsx';
 import { RemoteSupportFromMenu } from './industry/RemoteSupport.tsx';
 import { BackupNoticeBar } from './industry/BackupNotice.tsx';
@@ -240,6 +240,9 @@ export function App() {
     if (tourReady && (routePage === '' || routePage === 'home') && !tourDone(favUser)) setTouring(true);
     // only when the company becomes ready or the person changes, not on every page
   }, [tourReady, favUser]);
+  // one window at a time as the app starts: What's new after an update, the first question, the tour, and only then another
+  const [newsSettled, setNewsSettled] = useState(false);
+  const startWindowsDone = tourReady && newsSettled && !touring && !((routePage === '' || routePage === 'home') && !tourDone(favUser));
   // the page reloads its data when the branch picked in the topbar changes
   const [branchKey, setBranchKey] = useState(0);
   useEffect(() => {
@@ -1000,7 +1003,9 @@ export function App() {
               <CompanyViewOnlyBanner plan={plan?.plan} />
               {/* the Free plan's registration of this PC: one bar at most, and none where the company limit's bar shows */}
               {import.meta.env.MODE !== 'demo' && <FreeRegistrationBar admin={isAdmin} page={page ?? ''} />}
-              <WhatsNewAfterUpdate />
+              <WhatsNewAfterUpdate onSettled={() => setNewsSettled(true)} />
+              {/* the same note as a window: once at first and on the last 3 days, never over the till */}
+              {import.meta.env.MODE !== 'demo' && <FreeRegistrationPopup admin={isAdmin} page={page ?? ''} route={route.join('/')} ready={startWindowsDone} />}
               <RemoteSupportFromMenu />
               <PrintNotices />
               <main className="content">

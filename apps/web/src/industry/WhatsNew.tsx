@@ -142,24 +142,28 @@ export function WhatsNewDialog({ version, versions, onClose }: { version: string
   );
 }
 
-/** Asks the Windows app once at the start; shows the dialog when this is the first start after an update. */
-export function WhatsNewAfterUpdate() {
+/**
+ * Asks the Windows app once at the start; shows the dialog when this is the first start after an update. `onSettled`:
+ * nothing to show, or it was read and closed, so another window of the app's start may open.
+ */
+export function WhatsNewAfterUpdate({ onSettled }: { onSettled?(): void } = {}) {
   const [versions, setVersions] = useState<string[] | null>(null);
   useEffect(() => {
     const d = desktop();
-    if (!d?.whatsNew) return;
+    if (!d?.whatsNew) { onSettled?.(); return; }
     let live = true;
     d.whatsNew().then((w) => {
-      if (!live || !w?.previous || w.current !== APP_VERSION) return;
+      if (!live) return;
+      if (!w?.previous || w.current !== APP_VERSION) { onSettled?.(); return; }
       const since = versionsSince(w.previous, w.current);
       // no notes in this build for any of them: nothing to show, and nothing to ask again
-      if (!since.length) { void d.whatsNewSeen?.(); return; }
+      if (!since.length) { void d.whatsNewSeen?.(); onSettled?.(); return; }
       setVersions(since);
-    }, () => {});
+    }, () => { if (live) onSettled?.(); });
     return () => { live = false; };
   }, []);
   if (!versions) return null;
-  return <WhatsNewDialog version={APP_VERSION} versions={versions} onClose={() => { setVersions(null); void desktop()?.whatsNewSeen?.(); }} />;
+  return <WhatsNewDialog version={APP_VERSION} versions={versions} onClose={() => { setVersions(null); void desktop()?.whatsNewSeen?.(); onSettled?.(); }} />;
 }
 
 /** Settings → About: the notes of this version, again. */

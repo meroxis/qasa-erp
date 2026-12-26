@@ -247,7 +247,8 @@ export function typeName(type: EntryType, i18n: I18n): string {
   return type === 'closing' ? i18n.t('closingEntry') : i18n.t(type);
 }
 
-export function Modal({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
+/** `stay`: a press beside the window does not close it (one that opens by itself, where a click may already be under way). */
+export function Modal({ title, onClose, stay = false, children }: { title: string; onClose(): void; stay?: boolean; children: ReactNode }) {
   const id = useId();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -255,7 +256,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose(): 
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="backdrop" onMouseDown={(e) => { if (e.target !== e.currentTarget) return; if (stay) e.preventDefault(); /* the keyboard stays on the window too */ else onClose(); }}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby={id}>
         <h3 id={id}>{title}</h3>
         {children}
