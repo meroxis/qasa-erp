@@ -3,12 +3,13 @@ import { readFileSync } from 'node:fs';
 import { licenceUrl, needsCredit, pictureCredit } from '@qasa/core';
 import { splitAuthor, withAuthor } from './media.ts';
 import {
-  commonsLicence, commonsSearchUrl, htmlToText, imageSize, LIBRARY_HOSTS, openverseLicence, openverseSearchUrl, readCommonsAnswer, readOpenverseAnswer, searchWords
+  commonsLicence, commonsSearchUrl, COMMONS_TEMPLATES, htmlToText, imageSize, LIBRARY_HOSTS, openverseLicence, openverseSearchUrl, readCommonsAnswer, readOpenverseAnswer, searchWords
 } from './picture-library.ts';
 
 // The answers are the ones recorded in fixtures/item-pictures (see its README); nothing here talks to the internet.
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/item-pictures/${name}`, import.meta.url), 'utf8');
 const TEA = fixture('commons-tea.json');
+const OLD_THINGS = fixture('commons-old-things.json');
 const PIPE = fixture('openverse-copper-pipe.json');
 const meta = (fields: Record<string, unknown>) => Object.fromEntries(Object.entries(fields).map(([k, value]) => [k, { value }]));
 
@@ -35,12 +36,33 @@ describe('what Wikimedia Commons answered', () => {
     for (const out of ['share alike', 'without an author', 'Tea seller']) expect(titles).not.toContain(out);
   });
 
+  it('a photo of an old thing is left out when “Public domain” may speak of the thing: only what its maker gave away is offered', () => {
+    // all four say "pd", "Public domain" and "not copyrighted"; the first photo is really CC BY-SA 4.0 (its page says
+    // so in a template alone), the second asks for its author's name, of the third nobody says who made the photo
+    const files = (JSON.parse(OLD_THINGS) as { query: { pages: { imageinfo: { extmetadata: Record<string, { value: string }> }[] }[] } }).query.pages;
+    expect(files.map((p) => p.imageinfo[0]!.extmetadata.License!.value)).toEqual(['pd', 'pd', 'pd', 'pd']);
+    expect(files.map((p) => p.imageinfo[0]!.extmetadata.LicenseUrl)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(readCommonsAnswer(200, OLD_THINGS)).toEqual({ kind: 'pictures', pictures: [expect.objectContaining({ title: 'Tea glass, given away', licence: 'Public domain', author: 'Las' })] });
+  });
+
+  it('an answer without the templates of the pages, or one cut short, offers nothing: a licence it leaves out is not missed', () => {
+    const answer = JSON.parse(TEA) as { batchcomplete?: boolean; query: { pages: { templates?: unknown }[] } };
+    for (const templates of [undefined, null, [], {}, [null], [{ title: 'Template:Cc-by-sa-layout' }], [{ title: 'Cc-by-layout-x' }]]) {
+      const without = { ...answer, query: { pages: answer.query.pages.map((p) => ({ ...p, templates })) } };
+      expect(readCommonsAnswer(200, JSON.stringify(without)), JSON.stringify(templates)).toEqual({ kind: 'pictures', pictures: [] });
+    }
+    // their search gave up after a while, or a list goes on elsewhere: asked again later, never "nothing found"
+    delete answer.batchcomplete;
+    expect(readCommonsAnswer(200, JSON.stringify(answer))).toEqual({ kind: 'busy' });
+    expect(readCommonsAnswer(200, '{"continue":{"gsroffset":20,"continue":"gsroffset||"}}')).toEqual({ kind: 'busy' });
+  });
+
   it('“too busy” comes as an ordinary answer and is not taken for “nothing found”', () => {
     expect(readCommonsAnswer(200, fixture('commons-too-busy.json'))).toEqual({ kind: 'busy' });
     expect(readCommonsAnswer(429, '')).toEqual({ kind: 'busy' });
     expect(readCommonsAnswer(503, '<html>')).toEqual({ kind: 'busy' });
     expect(readCommonsAnswer(200, '{"batchcomplete":true}')).toEqual({ kind: 'pictures', pictures: [] });
-    for (const bad of ['', '<html>', '[]', 'null', '{"query":{"pages":{}}}', '{"error":{"code":"badvalue"}}']) expect(readCommonsAnswer(200, bad), bad).toEqual({ kind: 'unreadable' });
+    for (const bad of ['', '<html>', '[]', 'null', '{"batchcomplete":true,"query":{"pages":{}}}', '{"error":{"code":"badvalue"}}']) expect(readCommonsAnswer(200, bad), bad).toEqual({ kind: 'unreadable' });
     expect(readCommonsAnswer(500, TEA)).toEqual({ kind: 'unreadable' });
   });
 
@@ -67,14 +89,33 @@ describe('which licences may be used (a list of what may, never of what may not)
   const by4 = { License: 'cc-by-4.0', LicenseShortName: 'CC BY 4.0', LicenseUrl: 'https://creativecommons.org/licenses/by/4.0', Copyrighted: 'True', Restrictions: '' };
   const cc0 = { License: 'cc0', LicenseShortName: 'CC0', LicenseUrl: 'http://creativecommons.org/publicdomain/zero/1.0/deed.en', Copyrighted: 'True' };
   const pd = { License: 'pd', LicenseShortName: 'Public domain', Copyrighted: 'False' };
+  /** the fields alone, on a page whose templates bear out whatever they say */
+  const ofFields = (fields: Record<string, unknown>) => {
+    const licence = String(fields.License ?? '');
+    return commonsLicence(meta(fields), new Set([licence.startsWith('cc0') ? 'Cc-zero' : /^(pd|cc-pd)/.test(licence) ? 'PD-self' : 'Cc-by-layout']));
+  };
 
   it('CC BY of any version, CC0 and the public domain', () => {
-    expect(commonsLicence(meta(by4))).toBe('CC BY 4.0');
-    expect(commonsLicence(meta({ ...by4, License: 'cc-by-3.0-de', LicenseShortName: 'CC BY 3.0 de', LicenseUrl: 'https://creativecommons.org/licenses/by/3.0/de/deed.en' }))).toBe('CC BY 3.0 de');
-    for (const v of ['1.0', '2.0', '2.5', '3.0']) expect(commonsLicence(meta({ ...by4, License: `cc-by-${v}`, LicenseShortName: `CC BY ${v}`, LicenseUrl: `https://creativecommons.org/licenses/by/${v}/` }))).toBe(`CC BY ${v}`);
-    expect(commonsLicence(meta(cc0))).toBe('CC0 1.0');
-    expect(commonsLicence(meta(pd))).toBe('Public domain');
-    expect(commonsLicence(meta({ ...pd, License: 'pd-self' }))).toBe('Public domain');
+    expect(ofFields(by4)).toBe('CC BY 4.0');
+    expect(ofFields({ ...by4, License: 'cc-by-3.0-de', LicenseShortName: 'CC BY 3.0 de', LicenseUrl: 'https://creativecommons.org/licenses/by/3.0/de/deed.en' })).toBe('CC BY 3.0 de');
+    for (const v of ['1.0', '2.0', '2.5', '3.0']) expect(ofFields({ ...by4, License: `cc-by-${v}`, LicenseShortName: `CC BY ${v}`, LicenseUrl: `https://creativecommons.org/licenses/by/${v}/` })).toBe(`CC BY ${v}`);
+    expect(ofFields(cc0)).toBe('CC0 1.0');
+    expect(ofFields(pd)).toBe('Public domain');
+    expect(ofFields({ ...pd, License: 'pd-self' })).toBe('Public domain');
+    expect(ofFields({ ...pd, LicenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/deed.en' })).toBe('Public domain');
+  });
+
+  it('the templates of the page must bear the fields out, and any that names another licence or a photo of a thing ends it', () => {
+    const from = (fields: Record<string, unknown>, ...templates: string[]) => commonsLicence(meta(fields), new Set(templates));
+    expect(from(by4, 'Cc-by-layout')).toBe('CC BY 4.0');
+    expect(from(cc0, 'Cc-zero')).toBe('CC0 1.0');
+    for (const given of ['PD-self', 'PD-user', 'PD-author', 'PD-USGov', 'PD-USGov-USDA']) expect(from(pd, given), given).toBe('Public domain');
+    for (const [fields, right] of [[by4, 'Cc-by-layout'], [cc0, 'Cc-zero'], [pd, 'PD-self']] as const) {
+      expect(from(fields)).toBeNull();
+      for (const other of ['Cc-by-sa-layout', 'GFDL', 'FAL', 'Attribution only license', 'Art Photo', 'Licensed-PD-Art', 'Licensed-FOP']) expect(from(fields, right, other), `${right} + ${other}`).toBeNull();
+    }
+    // the words of one licence on the page of another
+    for (const wrong of [from(by4, 'Cc-zero'), from(cc0, 'Cc-by-layout'), from(cc0, 'Cc-zero', 'Cc-by-layout'), from(pd, 'Cc-by-layout'), from(pd, 'PD-self', 'Cc-by-layout'), from(pd, 'PD-old-100'), from(pd, 'Cc-zero')]) expect(wrong).toBeNull();
   });
 
   it('nothing else: share alike, non-commercial, no derivatives, GFDL, fair use, unknown, missing, or fields that disagree', () => {
@@ -89,10 +130,12 @@ describe('which licences may be used (a list of what may, never of what may not)
       { License: 'gfdl', LicenseShortName: 'GFDL', Copyrighted: 'True' }, { License: 'fal', LicenseShortName: 'FAL', Copyrighted: 'True' },
       { ...by4, NonFree: 'true' }, { ...pd, NonFree: true }, { License: 'fair use', LicenseShortName: 'Fair use', NonFree: 'true' },
       { ...pd, Copyrighted: 'True' }, { ...pd, LicenseShortName: 'Public domain in the United States only' }, { License: 'pdq', LicenseShortName: 'Public domain', Copyrighted: 'False' },
-      { ...cc0, LicenseUrl: 'https://creativecommons.org/licenses/by-nc/4.0' }, { ...by4, Restrictions: 'personality' }, { ...by4, Restrictions: 'trademarked|insignia' }, { ...pd, Restrictions: 'nazi' }
+      { ...cc0, LicenseUrl: 'https://creativecommons.org/licenses/by-nc/4.0' }, { ...by4, Restrictions: 'personality' }, { ...by4, Restrictions: 'trademarked|insignia' }, { ...pd, Restrictions: 'nazi' },
+      // "public domain" beside the address of a licence
+      { ...pd, LicenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0' }, { ...pd, LicenseUrl: 'https://creativecommons.org/licenses/by/4.0' }, { ...pd, LicenseUrl: 'https://example.org/licence' }
     ];
-    for (const fields of no) expect(commonsLicence(meta(fields)), JSON.stringify(fields)).toBeNull();
-    expect(commonsLicence(meta({ ...by4, Restrictions: 'trademarked' }))).toBe('CC BY 4.0');
+    for (const fields of no) expect(ofFields(fields), JSON.stringify(fields)).toBeNull();
+    expect(ofFields({ ...by4, Restrictions: 'trademarked' })).toBe('CC BY 4.0');
   });
 
   it('Openverse’s three fields must say the same', () => {
@@ -147,10 +190,29 @@ describe('the words, and what is asked', () => {
     for (const none of ['', '   ', '6291041500213', '0750 123 4567', '٢٥٠٠٠', '---', '5 x']) expect(searchWords(none), none).toBeNull();
   });
 
+  it('a long number is taken out of the words, also out of the word it is written onto; a size stays; the shop’s own shorter codes go too', () => {
+    // a shop's own barcode scanned into the words, and the same in Arabic and Kurdish digits
+    for (const text of ['tea2000000000015', 'Tea 2000000000015', 'tea٢٠٠٠٠٠٠٠٠٠٠١٥', 'tea ۲۰۰۰۰۰۰۰۰۰۰۱۵', '2100017tea', 'tea-1234567']) expect(searchWords(text), text).toBe('tea');
+    expect(searchWords('شاي٦٢٦٠٠٠٠٠٠٠٠٢٨')).toBe('شاي');
+    expect(searchWords('2000000000015')).toBeNull();
+    expect(searchWords('Power bank 20000 mAh, 123456')).toBe('power bank 20000 mah 123456');
+    const own = (digits: string) => ['4711', '٤٧١١', '12345'].includes(digits);
+    expect(searchWords('tea4711', own)).toBe('tea');
+    expect(searchWords('tea ٤٧١١ 550', own)).toBe('tea 550');
+    expect(searchWords('tea 12345', own)).toBe('tea');
+    expect(searchWords('4711', own)).toBeNull();
+  });
+
   it('asks each library for the allowed licences only, over https, and adds nothing of the company', () => {
     const commons = new URL(commonsSearchUrl('green tea'));
     expect(commons.origin).toBe('https://commons.wikimedia.org');
     expect(commons.searchParams.get('gsrsearch')).toBe('green tea filetype:bitmap haslicense:attribution|unrestricted');
+    // the licence templates of each file's page are asked for with it (Commons takes at most 50 names)
+    expect(commons.searchParams.get('prop')).toBe('imageinfo|templates');
+    const templates = commons.searchParams.get('tltemplates')!.split('|');
+    expect(templates).toEqual(COMMONS_TEMPLATES.map((name) => `Template:${name}`));
+    expect(templates.length).toBeLessThanOrEqual(50);
+    for (const name of ['Cc-by-layout', 'Cc-zero', 'PD-self', 'Cc-by-sa-layout', 'Art Photo', 'GFDL']) expect(templates).toContain(`Template:${name}`);
     const openverse = new URL(openverseSearchUrl('green tea'));
     expect(`${openverse.origin}${openverse.pathname}`).toBe('https://api.openverse.org/v1/images/');
     expect(Object.fromEntries(openverse.searchParams)).toEqual({ q: 'green tea', license: 'cc0,pdm,by', page_size: '20', mature: 'false' });

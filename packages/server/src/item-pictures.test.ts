@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp, configureViewOnly } from './app.ts';
 import { openDatabase, type Db } from './db.ts';
 import { resetLoginThrottle } from './auth.ts';
-import { BUSY_WAIT_MS, LIBRARY_PICTURE_BYTES, resetItemPictures, SEARCHES_PER_MINUTE, setSamplePictures } from './item-pictures.ts';
+import { AFTER_SLOW_MS, BUSY_WAITS_MS, COMMONS_PATIENCE_MS, LIBRARY_PICTURE_BYTES, resetItemPictures, SEARCHES_PER_MINUTE, setSamplePictures } from './item-pictures.ts';
 import { configureProductLookup, resetProductLookup } from './product-lookup.ts';
 
 // Items without a picture, as the page uses it, through the API. No test talks to the internet: the answers are the
@@ -162,7 +162,11 @@ describe('scanning', () => {
     // the label a scale printed for 1.250 kg of it
     expect(await scan('2100017012503')).toMatchObject({ found: true, item: { id: cheese.id, publicBarcode: false } });
     await send('PUT', `/api/items/${cola.id}/image`, { data: OWN });
-    expect((await scan(COKE)).item.hasPicture).toBe(true);
+    expect((await scan(COKE)).item).toMatchObject({ hasPicture: true, active: true });
+    // one that is switched off is found, and says so: it is not among the items counted
+    db.prepare('UPDATE items SET active = 0 WHERE id = ?').run(cheese.id);
+    expect((await scan('2100017')).item).toMatchObject({ id: cheese.id, hasPicture: false, active: false });
+    expect((await missing('?limit=0')).total).toBe(0);
     expect(await scan('4006381333931')).toEqual({ found: false, code: '4006381333931' });
     // finding the item asks nobody anything
     expect(calls).toEqual([]);
@@ -246,6 +250,22 @@ describe('a picture by name', () => {
     expect(calls).toEqual([]);
   });
 
+  it('a barcode scanned into the words never leaves the building, whichever page sent it', async () => {
+    await switchOn({ byName: true });
+    const tea = await addItem('Tea');
+    // the shop's own barcodes: a long one the app made, a short one, and one on a carton
+    await addItem('Bread', { barcode: '2000000000015' });
+    await addItem('Sugar', { barcode: '4711', units: [{ unit: 'carton', factorMilli: 24_000, barcode: '88221', salePrice: 20_000 }] });
+    for (const words of ['tea2000000000015', 'tea ٢٠٠٠٠٠٠٠٠٠٠١٥', 'Tea4711', 'tea 88221', 'tea٤٧١١']) {
+      for (const library of ['commons', 'openverse']) await search(tea.id, words, library);
+    }
+    // one question to each library, and it says "tea": the same words again are answered from what is kept
+    expect(calls.map((c) => new URL(c.url).searchParams).map((q) => q.get('gsrsearch') ?? q.get('q'))).toEqual(['tea filetype:bitmap haslicense:attribution|unrestricted', 'tea']);
+    for (const c of calls) expect(decodeURIComponent(c.url)).not.toMatch(/4711|88221|٤٧١١|0{5}/);
+    expect((await search(tea.id, '4711')).reason).toBe('words');
+    expect(calls).toHaveLength(2);
+  });
+
   it('the picture used keeps its author, licence and page, shown wherever it leaves the shop, until it is replaced', async () => {
     await switchOn({ byName: true });
     const tea = await addItem('Tea', { barcode: '4006381333931' });
@@ -296,27 +316,94 @@ describe('a picture by name', () => {
 describe('the libraries’ limits', () => {
   beforeEach(() => switchOn({ byName: true }));
 
-  it('“too busy” is waited out once; busy again, it is said and left alone for the wait', async () => {
+  const BUSY: Answer = { body: fixture('item-pictures/commons-too-busy.json') };
+  const TEA: Answer = { body: fixture('item-pictures/commons-tea.json') };
+
+  it('“too busy” is asked again after a pause, a few times; busy every time, it is said', async () => {
     const tea = await addItem('Tea');
-    const busy: Answer = { body: fixture('item-pictures/commons-too-busy.json') };
     let times = 0;
-    net.set(COMMONS, () => (++times === 1 ? busy : { body: fixture('item-pictures/commons-tea.json') }));
+    net.set(COMMONS, () => (++times <= 3 ? BUSY : TEA));
     expect((await search(tea.id, 'green tea')).pictures).toHaveLength(6);
-    expect(slept).toEqual([BUSY_WAIT_MS]);
-    net.set(COMMONS, busy);
-    expect(await search(tea.id, 'black tea')).toEqual({ itemId: tea.id, pictures: [], reason: 'library_busy' });
-    const asked = calls.length;
-    expect(await search(tea.id, 'white tea')).toEqual({ itemId: tea.id, pictures: [], reason: 'library_busy' });
-    expect(calls).toHaveLength(asked);
-    clock += BUSY_WAIT_MS + 1;
-    net.set(COMMONS, { status: 429, type: 'text/plain', body: 'slow down', headers: { 'retry-after': '120' } });
+    expect(slept).toEqual(BUSY_WAITS_MS.slice(0, 3));
+    expect(Math.min(...BUSY_WAITS_MS)).toBeGreaterThanOrEqual(5_000);
     slept = [];
+    calls = [];
+    net.set(COMMONS, BUSY);
+    expect(await search(tea.id, 'black tea')).toEqual({ itemId: tea.id, pictures: [], reason: 'library_busy' });
+    expect(slept).toEqual(BUSY_WAITS_MS);
+    expect(calls).toHaveLength(BUSY_WAITS_MS.length + 1);
+    // an answer they cut short is no "nothing found": it is asked for again too
+    times = 0;
+    net.set(COMMONS, () => (++times === 1 ? { body: '{"continue":{"continue":"-||"}}' } : TEA));
+    expect((await search(tea.id, 'white tea')).pictures).toHaveLength(6);
+  });
+
+  it('asked to wait longer than a person stands there for: it does, and says so at once', async () => {
+    const tea = await addItem('Tea');
+    net.set(COMMONS, { status: 429, type: 'text/plain', body: 'slow down', headers: { 'retry-after': '120' } });
     expect((await search(tea.id, 'white tea')).reason).toBe('library_busy');
-    // asked to wait two minutes: it does, without holding the person
     expect(slept).toEqual([]);
-    clock += 100_000;
+    clock += 60_000;
     expect((await search(tea.id, 'white tea')).reason).toBe('library_busy');
-    expect(calls).toHaveLength(asked + 1);
+    expect(calls).toHaveLength(1);
+    clock += 60_000;
+    net.set(COMMONS, TEA);
+    expect((await search(tea.id, 'white tea')).pictures).toHaveLength(6);
+  });
+
+  it('a slow answer is waited for, and the next search leaves them five seconds; no answer in a minute is a busy library, not a missing internet', async () => {
+    const tea = await addItem('Tea');
+    net.set(COMMONS, () => { clock += 27_000; return TEA; });
+    expect((await search(tea.id, 'green tea')).pictures).toHaveLength(6);
+    expect(slept).toEqual([]);
+    net.set(COMMONS, TEA);
+    await search(tea.id, 'black tea');
+    expect(slept).toEqual([AFTER_SLOW_MS]);
+    // a quick answer asks for no pause
+    await search(tea.id, 'white tea');
+    expect(slept).toEqual([AFTER_SLOW_MS]);
+    net.set(COMMONS, () => { clock += COMMONS_PATIENCE_MS; return 'down'; });
+    expect((await search(tea.id, 'red tea')).reason).toBe('library_busy');
+    clock += AFTER_SLOW_MS;
+    net.set(COMMONS, 'down');
+    expect((await search(tea.id, 'mint tea')).reason).toBe('unreachable');
+  });
+
+  it('a search that waited a minute for its turn is told so, not sent; one waiting when the switch goes off is not sent either', async () => {
+    const tea = await addItem('Tea');
+    let release = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    net.set(COMMONS, async () => { await held; clock += COMMONS_PATIENCE_MS; return TEA; });
+    const first = search(tea.id, 'green tea');
+    const second = search(tea.id, 'black tea');
+    await new Promise((r) => { setTimeout(r, 20); });
+    release();
+    expect((await first).pictures).toHaveLength(6);
+    expect((await second).reason).toBe('library_busy');
+    expect(calls).toHaveLength(1);
+    clock += 60_000;
+    net.set(COMMONS, async () => { await switchOn({ byName: false }); return BUSY; });
+    expect((await search(tea.id, 'white tea')).reason).toBe('off');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('a company that searches too often uses up its own limit, not the one of the others on the server', async () => {
+    const tea = await addItem('Tea');
+    net.set(COMMONS, { body: '{"batchcomplete":true}' });
+    const other = openDatabase(':memory:');
+    const otherApp = buildApp(other);
+    try {
+      const reasons = [];
+      for (let i = 0; i < 25; i++) reasons.push((await search(tea.id, `tea no${i}`)).reason);
+      expect(reasons.filter((r) => r === 'busy')).toHaveLength(25 - SEARCHES_PER_MINUTE);
+      const ask = async (method: 'POST' | 'PUT', url: string, payload: object) => (await otherApp.inject({ method, url, headers, payload })).json();
+      await ask('PUT', '/api/items/lookup/settings', { byName: true });
+      const rice = await ask('POST', '/api/items', { code: 'R', name: { ar: 'Rice', en: 'Rice', ku: 'Rice' }, unit: 'piece', salePrice: 1000, saleCurrency: 'IQD', trackStock: false });
+      for (let i = 0; i < SEARCHES_PER_MINUTE; i++) expect((await ask('POST', '/api/item-pictures/search', { itemId: rice.id, words: `rice no${i}`, library: 'commons' })).reason).toBe('not_found');
+    } finally {
+      await otherApp.close();
+      other.close();
+    }
   });
 
   it('one search at a time goes to Commons, whoever asks', async () => {

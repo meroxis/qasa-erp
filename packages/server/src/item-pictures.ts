@@ -7,7 +7,7 @@ import { parse } from './categories.ts';
 import { conflict, notFound } from './errors.ts';
 import { findActiveItemIds, findByBarcode } from './items.ts';
 import { fromBase64, imageMime, MAX_IMAGE_BYTES, setItemImage, toBase64, type ImageMime } from './media.ts';
-import { guardedGet, lookupNow, lookupProduct, lookupSettings, lookupSleep, onServer, take } from './product-lookup.ts';
+import { guardedGet, lookupNow, lookupProduct, lookupSettings, lookupSleep, onServer, takeEach } from './product-lookup.ts';
 import {
   commonsSearchUrl, COMMONS_API, imageSize, LIBRARY_FILE_HOSTS, LIBRARY_SIDE, OPENVERSE_API, openverseSearchUrl, readCommonsAnswer, readOpenverseAnswer, searchWords,
   type LibraryAnswer, type LibraryPicture
@@ -23,7 +23,8 @@ import type { ApiExtension } from './routes.ts';
  *  - Nothing, until an admin switches "Search for pictures by name" on (Settings; off by default, apart from the
  *    lookup by barcode, which promises to send only the number).
  *  - Then only the words in the search box, when the person presses "Search by name": letters and digits, nothing the
- *    app adds. Never the company, a user, a price, a customer or the item's other fields.
+ *    app adds. Never the company, a user, a price, a customer or the item's other fields, and never a barcode: long
+ *    numbers and the shop's own barcodes are taken out of the words here, whatever the page sent.
  *  - Only this server asks, over https, the libraries' own addresses (LIBRARY_HOSTS; a redirect anywhere else is
  *    refused), within a time and a size; the browser gets the small pictures from here and talks to nobody.
  *
@@ -33,10 +34,12 @@ import type { ApiExtension } from './routes.ts';
  * that comes late, after the next item was scanned, can never land on that one.
  *
  * Their rules (docs/product-lookup.md names the pages): one search at a time, the User-Agent names the app and a
- * contact, "too busy" is waited out, at most two pictures are fetched at once. Openverse allows a few searches a day
- * from one internet line without an account: its answer says how many are left, and at none the app stops asking.
+ * contact, "too busy" and a slow answer are followed by a pause, at most two pictures are fetched at once. Openverse
+ * allows a few searches a day from one internet line without an account: its answer says how many are left, and at none
+ * the app stops asking.
  */
 
+/** one request to Openverse (Commons has a time of its own: COMMONS_PATIENCE_MS) */
 const SEARCH_TIMEOUT_MS = 10_000;
 const PICTURE_TIMEOUT_MS = 10_000;
 const MAX_SEARCH_BYTES = 768 * 1024;
@@ -50,8 +53,17 @@ const SERVER_SEARCHES_PER_MINUTE = 20;
 const DOWNLOADS_PER_MINUTE = 60;
 const SERVER_DOWNLOADS_PER_MINUTE = 120;
 const DOWNLOADS_AT_ONCE = 2;
-/** "Too busy": wait this long and ask once more (their rule: at least five seconds). */
-export const BUSY_WAIT_MS = 5_000;
+/**
+ * Commons' search is often "too busy" for the moment (on 26 December 2026: three requests in four, at times more).
+ * Asked again after these waits (their rule: at least five seconds), while the window says that it still tries.
+ */
+export const BUSY_WAITS_MS = [5_000, 6_000, 8_000, 10_000] as const;
+/** Their rule: after a request that took more than a second, the next one waits five. */
+const SLOW_MS = 1_000;
+export const AFTER_SLOW_MS = 5_000;
+/** The longest one search may take, its turn, the waits and the asking together; and what is left of it that is still worth asking for. */
+export const COMMONS_PATIENCE_MS = 60_000;
+const WORTH_ASKING_MS = 5_000;
 const DAY_MS = 86_400_000;
 /** What was found is remembered this long, and at most this many pictures of one company (each at most 400 KB). */
 const REMEMBERED_MS = 3_600_000;
@@ -86,12 +98,14 @@ function stateOf(db: Db): CompanyPictures {
 /** The libraries' own limits are for the internet line, whatever company asks: kept for the whole server. */
 const serverAsked: number[] = [];
 const serverDownloads: number[] = [];
-/** not asked again before this moment (they said "later", or the day's searches are used up) */
-const heldUntil: Record<LibrarySource, number> = { commons: 0, openverse: 0 };
+/** Openverse is not asked before this moment: it said "later", or the day's searches are used up */
+let openverseFrom = 0;
 /** when this server searched Openverse, for telling when the first of the day's searches counts no more */
 const openverseDay: number[] = [];
 let openverseLeft: number | null = null;
 let commonsTurn: Promise<unknown> = Promise.resolve();
+/** Commons is not asked before this moment: it said "later", or its last answer was slow */
+let commonsFrom = 0;
 let downloading = 0;
 const waiting: (() => void)[] = [];
 
@@ -110,8 +124,8 @@ const askable = (code: string): string | null => (demo() ? (/^\d{12,14}$/.test(c
 export function resetItemPictures(): void {
   STATE = new WeakMap();
   serverAsked.length = 0; serverDownloads.length = 0; openverseDay.length = 0;
-  heldUntil.commons = 0; heldUntil.openverse = 0; openverseLeft = null;
-  commonsTurn = Promise.resolve(); downloading = 0; waiting.length = 0;
+  openverseFrom = 0; openverseLeft = null;
+  commonsTurn = Promise.resolve(); commonsFrom = 0; downloading = 0; waiting.length = 0;
   samples = null;
 }
 
@@ -199,7 +213,8 @@ export function itemsWithoutPicture(db: Db, options: { q?: string | undefined; a
   return page;
 }
 
-export interface ScannedItem { found: boolean; code: string; item?: PictureItem & { hasPicture: boolean } }
+/** `active` false: the item is switched off, so it is neither in the list nor in the number; it may have a picture all the same. */
+export interface ScannedItem { found: boolean; code: string; item?: PictureItem & { hasPicture: boolean; active: boolean } }
 /**
  * The item a scanned code belongs to: one of its barcodes (its units' and a variant's too), a scale's label for the
  * item it was printed for, else its item code. Arabic and Kurdish digits are read as 0-9.
@@ -214,7 +229,8 @@ export function itemForScan(db: Db, typed: string): ScannedItem {
   id ??= (db.prepare('SELECT id FROM items WHERE code = ? AND removed_at IS NULL').get(western) as { id: string } | undefined)?.id;
   if (!id) return { found: false, code: western };
   const item = views(db, rowsById(db, [id]))[0]!;
-  return { found: true, code: western, item: { ...item, hasPicture: !!db.prepare('SELECT 1 FROM item_images WHERE item_id = ?').get(id) } };
+  const active = Number((db.prepare('SELECT active FROM items WHERE id = ?').get(id) as { active: number }).active) === 1;
+  return { found: true, code: western, item: { ...item, hasPicture: !!db.prepare('SELECT 1 FROM item_images WHERE item_id = ?').get(id), active } };
 }
 
 /* ---------- the pictures found ---------- */
@@ -306,16 +322,28 @@ function retryAfter(headers: Headers, least: number): number {
   return Math.min(DAY_MS, Math.max(least, Number.isFinite(ms) ? ms : 0));
 }
 
-async function askCommons(words: string): Promise<LibraryAnswer | null> {
+/** One search in Commons, whose turn it is; `since`: when the person pressed the button (another search may have been before it). */
+async function askCommons(db: Db, words: string, since: number): Promise<LibraryAnswer | 'off' | null> {
+  const end = since + COMMONS_PATIENCE_MS;
   for (let attempt = 0; ; attempt++) {
-    const got = await guardedGet(commonsSearchUrl(words), new Set([COMMONS_API]), 'application/json', MAX_SEARCH_BYTES, SEARCH_TIMEOUT_MS);
-    if (!got) return null;
+    const pause = commonsFrom - lookupNow();
+    // it waited too long for its turn, or they ask for a longer wait than a person stands there for: said, not asked
+    if (Math.max(0, pause) + WORTH_ASKING_MS > end - lookupNow()) return { kind: 'busy' };
+    if (pause > 0) await lookupSleep(pause);
+    // switched off while it waited: nothing more is sent
+    if (!lookupSettings(db).byName) return 'off';
+    const began = lookupNow();
+    // their search may take most of a minute at a bad hour: what they are working on is waited for rather than asked twice
+    const limit = end - began;
+    const got = await guardedGet(commonsSearchUrl(words), new Set([COMMONS_API]), 'application/json', MAX_SEARCH_BYTES, limit);
+    const took = lookupNow() - began;
+    if (took > SLOW_MS) commonsFrom = lookupNow() + AFTER_SLOW_MS;
+    // no answer in all that time is a busy library; none at once is no internet
+    if (!got) return took + 100 >= limit ? { kind: 'busy' } : null;
     const answer = readCommonsAnswer(got.status, new TextDecoder().decode(got.bytes));
     if (answer.kind !== 'busy') return answer;
-    const wait = retryAfter(got.headers, BUSY_WAIT_MS);
-    // it is often busy for a moment only: once more after the wait they ask for, then the person is told
-    if (attempt > 0 || wait > BUSY_WAIT_MS) { heldUntil.commons = lookupNow() + wait; return answer; }
-    await lookupSleep(wait);
+    commonsFrom = lookupNow() + retryAfter(got.headers, BUSY_WAITS_MS[attempt] ?? BUSY_WAITS_MS[0]);
+    if (attempt === BUSY_WAITS_MS.length) return answer;
   }
 }
 
@@ -328,20 +356,22 @@ async function askOpenverse(words: string): Promise<LibraryAnswer | null> {
   const left = (name: string) => { const text = got.headers.get(`x-ratelimit-available-${name}`); return text !== null && /^\d{1,9}$/.test(text.trim()) ? Number(text) : null; };
   const counts = [left('anon_search'), left('anon_sustained')].filter((n): n is number => n !== null);
   openverseLeft = counts.length ? Math.min(...counts) : null;
-  if (got.status === 429) heldUntil.openverse = now + retryAfter(got.headers, 60_000);
+  if (got.status === 429) openverseFrom = now + retryAfter(got.headers, 60_000);
   // the last one is used: not asked again until the first of the day's searches counts no more
-  else if (openverseLeft === 0) heldUntil.openverse = openverseDay[0]! + DAY_MS;
+  else if (openverseLeft === 0) openverseFrom = openverseDay[0]! + DAY_MS;
   return readOpenverseAnswer(got.status, new TextDecoder().decode(got.bytes));
 }
 
 /** Pictures for an item by the words the person typed and sent, from one library. */
 export async function searchForItem(db: Db, itemId: string, typed: string, library: LibrarySource): Promise<PictureAnswer> {
   const item = itemRow(db, itemId);
-  const words = searchWords(typed);
+  const words = searchWords(typed, (digits) => findByBarcode(db, toWesternDigits(digits)).item !== null);
   const nothing = (reason: NoPictureReason): PictureAnswer => ({ itemId, pictures: [], reason, ...(library === 'openverse' && openverseLeft !== null ? { left: openverseLeft } : {}) });
   if (!demo() && !lookupSettings(db).byName) return nothing('off');
   if (!words) return nothing('words');
   if (demo()) return sampleAnswer(db, item, typed.trim().slice(0, 80), 'name', 3);
+  // Openverse asks to be left alone: for the rest of the day, or for a moment
+  const later = (): PictureAnswer => nothing(library === 'openverse' && openverseFrom - lookupNow() > 300_000 ? 'used_up' : 'library_busy');
   const state = stateOf(db);
   const key = `${library}\u0000${words}`;
   let pictures: LibraryPicture[];
@@ -349,18 +379,20 @@ export async function searchForItem(db: Db, itemId: string, typed: string, libra
   const kept = state.searches.get(key);
   if (kept && lookupNow() - kept.at < REMEMBERED_MS) pictures = kept.pictures;
   else {
-    if (heldUntil[library] > lookupNow()) return nothing(library === 'openverse' && heldUntil.openverse - lookupNow() > 300_000 ? 'used_up' : 'library_busy');
-    if (!take([serverAsked], SERVER_SEARCHES_PER_MINUTE) || !take([state.asked], SEARCHES_PER_MINUTE)) return nothing('busy');
-    let answer: LibraryAnswer | null;
+    if (library === 'openverse' && openverseFrom > lookupNow()) return later();
+    if (!takeEach([[state.asked, SEARCHES_PER_MINUTE], [serverAsked, SERVER_SEARCHES_PER_MINUTE]])) return nothing('busy');
+    let answer: LibraryAnswer | 'off' | null;
     if (library === 'openverse') answer = await askOpenverse(words);
     else {
       // one search at a time, as Commons asks
-      const mine = commonsTurn.then(() => askCommons(words));
+      const since = lookupNow();
+      const mine = commonsTurn.then(() => askCommons(db, words, since));
       commonsTurn = mine.catch(() => {});
       answer = await mine;
     }
+    if (answer === 'off') return nothing('off');
     if (!answer || answer.kind === 'unreadable') return nothing('unreachable');
-    if (answer.kind === 'busy') return nothing(library === 'openverse' && heldUntil.openverse - lookupNow() > 300_000 ? 'used_up' : 'library_busy');
+    if (answer.kind === 'busy') return later();
     pictures = answer.pictures;
     state.searches.set(key, { at: lookupNow(), pictures });
     if (state.searches.size > REMEMBERED_SEARCHES) state.searches.delete(state.searches.keys().next().value as string);
@@ -395,7 +427,7 @@ async function download(db: Db, file: { source: LibrarySource; address: string }
   // a picture with much detail can be too heavy at this width: Commons keeps a smaller one too
   const addresses = [file.address, ...(file.source === 'commons' && file.address.includes('/500px-') ? [file.address.replace('/500px-', '/330px-')] : [])];
   for (const address of addresses) {
-    if (!lookupSettings(db).byName || !take([serverDownloads], SERVER_DOWNLOADS_PER_MINUTE) || !take([stateOf(db).downloads], DOWNLOADS_PER_MINUTE)) return null;
+    if (!lookupSettings(db).byName || !takeEach([[stateOf(db).downloads, DOWNLOADS_PER_MINUTE], [serverDownloads, SERVER_DOWNLOADS_PER_MINUTE]])) return null;
     const got = await guardedGet(address, LIBRARY_FILE_HOSTS[file.source], accept, MAX_DOWNLOAD_BYTES, PICTURE_TIMEOUT_MS);
     if (!got || got.status !== 200 || !got.type.startsWith('image/')) return null;
     const mime = imageMime(got.bytes);

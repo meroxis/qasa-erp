@@ -51,6 +51,12 @@
       },
       "mime": "image/jpeg"
      }
+    ],
+    "templates": [
+     {
+      "ns": 10,
+      "title": "Template:PD-self"
+     }
     ]
    },
    {
@@ -107,6 +113,12 @@
       },
       "mime": "image/jpeg"
      }
+    ],
+    "templates": [
+     {
+      "ns": 10,
+      "title": "Template:Cc-by-layout"
+     }
     ]
    },
    {
@@ -157,6 +169,12 @@
        }
       },
       "mime": "image/jpeg"
+     }
+    ],
+    "templates": [
+     {
+      "ns": 10,
+      "title": "Template:Cc-zero"
      }
     ]
    },
@@ -209,6 +227,12 @@
       },
       "mime": "image/jpeg"
      }
+    ],
+    "templates": [
+     {
+      "ns": 10,
+      "title": "Template:Cc-by-layout"
+     }
     ]
    },
    {
@@ -260,6 +284,12 @@
       },
       "mime": "image/jpeg"
      }
+    ],
+    "templates": [
+     {
+      "ns": 10,
+      "title": "Template:Cc-by-layout"
+     }
     ]
    },
    {
@@ -306,6 +336,12 @@
        }
       },
       "mime": "image/jpeg"
+     }
+    ],
+    "templates": [
+     {
+      "ns": 10,
+      "title": "Template:Cc-by-layout"
      }
     ]
    },
@@ -363,6 +399,12 @@
       },
       "mime": "image/jpeg"
      }
+    ],
+    "templates": [
+     {
+      "ns": 10,
+      "title": "Template:Cc-by-sa-layout"
+     }
     ]
    },
    {
@@ -410,6 +452,12 @@
       },
       "mime": "image/jpeg"
      }
+    ],
+    "templates": [
+     {
+      "ns": 10,
+      "title": "Template:PD-self"
+     }
     ]
    },
    {
@@ -456,6 +504,12 @@
        }
       },
       "mime": "image/jpeg"
+     }
+    ],
+    "templates": [
+     {
+      "ns": 10,
+      "title": "Template:PD-self"
      }
     ]
    }

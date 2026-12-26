@@ -125,16 +125,20 @@ function stateOf(db: Db): CompanyState {
   if (!s) { s = { reads: [], images: [], inflight: new Map(), job: null }; STATE.set(db, s); }
   return s;
 }
-/** Takes one of `limit` a minute from each list, or none from any: false when one of them is full. */
-export function take(lists: number[][], limit: number): boolean {
+/**
+ * Takes one a minute from each list, each with its own limit, or none from any: false when one of them is full. (All of
+ * them are looked at before one is counted: a request refused to one company costs the others on the server nothing.)
+ */
+export function takeEach(lists: readonly (readonly [number[], number])[]): boolean {
   const now = env.now();
-  for (const list of lists) {
+  for (const [list, limit] of lists) {
     while (list.length && now - list[0]! >= 60_000) list.shift();
     if (list.length >= limit) return false;
   }
-  for (const list of lists) list.push(now);
+  for (const [list] of lists) list.push(now);
   return true;
 }
+const take = (lists: number[][], limit: number): boolean => takeEach(lists.map((list) => [list, limit] as const));
 
 /* ---------- asking, with the limits ---------- */
 
