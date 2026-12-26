@@ -152,8 +152,9 @@ const NATIVE_MACHINE = 'qasa-machine';
 /**
  * What the compiled module answers as this PC's id when Windows gave it no id of the PC (native/licence/src/lib.rs:
  * machine_id hashes "qasa-machine-v1", the id, which is then empty, and the installation's id).
+ * Worked out when it is asked for, never as this file loads: the website demo loads it too, and has no hashing.
  */
-const NATIVE_NO_ID = createHash('sha256').update('qasa-machine-v1\0').update('').update('\0').update(NATIVE_MACHINE).digest('hex').slice(0, 32);
+const nativeNoId = (): string => createHash('sha256').update('qasa-machine-v1\0').update('').update('\0').update(NATIVE_MACHINE).digest('hex').slice(0, 32);
 
 /**
  * This PC, as the portal knows it: 32 hex characters, a hash (Windows' own id never leaves the PC). Kept in one
@@ -720,7 +721,7 @@ export function confirmedMachineId(db: Db): string | null {
     const native = loadNative();
     if (!native) return null;
     const id = native.machineId(NATIVE_MACHINE);
-    return /^[0-9a-f]{32}$/.test(id) && id !== NATIVE_NO_ID ? id : null;
+    return /^[0-9a-f]{32}$/.test(id) && id !== nativeNoId() ? id : null;
   }
   if (cachedGuid === undefined) cachedGuid = config.machineGuid ? config.machineGuid() : windowsMachineGuid();
   if (!cachedGuid) return null;
