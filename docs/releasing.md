@@ -357,9 +357,9 @@ passes. The commands and every check of the first two steps are in the detailed 
    - Before sending: the test account (an email account of the portal with a password, its address confirmed, no second
      factor) and the steps to see the state after the free month (close Qasa ERP, set the PC's date 31 days ahead, open
      it: view only; then set the date right again before registering, as a browser may refuse the website under a wrong
-     date) go into Partner Center only, never into this repository. The screenshots of the Store and the README
-     (`docs/screenshots`) are from 1.4.2, before the calm look: take them again (`node scripts/screenshots.mjs`) and
-     send the new ones, as they have to show the app as it is.
+     date) go into Partner Center only, never into this repository. The screenshots of the README
+     (`docs/screenshots`) were taken again from 2.0.3 with the calm look: send these to the Store too, in place of the
+     old ones, as they have to show the app as it is.
    - Choose to publish by hand after certification, and, if Partner Center offers it, a gradual rollout.
    - After certification: the Store page shows the new second line of the description, and a Store copy updates.
 6. **Into `main`.** Merge `release/2.0.3` into `main` on Pro, then on the app, with a pull request whose tests pass on
