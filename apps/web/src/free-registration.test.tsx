@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { makeI18n, type Key } from './i18n.ts';
+import { asksBusinessType } from './industry/CompanyViewOnly.tsx';
 import { FREE_REGISTRATION_TEXT } from './i18n/free-registration.ts';
 import {
   clockDaysLeft, freeRegistrationBar, isCheckCode, isOfflineRegistrationUrl, isRegistrationUrl, nextAskMs, showsRegistrationCard, stillWaiting, type FreeRegistrationView
@@ -360,4 +361,20 @@ it('offers a licence key beside the registration when the company is view only',
   expect(i18nOf('en').t('fr_barViewOnlyText' as Key)).toContain('licence key');
   expect(i18nOf('ar').t('fr_barViewOnlyText' as Key)).toContain('مفتاح ترخيص');
   expect(i18nOf('ku').t('fr_barViewOnlyText' as Key)).toContain('کلیلی مۆڵەت');
+});
+
+it('the first question of a company never stands in front of the way to register', () => {
+  const first = { admin: true, businessTypes: null, needsRegistration: false, pastLimit: false };
+  expect(asksBusinessType(first)).toBe(true);
+  // a new company, or one started over, on a PC past its deadline: its answer would be refused, and the question would
+  // cover the bar and the Plans page with "Register this PC"
+  expect(asksBusinessType({ ...first, needsRegistration: true })).toBe(false);
+  // past the plan's company limit the same: the way to the licence and to the other companies stays open
+  expect(asksBusinessType({ ...first, pastLimit: true })).toBe(false);
+  // not known yet: not asked before it is
+  expect(asksBusinessType({ ...first, pastLimit: undefined })).toBe(false);
+  expect(asksBusinessType({ ...first, admin: false })).toBe(false);
+  expect(asksBusinessType({ ...first, businessTypes: ['trade'] })).toBe(false);
+  // settings not read yet
+  expect(asksBusinessType({ ...first, businessTypes: undefined })).toBe(false);
 });

@@ -18,7 +18,7 @@ import { groupTone } from './tones.ts';
 import { CommandPalette } from './industry/CommandPalette.tsx';
 import { Tour, TOUR_EVENT, tourDone } from './industry/Tour.tsx';
 import { UpdateBanner } from './industry/UpdateBanner.tsx';
-import { CompanyViewOnlyBanner } from './industry/CompanyViewOnly.tsx';
+import { CompanyViewOnlyBanner, FirstBusinessQuestion } from './industry/CompanyViewOnly.tsx';
 import { FreeRegistrationBar } from './industry/FreeRegistration.tsx';
 import { WhatsNewAfterUpdate } from './industry/WhatsNew.tsx';
 import { RemoteSupportFromMenu } from './industry/RemoteSupport.tsx';
@@ -991,8 +991,10 @@ export function App() {
               {searching && <CommandPalette viewer={viewer} onClose={() => setSearching(false)} />}
               {touring && settings && settings.businessTypes !== null && <Tour user={favUser} businessTypes={settings.businessTypes} office={dataPlace?.kind === 'office'} onClose={() => setTouring(false)} />}
               {/* the first time an admin opens the company: what does it do? (decides the menu; changed later under System) */}
-              {isAdmin && settings && settings.businessTypes === null && import.meta.env.MODE !== 'demo' && (
-                <div className="biz-screen" role="dialog" aria-modal="true" aria-labelledby="biz-title"><Suspense fallback={<PageLoading />}><BusinessTypeChooser first /></Suspense></div>
+              {import.meta.env.MODE !== 'demo' && (
+                <FirstBusinessQuestion admin={isAdmin} businessTypes={settings?.businessTypes} plan={plan}>
+                  <div className="biz-screen" role="dialog" aria-modal="true" aria-labelledby="biz-title"><Suspense fallback={<PageLoading />}><BusinessTypeChooser first /></Suspense></div>
+                </FirstBusinessQuestion>
               )}
               <UpdateBanner />
               <CompanyViewOnlyBanner plan={plan?.plan} />
