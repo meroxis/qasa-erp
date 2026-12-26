@@ -26,9 +26,9 @@ export const FREE_REGISTRATION_TEXT = {
     'وێبگەڕەکەت my.qasaerp.com دەکاتەوە. لەوێ «بەردەوامبوون بە Google» هەڵبژێرە (یان بە ئیمەیڵەکەت)، پاشان «بەکارهێنانی قاسە لەسەر ئەم کۆمپیوتەرە» دابگرە.'
   ],
   fr_sent: [
-    'ما يُرسل: معرّف مشفّر (hash) لهذا الحاسوب ورقم إصدار البرنامج. ويحفظ الموقع اسم حسابك وبريدك الإلكتروني. دفاترك لا تغادر هذا الحاسوب أبداً.',
-    'What is sent: a hashed id of this PC and the app’s version. The website keeps your account’s name and email address. Your books never leave this PC.',
-    'ئەوەی دەنێردرێت: ناسنامەیەکی هاشکراوی ئەم کۆمپیوتەرە و ژمارەی وەشانی بەرنامەکە. ماڵپەڕەکە ناو و ئیمەیڵی هەژمارەکەت هەڵدەگرێت. دەفتەرەکانت هەرگیز لەم کۆمپیوتەرە دەرناچن.'
+    'ما يُرسل: معرّف مشفّر (hash) لهذا الحاسوب ورقم إصدار البرنامج. ويحفظ الموقع اسم حسابك وبريدك الإلكتروني. تُحفظ دفاترك على حواسيبك أو على خادم قاعدة البيانات الخاص بك، ولا تستطيع Meroxis قراءتها.',
+    'What is sent: a hashed id of this PC and the app’s version. The website keeps your account’s name and email address. Your books are kept on your own PCs or your own database server, and Meroxis cannot read them.',
+    'ئەوەی دەنێردرێت: ناسنامەیەکی هاشکراوی ئەم کۆمپیوتەرە و ژمارەی وەشانی بەرنامەکە. ماڵپەڕەکە ناو و ئیمەیڵی هەژمارەکەت هەڵدەگرێت. دەفتەرەکانت لەسەر کۆمپیوتەرەکانی خۆت یان سێرڤەری داتابەیسی خۆت هەڵدەگیرێن، و Meroxis ناتوانێت بیانخوێنێتەوە.'
   ],
   fr_registered: ['هذا الحاسوب مسجَّل', 'This PC is registered', 'ئەم کۆمپیوتەرە تۆمار کراوە'],
   fr_registeredHelp: [

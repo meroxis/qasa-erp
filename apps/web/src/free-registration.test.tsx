@@ -151,7 +151,10 @@ it('is honest about what is sent, and never says the books are locked or deleted
   expect(en.t('fr_sent')).toMatch(/hashed id of this PC/);
   expect(en.t('fr_sent')).toMatch(/version/);
   expect(en.t('fr_sent')).toMatch(/name and email/);
-  expect(en.t('fr_sent')).toMatch(/books never leave this PC/);
+  // the books may be on the company's own database server or in its cloud backup, so "never leave this PC" was not true
+  expect(en.t('fr_sent')).toContain('Your books are kept on your own PCs or your own database server, and Meroxis cannot read them.');
+  for (const lang of ['ar', 'en', 'ku'] as const) expect(i18nOf(lang).t('lg_privacyNote').length).toBeGreaterThan(20);
+  for (const lang of ['ar', 'en', 'ku'] as const) expect(i18nOf(lang).t('fr_sent')).toContain(i18nOf(lang).t('lg_privacyNote'));
   expect(en.t('fr_intro')).toMatch(/free/);
   expect(en.t('fr_intro')).toMatch(/never needs the internet/);
   expect(en.t('fr_due')).toMatch(/viewed, printed, exported and backed up/);
