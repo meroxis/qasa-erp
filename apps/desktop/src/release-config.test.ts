@@ -2151,7 +2151,7 @@ describe('the release notes of this version (2.0.3: the Free plan\'s registratio
       expect(text.split('\n')[1], lang).toMatch(/Google.*30/);
     }
     // the approved sentence, word for word
-    expect(store['en-us'].releaseNotes.split('\n')[1]).toBe('New: after the free first month, the Free plan needs one free registration of the PC, in one click with Google or with your email. If you were already on the Free plan, you have 30 days from the first time you open this version. Nothing in your books is locked or deleted.');
+    expect(store['en-us'].releaseNotes.split('\n')[1]).toBe('New: after the free first month, the Free plan needs one free registration of the PC, with Google or with your email. If you were already on the Free plan, you have 30 days from the first time you open this version. If that time passes first, your books open to view, print and back up, but nothing new can be entered until you register. Nothing is deleted.');
   });
 
   it('says in the Store description, from its second line on, that the Free plan needs the registration, and every limit of that plan (policies 10.1.1, 10.2.4 and 10.8.4)', () => {
