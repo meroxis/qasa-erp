@@ -11,10 +11,12 @@ import { audit } from './audit.ts';
 import { AppError, conflict } from './errors.ts';
 import { deleteSetting, readSetting, writeSetting } from './settings.ts';
 import {
-  activationStatus, deactivateOnline, licensingConfig, licensingToday, maybeCheckInBackground, noteFirstStart, sealTrial, trialUsedOnThisPc, trustedTrialStart,
+  ACTIVATION_GRACE_DAYS, activationStatus, deactivateOnline, licensingConfig, licensingToday, maybeCheckInBackground, noteFirstStart, noteTrialInBooks, sealTrial, trialStartInBooks, trialUsedOnThisPc,
+  trustedTrialStart,
   type ActivationStatus
 } from './activation.ts';
-import { freeRegistrationStatus, type FreeRegistrationStatus } from './free-registration.ts';
+import { FREE_REGISTRATION_USE_SLACK_DAYS, freeRegistrationStatus, type FreeRegistrationStatus } from './free-registration.ts';
+import { useDaysCounted } from './free-registration-days.ts';
 
 /**
  * The public keys Meroxis signs licenses with (Ed25519, base64url). Keys are signed with the private halves,
@@ -127,7 +129,11 @@ export function planStatus(db: Db, today: string = licensingToday()): PlanStatus
   // the first start in a version that asks for activation decides whether a stored key is a 0.1.8 one (strict mode)
   noteFirstStart(db);
   const license = storedLicense(db);
-  const activation = activationStatus(db, license, readSetting(db, LICENSE_SETTING) ?? null);
+  let activation = activationStatus(db, license, readSetting(db, LICENSE_SETTING) ?? null);
+  // The 0.1.8 grace is 30 days by the date, and no more days of use than that with 3 to spare (counted without
+  // trusting the date, free-registration-days.ts): a clock kept before the grace's last day does not stretch it. With
+  // a right clock the days of use never pass the days of the calendar, so nobody loses a day of the grace to this.
+  if (activation.inGrace && useDaysCounted(db) > ACTIVATION_GRACE_DAYS + FREE_REGISTRATION_USE_SLACK_DAYS) activation = { ...activation, inGrace: false };
   // in the official app a licence counts only once activated on this PC (and checked in now and then), or for its
   // first 30 days in this version when it came from 0.1.8 (before activation existed) while the app activates it
   const counts = !activation.required || activation.state === 'active' || activation.inGrace;
@@ -159,7 +165,11 @@ export function planStatus(db: Db, today: string = licensingToday()): PlanStatus
   Object.defineProperty(status, 'usage', { enumerable: true, configurable: true, get: usage });
   Object.defineProperty(status, 'nudge', { enumerable: true, configurable: true, get: () => resolved.plan === 'free' && usage().salesThisMonth >= GROWTH_NUDGE_INVOICES });
   status.activation = activation;
-  status.freeRegistration = freeRegistrationStatus(db, { source: resolved.source, hasLicenceKey: licensedHere, trialEnds: resolved.trialEnds, trialActive: resolved.trialActive });
+  status.freeRegistration = freeRegistrationStatus(db, {
+    source: resolved.source, hasLicenceKey: licensedHere, trialEnds: resolved.trialEnds, trialActive: resolved.trialActive,
+    // a 0.1.8 key that counts only by its grace, with no token the portal signed for this PC
+    graceOnly: licensedHere && activation.inGrace && activation.state === 'needs_activation'
+  });
   return status;
 }
 
@@ -209,11 +219,14 @@ export async function removeLicense(db: Db, user: string): Promise<PlanStatus> {
 /** Starts the free Pro trial: once per company, and not after a license was activated. */
 export function startTrial(db: Db, user: string, today: string = licensingToday()): PlanStatus {
   // once per company, and (in the official app) once per PC, also after the company file's settings were reset
-  if (readSetting(db, TRIAL_SETTING) || readSetting(db, LICENSE_SETTING) || trialUsedOnThisPc(db)) throw conflict('trial_unavailable');
+  // (and never again on books whose own log shows a free month: it takes no delete, so deleting the settings and this
+  // PC's records with them starts no second one)
+  if (readSetting(db, TRIAL_SETTING) || readSetting(db, LICENSE_SETTING) || trialUsedOnThisPc(db) || trialStartInBooks(db)) throw conflict('trial_unavailable');
   transaction(db, () => {
     writeSetting(db, TRIAL_SETTING, today);
     sealTrial(db, today);
-    audit(db, user, 'start', 'trial', null, { ends: trialEndsOn(today) });
+    audit(db, user, 'start', 'trial', null, { started: today, ends: trialEndsOn(today) });
   });
+  noteTrialInBooks(db, today);
   return planStatus(db, today);
 }

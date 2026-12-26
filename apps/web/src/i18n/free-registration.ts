@@ -96,6 +96,23 @@ export const FREE_REGISTRATION_TEXT = {
     'Qasa ERP can’t tell which PC this is right now, so no registration is asked for and nothing is restricted. Close Qasa ERP and open it again; if this note stays, install it again from the Microsoft Store or qasaerp.com.',
     'قاسە ERP ئێستا ناتوانێت دڵنیا بێت ئەمە کام کۆمپیوتەرە، بۆیە داوای تۆمارکردن ناکرێت و هیچ شتێک سنووردار ناکرێت. قاسە ERP دابخە و دووبارە بیکەرەوە؛ ئەگەر ئەم تێبینییە مایەوە، دووبارە لە Microsoft Store یان qasaerp.com دایبمەزرێنە.'
   ],
+  // the PC was told before (its books know a PC) and can't be told now: the compiled part of the app is missing, or Windows' id can't be read
+  fr_pcDays: [
+    'لم يعد قاصة ERP قادراً على التأكد من هوية هذا الحاسوب، فلا يمكن تسجيله الآن. أغلق قاصة ERP وافتحه من جديد، وإن بقيت هذه الملاحظة فأعد تثبيته من متجر Microsoft أو من qasaerp.com (سجلاتك تبقى كما هي). لا يُقيَّد شيء الآن. أيام الاستخدام المتبقية: {n}. بعدها تصير الشركة للعرض فقط حتى يُعاد تثبيت قاصة ERP ويُسجَّل هذا الحاسوب.',
+    'Qasa ERP can’t tell which PC this is any more, so this PC can’t be registered right now. Close Qasa ERP and open it again; if this note stays, install it again from the Microsoft Store or qasaerp.com (your records stay as they are). Nothing is restricted yet. Days of use left: {n}. After that this company can only be viewed until Qasa ERP is installed again and this PC is registered.',
+    'قاسە ERP چیتر ناتوانێت دڵنیا بێت ئەمە کام کۆمپیوتەرە، بۆیە ئێستا تۆمار ناکرێت. قاسە ERP دابخە و دووبارە بیکەرەوە؛ ئەگەر ئەم تێبینییە مایەوە، دووبارە لە Microsoft Store یان qasaerp.com دایبمەزرێنە (تۆمارەکانت وەک خۆیان دەمێننەوە). ئێستا هیچ شتێک سنووردار ناکرێت. ڕۆژەکانی بەکارهێنانی ماوە: {n}. دوای ئەوە کۆمپانیاکە تەنها بۆ بینین دەبێت تا قاسە ERP دووبارە دادەمەزرێت و ئەم کۆمپیوتەرە تۆمار دەکرێت.'
+  ],
+  fr_pcDue: [
+    'الشركة الآن للعرض فقط: لا يستطيع قاصة ERP التأكد من هوية هذا الحاسوب، فلا يمكن تسجيله. أعد تثبيت قاصة ERP من متجر Microsoft أو من qasaerp.com (سجلاتك تبقى كما هي)، ثم سجّل هذا الحاسوب من هنا مجاناً. لم يُحذف شيء.',
+    'This company is view only: Qasa ERP can’t tell which PC this is, so this PC can’t be registered. Install Qasa ERP again from the Microsoft Store or qasaerp.com (your records stay as they are), then register this PC here, free. Nothing was deleted.',
+    'ئەم کۆمپانیایە ئێستا تەنها بۆ بینینە: قاسە ERP ناتوانێت دڵنیا بێت ئەمە کام کۆمپیوتەرە، بۆیە تۆمار ناکرێت. قاسە ERP دووبارە لە Microsoft Store یان qasaerp.com دابمەزرێنە (تۆمارەکانت وەک خۆیان دەمێننەوە)، پاشان لێرە ئەم کۆمپیوتەرە بەخۆڕایی تۆمار بکە. هیچ شتێک نەسڕاوەتەوە.'
+  ],
+  // the days of use will run out before the date (the PC's date was wrong for a while): the days are said, not the date
+  fr_deadlineDays: [
+    'سجّل هذا الحاسوب الآن: بقي {n} من أيام الاستخدام (كان تاريخ هذا الحاسوب غير صحيح لفترة، فتُحسب أيام الاستخدام). بعدها تبقى الشركة للعرض والطباعة والنسخ الاحتياطي، ولا تُعدَّل حتى يُسجَّل هذا الحاسوب. لا يُحذف شيء أبداً.',
+    'Please register this PC now. Days of use left: {n} (this PC’s date was wrong for a while, so the days of use are counted). After them this company can be viewed, printed and backed up, but not changed, until this PC is registered. Nothing is ever deleted.',
+    'تکایە ئێستا ئەم کۆمپیوتەرە تۆمار بکە. ڕۆژەکانی بەکارهێنانی ماوە: {n} (بەرواری ئەم کۆمپیوتەرە بۆ ماوەیەک هەڵە بوو، بۆیە ڕۆژەکانی بەکارهێنان دەژمێردرێن). دوای ئەوان ئەم کۆمپانیایە دەبینرێت و چاپ دەکرێت و باکئەپی بۆ دەکرێت، بەڵام تا ئەم کۆمپیوتەرە تۆمار نەکرێت ناگۆڕدرێت. هەرگیز هیچ شتێک ناسڕدرێتەوە.'
+  ],
   // the PC's date is behind a day the app was already used on (or behind the day this version came out)
   fr_clock: [
     'تاريخ هذا الحاسوب يبدو غير صحيح (مضبوط على يوم أقدم من الصحيح). صحّح تاريخ الحاسوب ووقته. لا يُقيَّد شيء في هذه الأثناء.',
@@ -118,23 +135,35 @@ export const FREE_REGISTRATION_TEXT = {
     'Please register this PC, free, by {d} to keep working on the Free plan. It takes a minute.',
     'تکایە تا {d} ئەم کۆمپیوتەرە بەخۆڕایی تۆمار بکە بۆ بەردەوامبوون لە کارکردن لەسەر پلانی بەخۆڕایی. خولەکێک دەخایەنێت.'
   ],
+  fr_barNoticeDays: [
+    'سجّل هذا الحاسوب مجاناً لتواصل العمل على الخطة المجانية. أيام الاستخدام المتبقية: {n}. يستغرق دقيقة.',
+    'Please register this PC, free, to keep working on the Free plan. Days of use left: {n}. It takes a minute.',
+    'تکایە ئەم کۆمپیوتەرە بەخۆڕایی تۆمار بکە بۆ بەردەوامبوون لە کارکردن لەسەر پلانی بەخۆڕایی. ڕۆژەکانی بەکارهێنانی ماوە: {n}. خولەکێک دەخایەنێت.'
+  ],
   fr_barRegister: ['سجّل هذا الحاسوب', 'Register this PC', 'ئەم کۆمپیوتەرە تۆمار بکە'],
   fr_later: ['ذكّرني غداً', 'Remind me tomorrow', 'سبەینێ بیرم بخەرەوە'],
   fr_barViewOnly: ['هذه الشركة للعرض فقط حتى يُسجَّل هذا الحاسوب.', 'This company is view only until this PC is registered.', 'ئەم کۆمپانیایە تەنها بۆ بینینە تا ئەم کۆمپیوتەرە تۆمار دەکرێت.'],
   fr_barViewOnlyText: [
-    'التسجيل مجاني ويستغرق دقيقة. كل سجلاتك هنا: يمكنك عرضها وطباعتها وتصديرها ونسخها احتياطياً.',
-    'Registration is free and takes a minute. All your records are here: you can view, print, export and back them up.',
-    'تۆمارکردن بەخۆڕاییە و خولەکێک دەخایەنێت. هەموو تۆمارەکانت لێرەن: دەتوانیت بیانبینیت و چاپیان بکەیت و بیاننێریتە دەرەوە و باکئەپیان بۆ بکەیت.'
+    'التسجيل مجاني ويستغرق دقيقة. كل سجلاتك هنا: يمكنك عرضها وطباعتها وتصديرها ونسخها احتياطياً. وإن اشتريت مفتاح ترخيص ففعّله من «الخطط».',
+    'Registration is free and takes a minute. All your records are here: you can view, print, export and back them up. If you bought a licence key, activate it in Plans.',
+    'تۆمارکردن بەخۆڕاییە و خولەکێک دەخایەنێت. هەموو تۆمارەکانت لێرەن: دەتوانیت بیانبینیت و چاپیان بکەیت و بیاننێریتە دەرەوە و باکئەپیان بۆ بکەیت. ئەگەر کلیلی مۆڵەتت کڕیوە، لە «پلانەکان» چالاکی بکە.'
+  ],
+  fr_barViewOnlyPc: [
+    'لا يستطيع قاصة ERP التأكد من هوية هذا الحاسوب. أعد تثبيته من متجر Microsoft أو من qasaerp.com ثم سجّل هذا الحاسوب. كل سجلاتك هنا: يمكنك عرضها وطباعتها وتصديرها ونسخها احتياطياً.',
+    'Qasa ERP can’t tell which PC this is. Install it again from the Microsoft Store or qasaerp.com, then register this PC. All your records are here: you can view, print, export and back them up.',
+    'قاسە ERP ناتوانێت دڵنیا بێت ئەمە کام کۆمپیوتەرە. دووبارە لە Microsoft Store یان qasaerp.com دایبمەزرێنە، پاشان ئەم کۆمپیوتەرە تۆمار بکە. هەموو تۆمارەکانت لێرەن: دەتوانیت بیانبینیت و چاپیان بکەیت و بیاننێریتە دەرەوە و باکئەپیان بۆ بکەیت.'
   ],
   fr_barShift: [
-    'انتهت مهلة تسجيل هذا الحاسوب. يستمر البيع على الوردية المفتوحة حتى تغلقها، وعلى أبعد حد حتى {d}؛ بعدها تصير الشركة للعرض فقط حتى يُسجَّل الحاسوب.',
-    'The time to register this PC has passed. Selling on the open till shift goes on until you close it, at the latest {d}; then the company is view only until this PC is registered.',
-    'ماوەی تۆمارکردنی ئەم کۆمپیوتەرە تەواو بووە. فرۆشتن لەسەر شەفتە کراوەکە بەردەوام دەبێت تا دایدەخەیت، ئەوپەڕی تا {d}؛ دوای ئەوە کۆمپانیاکە تەنها بۆ بینین دەبێت تا کۆمپیوتەرەکە تۆمار دەکرێت.'
+    'انتهت مهلة تسجيل هذا الحاسوب. يستمر البيع على الوردية المفتوحة حتى تغلقها، وعلى أبعد حد حتى {d}؛ بعدها تصير الشركة للعرض فقط حتى يُسجَّل الحاسوب. سجّله الآن ليستمر العمل دون انقطاع.',
+    'The time to register this PC has passed. Selling on the open till shift goes on until you close it, at the latest {d}; then the company is view only until this PC is registered. Register it now and nothing stops.',
+    'ماوەی تۆمارکردنی ئەم کۆمپیوتەرە تەواو بووە. فرۆشتن لەسەر شەفتە کراوەکە بەردەوام دەبێت تا دایدەخەیت، ئەوپەڕی تا {d}؛ دوای ئەوە کۆمپانیاکە تەنها بۆ بینین دەبێت تا کۆمپیوتەرەکە تۆمار دەکرێت. ئێستا تۆماری بکە تا کار نەوەستێت.'
   ],
   // the audit log: who registered this PC, and when; and what the app itself notes there until it is registered
   a_first_day: ['أول يوم', 'First day', 'یەکەم ڕۆژ'],
   a_use_day: ['يوم استخدام', 'Day of use', 'ڕۆژی بەکارهێنان'],
   a_clock_doubt: ['تاريخ الحاسوب مشكوك فيه', 'PC date in doubt', 'بەرواری کۆمپیوتەر جێی گومانە'],
+  a_pc_doubt: ['تعذّر التأكد من هوية الحاسوب', 'PC could not be told', 'ناسینەوەی کۆمپیوتەر نەکرا'],
+  a_pc_told: ['عُرفت هوية الحاسوب من جديد', 'PC told again', 'کۆمپیوتەر دووبارە ناسرایەوە'],
   e_free_registration: ['تسجيل هذا الحاسوب للخطة المجانية', 'Registration of this PC (Free plan)', 'تۆمارکردنی ئەم کۆمپیوتەرە (پلانی بەخۆڕایی)'],
   err_free_registration_required: [
     'هذا الحاسوب غير مسجَّل للخطة المجانية بعد، فلم يُحفظ التغيير. سجّله مجاناً من «الخطط» (يفعل ذلك المدير). كل سجلاتك هنا.',
@@ -152,9 +181,9 @@ export const FREE_REGISTRATION_TEXT = {
     'ئەم تۆمارکردنە هی کۆمپیوتەرێکی ترە. لە ماڵپەڕەکە کۆدی ئەم کۆمپیوتەرە (کە لێرە پیشان دراوە) بنووسە و تۆمارێک بۆ ئەم وەربگرە.'
   ],
   err_free_registration_pc_unknown: [
-    'لم يتمكن البرنامج من التأكد من هوية هذا الحاسوب الآن، فلا يمكن تسجيله. أغلق قاصة ERP وافتحه من جديد.',
-    'Qasa ERP can’t tell which PC this is right now, so it can’t be registered. Close Qasa ERP and open it again.',
-    'قاسە ERP ئێستا ناتوانێت دڵنیا بێت ئەمە کام کۆمپیوتەرە، بۆیە تۆمار ناکرێت. قاسە ERP دابخە و دووبارە بیکەرەوە.'
+    'لم يتمكن البرنامج من التأكد من هوية هذا الحاسوب الآن، فلا يمكن تسجيله. أغلق قاصة ERP وافتحه من جديد، وإن لم ينفع ذلك فأعد تثبيته من متجر Microsoft أو من qasaerp.com (سجلاتك تبقى كما هي).',
+    'Qasa ERP can’t tell which PC this is right now, so it can’t be registered. Close Qasa ERP and open it again; if that does not help, install it again from the Microsoft Store or qasaerp.com (your records stay as they are).',
+    'قاسە ERP ئێستا ناتوانێت دڵنیا بێت ئەمە کام کۆمپیوتەرە، بۆیە تۆمار ناکرێت. قاسە ERP دابخە و دووبارە بیکەرەوە؛ ئەگەر سوودی نەبوو، دووبارە لە Microsoft Store یان qasaerp.com دایبمەزرێنە (تۆمارەکانت وەک خۆیان دەمێننەوە).'
   ],
   err_free_registration_off: [
     'تسجيل الحاسوب خاص بتطبيق قاصة ERP لويندوز.',

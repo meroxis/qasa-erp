@@ -14,7 +14,9 @@ sealed records of the PC), `app.ts` (`configureViewOnly`, `VIEW_ONLY_ALLOWED`), 
 
 Only strict mode (the official app), only while the plan is Free (not in the free month, not on a paid plan), and not
 a PC on which the portal activated a licence key, one that has ended since included (a known customer): the PC holds
-the activation token that names it and the key, or a 0.1.8 key inside its 30 days of grace. A key that is only stored
+the activation token that names it and the key, or a 0.1.8 key inside its 30 days of grace (nothing is asked while that
+grace counts, but its days of use are counted like any Free PC's, and the grace itself ends after 30 days of use and 3
+to spare: a clock kept before its last day neither stretches it nor hides a day). A key that is only stored
 exempts nobody: never activated on this PC, activated on another PC, its seat freed, or revoked, the PC is asked like
 any Free one (else one key passed around would spare every PC it is pasted into). Tests, the website demo, servers run
 from the source code and phones are never asked.
@@ -31,8 +33,12 @@ A free month started later is never cut short. The notice is one bar, closable f
 The first day is kept in three places, and the earliest one counts:
 
 1. the company file's setting `free_registration_from`, sealed for this PC;
-2. this PC's own record, `trial-used.json` in the app's folder and in `%LOCALAPPDATA%\Qasa ERP` (a copy missing from
-   one is written again from the other);
+2. this PC's own record, `trial-used.json` in the app's folder, in `%LOCALAPPDATA%\Qasa ERP` and in
+   `%PROGRAMDATA%\Qasa ERP` (a copy missing from one is written again from the others). The third is the PC's, not a
+   Windows user's: another Windows user, and the app started on a new data folder, find it, with the free month used
+   and the registration too. It is shared, so it is only ever evidence: an entry there that reads and is sealed for
+   this PC counts, and anything else (a damaged file, another PC's, a file of another Windows user that can't be
+   written, in which case each user keeps one of their own beside it) is as if missing and never stops anything;
 3. **the books themselves**: an entry in the company file's log (`audit_log`, entity `free_registration`, action
    `first_day`, with the day, whether there were books, the first 8 characters of the PC's hashed id and the app's
    version).
@@ -55,10 +61,16 @@ only bring the deadline nearer.
 
 **Books that came from a registered PC.** When the company file holds a registration the portal signed for another
 PC (the shop registered its old PC, then bought a new one, or Windows was installed again), the new PC is not
-registered (a registration counts on its own PC only), but only the entries this PC wrote count for it: it has its
-own 30 days from its first start with these books, with the notice from the first day, once (its own entry is in the
-books too). A signature of the portal can't be made up, so this opens nothing: whoever holds a real registration
-could use it on its own PC anyway. Books without such a registration keep their first day wherever they are opened.
+registered (a registration counts on its own PC only), and what that registered PC wrote in the log does not count
+for it: it has its own 30 days from its first start with these books, with the notice from the first day, once. Every
+other PC's entries count, its own and any PC's before it, so a registration of some other PC put into the company
+file gives books that were already used nothing, and changing the PC's id again and again starts no new days.
+Books without such a registration keep their first day wherever they are opened.
+
+**The free month is in the books too.** Starting it writes an entry in the same log (`trial`, `start`, with its first
+and last day). In the official app the earliest such entry counts whatever the settings and this PC's records say:
+with the trial's setting, its seal, the latest time seen and the marker files all deleted, the month is still known
+and can't be started again. A running month is never cut short by it (its own entry is its own start).
 
 A restored backup made before the first start of a version that asks holds no entry, as a company file from 2.0.2
 does; there the PC's own records (1 and 2) still say the day.
@@ -76,12 +88,16 @@ Setting the clock back does not hold the deadline off. "Today" is the latest of:
 
 **Days of use are counted without trusting the date.** A day of use is counted when the date is later than the last
 one counted, or when the app has run for 25 hours since (a counter of the process that only goes forward, whatever
-the clock is set to). A date that went back by more than a day is counted from there on. Each day is an entry in the
+the clock is set to; written every minute and when the app closes, so closing it often loses nothing; not fewer than
+25 hours, because a PC that is never switched off runs 24 hours on every date and would be counted twice a day). A date that went back by more than a day is counted from there on. Each day is an entry in the
 books' log (`use_day`) and in the sealed setting, the higher count counting. With a right clock the count never runs
 ahead of the calendar (a PC that is never switched off counts one a day; a PC that wakes with an old date every
 morning until Windows sets the time counts one a day). When the count passes the days from the first one to the
-deadline, with 3 to spare (`FREE_REGISTRATION_USE_SLACK_DAYS`), the count decides whatever the date says: a clock
-set to the same day every morning, or kept before the day this version came out, uses its days up like any other.
+deadline, with 3 to spare (`FREE_REGISTRATION_USE_SLACK_DAYS`), the count decides whatever the date says, and before
+the date and an open till shift are looked at: a clock set to the same day every morning, to the morning after the
+deadline with a shift kept open, or kept before the day this version came out, uses its days up like any other. While
+the count will run out before the deadline's date (a clock that was wrong for a while counted days the calendar did
+not), the notice says the days of use left instead of the date (`useDaysLeft`).
 Nothing is counted on a registered PC, on a PC with an activated licence, or outside the official app.
 
 **A clock that was once wrongly far ahead never makes a company view only at once.** Then the records are ahead of
@@ -110,13 +126,27 @@ These win over everything above:
 - **A paid plan and a running free month are never interrupted**, whatever the clock and the records say, and no day
   is counted against a PC with an activated licence.
 - **A till shift open when the time runs out** keeps the company working until it is closed: for 24 hours after the
-  deadline at most, or for one more day of use when it was the count of days or the clock's 7 days that ran out;
+  deadline at most, by the clock and as running time of the app (a clock set to the same hour every morning does not
+  hold the second back; removing the sealed count ends it), or for one more day of use when it was the count of days
+  or the clock's 7 days that ran out. Once the count of days is passed outright, a shift holds nothing;
   after that the shift can still be closed (`POST /api/pos/shifts/:id/close` is in `VIEW_ONLY_ALLOWED`). A sale is
   refused as a whole or booked as a whole, never half.
 - **View only is never a lock**: viewing, printing, export, backup, sign-in, entering a licence key and registering
   always work. Nothing is hidden or deleted.
-- **A PC whose Windows id can't be read, a missing compiled module and a portal that is down only warn.** So does
-  anything that can't be read at the moment a change is made.
+- **A PC whose Windows id can't be read, a missing compiled module and a portal that is down only warn**, for good,
+  where nothing knows a PC: neither the books (no official build ever told a PC on them) nor this PC's own records
+  (no first day of any PC in `trial-used.json`). That is a new PC. So does anything that
+  can't be read at the moment a change is made.
+- **A PC that was told before and can't be told now** (the books' log holds a first day, or this PC's records hold one,
+  so an official build did tell a PC here; now `qasa_licence.node` is gone from the installation or Windows gives no id) is not asked to do the
+  impossible at once: 7 days of use with a notice that says what to do (close and open Qasa; else install it again,
+  which brings the module back, and register), counted from an entry in the log (`pc_doubt`) so that restarting gives
+  no second 7. (A registered PC that is told again closes that time with `pc_told`, so the same thing months later
+  has its own 7 days; a PC that is not registered gets no new ones by putting the module back and taking it away.) After them the first day the books show and the days of use counted in them decide as for any PC. A
+  paid plan and a running free month are not touched, an open till shift goes on as above, and nothing is locked.
+  It can't register until it can be told: a registration names its PC. In an official build the id comes from the
+  compiled module alone, which reads it through the Windows API: no other program is started and nothing is taken
+  from the environment the app was launched with.
 
 ## Calls that could get around view only
 
@@ -128,7 +158,7 @@ check the plan and send webhooks). The Windows app turns strict mode on with a f
 variable or file switches it off, `QASA_NATIVE_LICENCE` is always set by the app itself, and the sample data exists
 only in the website's demo and the source-run server. Nothing was found open. Tests: `view-only.test.ts` (server and
 Pro: every route of every method, one by one), `pro/src/phone/phone-view-only.test.ts` (a paired phone),
-`free-registration-hardening.test.ts` (each attack and each fail-safe case), `apps/desktop/src/free-registration.test.ts`
+`free-registration-hardening.test.ts` (each attack and each fail-safe case, with the ones an independent tester ran), `apps/desktop/src/free-registration.test.ts`
 (strict mode is fixed).
 
 ## Wire protocol 1 (the app's side)
@@ -158,8 +188,9 @@ Pro: every route of every method, one by one), `pro/src/phone/phone-view-only.te
 
 ## Where the registration is kept
 
-It belongs to the PC: `free-registration.json` in the app's folder and in `%LOCALAPPDATA%\Qasa ERP` (keyed by the
-hashed machine id), and the open company file's setting `free_registration`. Whichever holds a valid one for this PC
+It belongs to the PC: `free-registration.json` in the app's folder, in `%LOCALAPPDATA%\Qasa ERP` and in
+`%PROGRAMDATA%\Qasa ERP` (keyed by the hashed machine id; the last one is what another Windows user of the PC
+finds), and the open company file's setting `free_registration`. Whichever holds a valid one for this PC
 counts, and the others get a copy. On another PC it counts for nothing: the document names its PC, the files are
 keyed by the PC's hashed id, and every one of the three is checked against this PC's id each time. A registration, a
 marker file or a company file copied from another PC gives nothing (`free-registration-hardening.test.ts`).

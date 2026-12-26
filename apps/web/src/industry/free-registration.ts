@@ -67,10 +67,16 @@ export const stillWaiting = (state: ClaimState): boolean => state === 'waiting' 
 export type FreeBar =
   /** the company can only be viewed until the PC is registered */
   | { kind: 'viewOnly' }
+  /** the same, on a PC that can't be told: it can't register until Qasa is installed again */
+  | { kind: 'viewOnlyPc' }
   /** past the deadline, a till shift still open: selling goes on until it is closed, at the latest `until` */
   | { kind: 'shift'; until: string }
   /** a friendly note with the date (every day for a company that had books, the last 20 for a new one), put away for the day */
   | { kind: 'notice'; deadline: string }
+  /** the same note, with the days of use left instead of the date (they will run out before it) */
+  | { kind: 'noticeDays'; daysLeft: number }
+  /** this PC can't be told any more, on books that know a PC: nothing is restricted yet, the admin is told what to do and the days of use left */
+  | { kind: 'pc'; daysLeft: number }
   /** the PC's date is set too early: nothing is restricted yet, the admin is told, with the days of use left when they are counted */
   | { kind: 'clock'; daysLeft: number | null }
   | null;
@@ -86,17 +92,25 @@ export function freeRegistrationBar(
   o: { admin: boolean; page: string; today: string; hiddenOn: string | null; companyLimit: boolean }
 ): FreeBar {
   if (!registration || o.companyLimit) return null;
-  if (registration.viewOnly) return { kind: 'viewOnly' };
+  if (registration.viewOnly) return { kind: registration.problem === 'pc' ? 'viewOnlyPc' : 'viewOnly' };
   if (registration.state === 'due' && registration.shiftOpenUntil) return { kind: 'shift', until: registration.shiftOpenUntil };
   if (!o.admin || o.page === 'plans' || o.hiddenOn === o.today) return null;
+  const useDays = daysOf(registration.useDaysLeft);
+  if (registration.state === 'notice' && useDays !== null) return { kind: 'noticeDays', daysLeft: useDays };
   if (registration.state === 'notice' && registration.deadline) return { kind: 'notice', deadline: registration.deadline };
+  const pcDays = daysOf(registration.pcDaysLeft);
+  if (registration.state === 'unchecked' && registration.problem === 'pc' && pcDays !== null) return { kind: 'pc', daysLeft: pcDays };
   if (registration.state === 'unchecked' && registration.problem === 'clock') return { kind: 'clock', daysLeft: clockDaysLeft(registration) };
   return null;
 }
 
 /** The days of use left while the PC's date only warns: a whole number from 1, else none is shown. */
 export function clockDaysLeft(registration: Pick<FreeRegistrationView, 'clockDaysLeft'>): number | null {
-  const n = registration.clockDaysLeft;
+  return daysOf(registration.clockDaysLeft);
+}
+
+/** A count of days as the screens show one: a whole number from 1, else nothing. */
+export function daysOf(n: unknown): number | null {
   return typeof n === 'number' && Number.isInteger(n) && n > 0 && n < 1000 ? n : null;
 }
 

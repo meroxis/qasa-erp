@@ -34,7 +34,10 @@ company is view only (read, print, export, back up, sign in, enter a licence, re
 deleted. The deadline is 30 days from the first start of that release for an installation that already had books,
 with a notice on every one of those days, and the end of the free month (30 days) for a new one, with a notice in
 the last 20 days. So that the deadline can't be held off, the app notes the first day and each day of use in the
-company file's own log on the PC (nothing of this is sent anywhere). PCs on which a licence key
+company file's own log on the PC, and keeps the PC's first day, its used free month and its registration in two small
+files in the user's AppData folders and in `%PROGRAMDATA%\Qasa ERP` (so every Windows user of the PC finds them; they
+hold a date, sealed for the PC's hashed ID, and the registration, nothing else; nothing of this is sent anywhere).
+PCs on which a licence key
 was activated (also one that has ended since) are not asked. The anonymous usage ping stays unlinked: it carries neither the registration number nor
 the hashed PC ID. Check that the public privacy policy (`/privacy/`) and the terms say this before the release goes out.
 

@@ -154,6 +154,10 @@ export interface PlanStatus extends PlanResolution {
     problem: 'pc' | 'clock' | null;
     /** the PC's date is set too early and only warns for now: the days of use left, today's included (left out by older servers) */
     clockDaysLeft?: number | null;
+    /** this PC can't be told on books that already know a PC: the days of use left before the company can be view only (left out by older servers) */
+    pcDaysLeft?: number | null;
+    /** the days of use left, when they will run out before the deadline's date: said instead of the date (left out by older servers) */
+    useDaysLeft?: number | null;
     /** the last day the Free plan works without it */
     deadline: string | null;
     noticeFrom: string | null;

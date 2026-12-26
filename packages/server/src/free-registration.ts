@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { addDays, APP_VERSION, isIsoDate, TRIAL_DAYS } from '@qasa/core';
@@ -8,10 +8,12 @@ import { audit } from './audit.ts';
 import { AppError } from './errors.ts';
 import { readSetting, writeSetting } from './settings.ts';
 import {
-  confirmedMachineId, freeRegistrationStart, licensingConfig, licensingConfigured, licensingNow, licensingToday,
-  pcRecordDirs
+  confirmedMachineId, FREE_REGISTRATION_SINCE, freeRegistrationStart, licensingConfig, licensingConfigured, licensingNow, licensingToday,
+  pcRecordDirs, unsealedFreeStarts
 } from './activation.ts';
-import { clockDoubtDaysLeft, freeRegistrationDays, noteStartInBooks } from './free-registration-days.ts';
+import {
+  booksKnowAPc, clockDoubtDaysLeft, freeRegistrationDays, noteStartInBooks, pcDoubtDaysLeft, pcToldAgain, runPastDeadline, UNKNOWN_PC
+} from './free-registration-days.ts';
 import { planStatus, verifyLicenseSignature } from './license.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 
@@ -28,8 +30,10 @@ import type { ApiExtension, ApiRequest } from './routes.ts';
  * a key that is only stored, never activated on this PC or revoked, exempts nobody). Tests, the
  * website demo, servers run from the source code and phones are never asked.
  *
- * Fail safe: a PC whose id can't be read, a missing compiled module or a portal that is down warn; they never switch
- * a company to view only. A paid plan, a running free month and an open till shift are never interrupted.
+ * Fail safe: a PC whose id can't be read or whose compiled module is missing only warns, and so does a portal that is
+ * down; a PC that can't be told is never view only unless its books already know a PC (an official build told one on
+ * them before), and then only after 7 more days of use with the notice. A paid plan, a running free month and an
+ * open till shift are never interrupted.
  *
  * Hard to get around (free-registration-days.ts): the first day is also in the books themselves, so deleting the PC's
  * records, the company file's settings or both, a new folder, another Windows user or a backup restored gives no new
@@ -56,7 +60,10 @@ export const FREE_REGISTRATION_NOTICE_DAYS = 20;
  * once or twice counts a day more, and nobody with a right clock is ever asked before the date the screen shows.
  */
 export const FREE_REGISTRATION_USE_SLACK_DAYS = 3;
-/** An open till shift keeps the company working past the deadline for at most this long. */
+/**
+ * An open till shift keeps the company working past the deadline for at most this long: by the clock, and as running
+ * time of the app (which a clock set to the same hour every morning does not hold back).
+ */
 export const FREE_REGISTRATION_SHIFT_GRACE_MS = 24 * 3_600_000;
 /** The app asks the portal about every 3 seconds while its window waits, for at most 30 minutes (as long as the portal keeps the request). */
 export const CLAIM_EVERY_MS = 3000;
@@ -127,7 +134,10 @@ function writeFileEntry(dir: string, machine: string, text: string): void {
     mkdirSync(dir, { recursive: true });
     writeFileSync(file + '.tmp', JSON.stringify(list));
     renameSync(file + '.tmp', file);
-  } catch { /* the other copies and the company file still hold it */ }
+  } catch {
+    // the other copies and the company file still hold it (the PC's shared folder may hold another Windows user's file)
+    try { rmSync(join(dir, REGISTRATION_FILE) + '.tmp', { force: true }); } catch { /* nothing was left */ }
+  }
 }
 
 /** What was found for this PC, read once for each company and kept until something changes it. */
@@ -180,8 +190,9 @@ export type FreeRegistrationState =
   /** a licence key was activated on this PC (also one that has ended since): a known customer */
   | 'not_needed'
   /**
-   * it can't be told now: this PC's id (a warning, never view only), or its clock, which is behind what the books
-   * already saw (a warning for `clockDaysLeft` more days of use, see `problem`)
+   * it can't be told now: this PC's id (a warning; where the books already know a PC, for `pcDaysLeft` more days of
+   * use), or its clock, which is behind what the books already saw (a warning for `clockDaysLeft` more days of use,
+   * see `problem`)
    */
   | 'unchecked'
   /** before the notice */
@@ -200,6 +211,17 @@ export interface FreeRegistrationStatus {
   problem: 'pc' | 'clock' | null;
   /** While the clock only warns: the days of use left, today's included, before the company is view only. */
   clockDaysLeft: number | null;
+  /**
+   * This PC can't be told (problem 'pc') on books that already know a PC: the days of use left, today's included,
+   * before the company can be view only. Null where nothing is asked of a PC that can't be told (books that know none).
+   */
+  pcDaysLeft: number | null;
+  /**
+   * With state 'notice' or 'early': the days of use left, today's included, when they will run out before the
+   * deadline's date (a clock that was wrong for a while counted days the calendar did not). The screen then says
+   * these instead of the date. Null when the date decides.
+   */
+  useDaysLeft: number | null;
   /** The last day the Free plan works without a registration (a running free month included). */
   deadline: string | null;
   noticeFrom: string | null;
@@ -210,13 +232,18 @@ export interface FreeRegistrationStatus {
   shiftOpenUntil: string | null;
 }
 
-const OFF: FreeRegistrationStatus = { state: 'off', problem: null, clockDaysLeft: null, deadline: null, noticeFrom: null, registration: null, viewOnly: false, shiftOpenUntil: null };
+const OFF: FreeRegistrationStatus = { state: 'off', problem: null, clockDaysLeft: null, pcDaysLeft: null, useDaysLeft: null, deadline: null, noticeFrom: null, registration: null, viewOnly: false, shiftOpenUntil: null };
 
 /** What the plan says, as planStatus worked it out (passed in: planStatus itself carries this status). */
 export interface PlanFacts {
   source: 'free' | 'license' | 'trial';
   /** a licence key the portal activated on this PC (its token is here), or a 0.1.8 key inside its grace: never a key that is only stored */
   hasLicenceKey: boolean;
+  /**
+   * that key counts only by the 0.1.8 grace (no token the portal signed for this PC): nothing is asked while it does,
+   * but the days of use are counted and the first day is noted like any Free PC's, so the grace hides no day of use
+   */
+  graceOnly?: boolean;
   trialEnds: string | null;
   trialActive: boolean;
 }
@@ -243,11 +270,55 @@ const dayOfMs = (ms: number): string => {
 };
 const daysFromTo = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
-/** The company file holds a registration the portal signed for another PC: these books came from a registered PC. */
-function registeredElsewhere(db: Db, machine: string): boolean {
+/**
+ * The company file holds a registration the portal signed for another PC (these books came from a registered PC):
+ * that PC's hashed id, else null.
+ */
+function registeredElsewhere(db: Db, machine: string): string | null {
   const text = readSetting(db, REGISTRATION_SETTING);
   const registration = text ? readFreeRegistration(text) : null;
-  return !!registration && registration.machine !== machine;
+  return registration && registration.machine !== machine ? registration.machine : null;
+}
+
+/** The days of use allowed from the first day to the deadline, with 3 to spare, less the ones counted: today's included. */
+const useDaysLeftOf = (start: { date: string } | null, deadline: string | null, used: number): number =>
+  (start && deadline ? daysFromTo(start.date, deadline) : FREE_REGISTRATION_EXISTING_DAYS) + 1 + FREE_REGISTRATION_USE_SLACK_DAYS - used + 1;
+
+/**
+ * A PC that can't be told: the compiled module is gone from the installation (a file in the user's own folder), or
+ * Windows' id of the PC can't be read. Nothing can be asked of it and it can't register. Where neither the books nor
+ * this PC's own records know a PC (no official build ever told one here: a new PC) that only warns, for good. Where they do, the
+ * PC was told before and is not now, so the days go on: the first day the books show, the days of use counted in
+ * them, and 7 days of use from the day this was first found, with the notice and what to do (install Qasa again:
+ * that brings the module back, and the PC then registers). Only after those 7, and past the deadline, is the
+ * company view only. A paid plan and a running free month are never touched, an open till shift goes on (24 hours
+ * past the deadline, or one more day of use), and nothing is locked.
+ */
+function unknownPc(db: Db, plan: PlanFacts): FreeRegistrationStatus {
+  const warns: FreeRegistrationStatus = { ...OFF, state: 'unchecked', problem: 'pc' };
+  if (plan.source !== 'free') return warns;
+  // what says a PC was told here before: the books' own log, or this PC's records (new books opened on a PC that
+  // was told: a new company, or everything imported into empty books)
+  const onRecord = unsealedFreeStarts();
+  if (!onRecord.length && !booksKnowAPc(db)) return warns;
+  const known = freeRegistrationDays(db, UNKNOWN_PC, () => null);
+  const start = [...known.starts, ...onRecord].filter((s) => s.date >= FREE_REGISTRATION_SINCE).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))[0];
+  if (!start) return warns;
+  const deadline = addDays(start.date, start.hadBooks ? FREE_REGISTRATION_EXISTING_DAYS : TRIAL_DAYS - 1);
+  const today = licensingToday();
+  const knownDay = known.clockBehind ? dayOfMs(known.knownMs) : today;
+  const useDaysLeft = useDaysLeftOf(start, deadline, known.useDays);
+  const left = pcDoubtDaysLeft(db);
+  const past = knownDay > deadline || useDaysLeft <= 0;
+  if (left > 0 || !past) return { ...warns, pcDaysLeft: Math.max(1, left, past ? 0 : Math.min(useDaysLeft, daysFromTo(knownDay, deadline) + 1)) };
+  // an open till shift goes on: for 24 hours after the deadline when it is the date that ran out, else (the 7 days,
+  // or the count of days of use) for one more day of use
+  if (shiftOpen(db)) {
+    const until = endOf(deadline) + FREE_REGISTRATION_SHIFT_GRACE_MS;
+    if (left === 0 || useDaysLeft === 0) return { ...warns, state: 'due', shiftOpenUntil: new Date(licensingNow() + known.runLeftMs).toISOString() };
+    if (left < 0 && useDaysLeft > 0 && Math.max(licensingNow(), known.knownMs) < until) return { ...warns, state: 'due', shiftOpenUntil: new Date(until).toISOString() };
+  }
+  return { ...warns, state: 'due', viewOnly: true };
 }
 
 /**
@@ -259,14 +330,17 @@ export function freeRegistrationStatus(db: Db, plan: PlanFacts): FreeRegistratio
   if (!licensingConfig().strict) return OFF;
   const machine = confirmedMachineId(db);
   const registration = machine ? registrationOf(db, machine) : null;
-  if (registration) return { ...OFF, state: 'registered', registration: { id: registration.id, issued: registration.issued } };
+  if (registration) {
+    pcToldAgain(db, machine!);
+    return { ...OFF, state: 'registered', registration: { id: registration.id, issued: registration.issued } };
+  }
   // a known customer's PC: nothing is counted or noted against it (the first day is noted below once the key is gone)
-  if (plan.hasLicenceKey) {
+  if (plan.hasLicenceKey && !plan.graceOnly) {
     if (machine) freeRegistrationStart(db, () => hasBooks(db));
     return { ...OFF, state: 'not_needed' };
   }
-  // this PC can't be told: nothing is asked of it, and the page says why it can't register now
-  if (!machine) return { ...OFF, state: 'unchecked', problem: 'pc' };
+  // this PC can't be told: nothing is asked of it unless its books already know a PC, and the page says what to do
+  if (!machine) return plan.hasLicenceKey ? { ...OFF, state: 'not_needed' } : unknownPc(db, plan);
   // the use made now is counted first, with what the books and the PC's records know about the time
   const known = freeRegistrationDays(db, machine, () => registeredElsewhere(db, machine));
   const today = licensingToday();
@@ -283,6 +357,8 @@ export function freeRegistrationStatus(db: Db, plan: PlanFacts): FreeRegistratio
   // at once; and its days of use are counted like any other PC's.
   const clockTells = !!start && today >= start.date;
   if (start && clockTells) noteStartInBooks(db, machine, start);
+  // a 0.1.8 key that counts only by its grace: nothing is asked while it does, and its days of use were counted above
+  if (plan.hasLicenceKey) return { ...OFF, state: 'not_needed' };
   let deadline = start ? addDays(start.date, start.hadBooks ? FREE_REGISTRATION_EXISTING_DAYS : TRIAL_DAYS - 1) : null;
   // a free month that runs longer (started later) is never cut short
   if (deadline && plan.trialEnds && plan.trialEnds > deadline && plan.trialEnds <= addDays(today, TRIAL_DAYS)) deadline = plan.trialEnds;
@@ -290,21 +366,35 @@ export function freeRegistrationStatus(db: Db, plan: PlanFacts): FreeRegistratio
   const noticeFrom = start && deadline ? (start.hadBooks ? start.date : addDays(deadline, -FREE_REGISTRATION_NOTICE_DAYS)) : null;
   const base = { ...OFF, deadline, noticeFrom };
   const wrongClock = { ...base, problem: 'clock' as const };
-  const notDue = (): FreeRegistrationStatus => (clockTells ? { ...base, state: knownDay >= noticeFrom! ? 'notice' : 'early' } : { ...wrongClock, state: 'unchecked' });
-  // a paid plan and a running free month are never interrupted
-  if (!free) return notDue();
-  if (clockTells && today > deadline!) {
-    // a till shift open over the deadline: the sale under way and the ones after it go on until the shift is closed
-    const until = endOf(deadline!) + FREE_REGISTRATION_SHIFT_GRACE_MS;
-    if (Math.max(licensingNow(), known.knownMs) < until && shiftOpen(db)) return { ...base, state: 'due', shiftOpenUntil: new Date(until).toISOString() };
-    return { ...base, state: 'due', viewOnly: true };
-  }
   // The days of use, counted whatever the date says: as many as the days from the first one to the deadline, and 3
   // to spare. With the count used up (a clock set back, or to the same day each morning) the count decides.
-  const useDaysLeft = (start && deadline ? daysFromTo(start.date, deadline) : FREE_REGISTRATION_EXISTING_DAYS) + 1 + FREE_REGISTRATION_USE_SLACK_DAYS - known.useDays + 1;
+  const useDaysLeft = useDaysLeftOf(start, deadline, known.useDays);
+  // where the count of days of use will run out before the deadline's date, the screen says the days, not the date
+  const byCount = clockTells && deadline && useDaysLeft < daysFromTo(knownDay, deadline) + 1 ? Math.max(1, useDaysLeft) : null;
+  const notDue = (): FreeRegistrationStatus => (clockTells
+    ? { ...base, state: knownDay >= noticeFrom! ? 'notice' : 'early', useDaysLeft: free ? byCount : null }
+    : { ...wrongClock, state: 'unchecked' });
+  // a paid plan and a running free month are never interrupted
+  if (!free) return notDue();
+  const byDate = clockTells && today > deadline!;
+  const over = byDate ? base : wrongClock;
+  // The count decides first, whatever the date and an open till shift say: a clock set every morning to the day after
+  // the deadline, with a shift kept open, uses its days up like any other.
+  if (useDaysLeft < 0) return { ...over, state: 'due', viewOnly: true };
   // an open till shift goes on until it is closed, for one more day of use at most
-  const shiftGoesOn = (): FreeRegistrationStatus => ({ ...wrongClock, state: 'due', shiftOpenUntil: new Date(licensingNow() + known.runLeftMs).toISOString() });
-  if (useDaysLeft <= 0) return useDaysLeft === 0 && shiftOpen(db) ? shiftGoesOn() : { ...wrongClock, state: 'due', viewOnly: true };
+  const shiftGoesOn = (): FreeRegistrationStatus => ({ ...over, state: 'due', shiftOpenUntil: new Date(licensingNow() + known.runLeftMs).toISOString() });
+  if (useDaysLeft === 0) return shiftOpen(db) ? shiftGoesOn() : { ...over, state: 'due', viewOnly: true };
+  if (byDate) {
+    // A till shift open over the deadline: the sale under way and the ones after it go on until the shift is closed,
+    // for 24 hours after the deadline by the clock and for no more than 24 hours of running time (the clock can be
+    // set to the same hour every morning; the running time can't).
+    const until = endOf(deadline!) + FREE_REGISTRATION_SHIFT_GRACE_MS;
+    if (Math.max(licensingNow(), known.knownMs) < until && shiftOpen(db)) {
+      const ranLeft = FREE_REGISTRATION_SHIFT_GRACE_MS - runPastDeadline(db, machine, deadline!);
+      if (ranLeft > 0) return { ...base, state: 'due', shiftOpenUntil: new Date(Math.min(until, licensingNow() + ranLeft)).toISOString() };
+    }
+    return { ...base, state: 'due', viewOnly: true };
+  }
   if (deadline && knownDay > deadline) {
     // The clock is behind a day this PC's books already saw, and by that day the time is over. It may have been wrong
     // (ahead) once and be right now: said, with what puts it right, for 7 more days of use. Then the books' day

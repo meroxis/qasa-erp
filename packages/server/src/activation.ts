@@ -1,10 +1,10 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { hostname } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { hostname, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { addDays, APP_VERSION, isIsoDate, PAID_PLAN_IDS, todayIso, type LicenseInfo } from '@qasa/core';
+import { addDays, APP_VERSION, isIsoDate, PAID_PLAN_IDS, todayIso, TRIAL_DAYS, type LicenseInfo } from '@qasa/core';
 import type { Db } from './db.ts';
 import { transaction } from './db.ts';
 import { audit } from './audit.ts';
@@ -47,6 +47,15 @@ export interface LicensingConfig {
    * make the trial once per PC for certain.
    */
   markerDirs?: readonly string[] | undefined;
+  /**
+   * Folders of the whole PC that every Windows user can write (the Windows app: %PROGRAMDATA%\Qasa ERP): a third copy
+   * of this PC's records (the trial used, the first day, the registration), which another Windows user, or the app
+   * started on a new data folder, finds. It is shared, so it is only ever evidence: an entry that reads and is sealed
+   * for this PC counts, and anything else there (unreadable, edited, another user's file that can't be written)
+   * counts as missing, never as tampering, and never stops anything. Each Windows user that can't write the first
+   * file keeps a file of their own beside it.
+   */
+  sharedDirs?: readonly string[] | undefined;
   portalUrl: string;
   /** For tests: the machine's own id instead of Windows' MachineGuid, and the clock. */
   machineGuid?: (() => string | null) | undefined;
@@ -65,6 +74,7 @@ export function configureLicensing(patch: Partial<LicensingConfig>): void {
   cachedGuid = undefined;
   freeStarts = new WeakMap();
   freeStartsStanding = new WeakMap();
+  trialsInBooks = new WeakMap();
   configured += 1;
 }
 
@@ -80,6 +90,7 @@ export function resetLicensingForTests(): void {
   cachedGuid = undefined;
   freeStarts = new WeakMap();
   freeStartsStanding = new WeakMap();
+  trialsInBooks = new WeakMap();
   configured += 1;
   inFlight = null;
   lastAttempt = 0;
@@ -137,6 +148,12 @@ export function installId(db: Db): string {
 }
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const NATIVE_MACHINE = 'qasa-machine';
+/**
+ * What the compiled module answers as this PC's id when Windows gave it no id of the PC (native/licence/src/lib.rs:
+ * machine_id hashes "qasa-machine-v1", the id, which is then empty, and the installation's id).
+ */
+const NATIVE_NO_ID = createHash('sha256').update('qasa-machine-v1\0').update('').update('\0').update(NATIVE_MACHINE).digest('hex').slice(0, 32);
 
 /**
  * This PC, as the portal knows it: 32 hex characters, a hash (Windows' own id never leaves the PC). Kept in one
@@ -146,7 +163,7 @@ export function machineId(db: Db): string {
   if (config.requireNative) {
     const native = loadNative();
     // the same value for every company on this PC (one seat), worked out in compiled code
-    return native ? native.machineId('qasa-machine') : 'no-native-module';
+    return native ? native.machineId(NATIVE_MACHINE) : 'no-native-module';
   }
   if (cachedGuid === undefined) cachedGuid = config.machineGuid ? config.machineGuid() : windowsMachineGuid();
   return sha(cachedGuid ? `qasa-machine|${cachedGuid}` : `qasa-install|${installId(db)}`).slice(0, 32);
@@ -299,7 +316,7 @@ function graceUntil(db: Db, keyText: string): string | null {
  * that counts, null when the record was edited.
  */
 function graceMarker(db: Db, date: string, key: string): string | null {
-  if (!markerFiles().length) return date;
+  if (!hasMarkers()) return date;
   const id = `grace|${machineId(db)}`;
   const marked = markerEntry(db, id, 'grace');
   if (marked === 'none') {
@@ -466,6 +483,59 @@ function markerFiles(): string[] {
   return [...new Set(dirs)].map((dir) => join(dir, TRIAL_MARKER));
 }
 
+/** The shared copies (config.sharedDirs): every file of this PC's marker there, the first one and each Windows user's own. */
+const SHARED_MARKER = /^trial-used(\.[0-9a-f]{8})?\.json$/;
+function sharedMarkerFiles(): string[] {
+  const files: string[] = [];
+  for (const dir of new Set(config.sharedDirs ?? [])) {
+    try {
+      for (const name of readdirSync(dir)) if (SHARED_MARKER.test(name)) files.push(join(dir, name));
+    } catch { /* no such folder yet, or it can't be listed: no copy there */ }
+  }
+  return files;
+}
+
+/** One entry from the shared copies: the earliest that reads and is sealed for this PC. Anything else there is nothing. */
+function sharedMarkerEntry(db: Db, id: string, purpose: string): { value: string; stored: string } | null {
+  let found: { value: string; stored: string } | null = null;
+  for (const file of sharedMarkerFiles()) {
+    const entry = readMarkerList(file)?.[id];
+    const parts = typeof entry === 'string' ? splitSealed(entry) : null;
+    if (!parts || !sealWithOk(markerKey(db), `${purpose}|${parts[0]}`, parts[1])) continue;
+    if (!found || parts[0] < found.value) found = { value: parts[0], stored: entry as string };
+  }
+  return found;
+}
+
+/**
+ * Adds an entry to the shared copy: to the first file, or, where that is another Windows user's and can't be written,
+ * to this user's own file beside it. Written to a temporary file first; whatever fails is a copy fewer.
+ */
+function writeSharedMarkerEntry(id: string, stored: string): void {
+  let own = 'user';
+  try { own = userInfo().username; } catch { /* no name: one common file */ }
+  const names = [TRIAL_MARKER, TRIAL_MARKER.replace('.json', `.${sha(`qasa-user|${own}`).slice(0, 8)}.json`)];
+  for (const dir of new Set(config.sharedDirs ?? [])) {
+    for (const name of names) {
+      const file = join(dir, name);
+      const tmp = `${file}.${process.pid}.tmp`;
+      try {
+        const list: Record<string, unknown> = (existsSync(file) ? readMarkerList(file) : null) ?? {};
+        if (list[id] === stored) break;
+        list[id] = stored;
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(tmp, JSON.stringify(list));
+        renameSync(tmp, file);
+        break;
+      } catch {
+        try { rmSync(tmp, { force: true }); } catch { /* nothing was left */ }
+      }
+    }
+  }
+}
+
+const hasMarkers = (): boolean => markerFiles().length > 0 || (config.sharedDirs ?? []).length > 0;
+
 /** A trial start that counts as long ended: what a tampered record gives. */
 const ENDED_TRIAL = '2000-01-01';
 const markerKey = (db: Db) => `qasa-trial-marker|${machineId(db)}`;
@@ -486,7 +556,9 @@ function readMarkerList(file: string): Record<string, unknown> | null {
  * marker never frees what it records.
  */
 function markerEntry(db: Db, id: string, purpose: 'trial' | 'grace' | 'freereg'): string | 'none' | 'bad' {
-  let found: { value: string; stored: string } | null = null;
+  // the shared copy of the whole PC: found by another Windows user and by a new data folder
+  const shared = sharedMarkerEntry(db, id, purpose);
+  let found: { value: string; stored: string } | null = shared;
   const missing: string[] = [];
   for (const file of markerFiles()) {
     if (!existsSync(file)) {
@@ -506,6 +578,7 @@ function markerEntry(db: Db, id: string, purpose: 'trial' | 'grace' | 'freereg')
   }
   if (!found) return 'none';
   if (missing.length) writeMarkerEntry(id, found.stored, false, missing);
+  if (!shared || shared.value !== found.value) writeSharedMarkerEntry(id, found.stored);
   return found.value;
 }
 
@@ -513,8 +586,10 @@ function markerEntry(db: Db, id: string, purpose: 'trial' | 'grace' | 'freereg')
  * Writes an entry into the marker files that don't hold it yet (an entry already there, even an edited one, stays; a
  * damaged file is replaced only when it held nothing readable). `strict`: a file that can't be written throws.
  */
-function writeMarkerEntry(id: string, stored: string, strict: boolean, files: string[] = markerFiles()): void {
-  for (const file of files) {
+function writeMarkerEntry(id: string, stored: string, strict: boolean, files?: string[]): void {
+  // (a new entry goes to the shared copy too; one copied back to a file that lacked it is already there)
+  if (!files) writeSharedMarkerEntry(id, stored);
+  for (const file of files ?? markerFiles()) {
     try {
       const list: Record<string, unknown> = (existsSync(file) ? readMarkerList(file) : null) ?? {};
       if (list[id] !== undefined) continue;
@@ -545,7 +620,7 @@ function markerHas(db: Db): string | null {
 export function sealTrial(db: Db, started: string): void {
   writeSetting(db, TRIAL_SEAL_SETTING, seal(db, `trial|${started}`));
   if (!readSetting(db, CLOCK_SETTING)) resetClock(db, nowMs());
-  if (!markerFiles().length) return;
+  if (!hasMarkers()) return;
   writeMarkerEntry(machineId(db), `${started}.${sealWith(markerKey(db), `trial|${started}`)}`, true);
 }
 
@@ -560,6 +635,55 @@ export function trialUsedOnThisPc(db: Db): boolean {
  */
 export function trustedTrialStart(db: Db, stored: string | null): string | null {
   if (!config.strict) return stored;
+  const start = trialStartOnRecord(db, stored);
+  // The books say it too: the log keeps every free month ever started on them, and takes no edit and no delete. With
+  // the trial's setting, its seal, the latest time seen and this PC's marker files all deleted, that entry is what is
+  // left, and its day counts: the month is not there to be started again.
+  const inBooks = trialStartInBooks(db);
+  if (!inBooks) return start;
+  return start === null || inBooks < start ? inBooks : start;
+}
+
+let trialsInBooks = new WeakMap<Db, { start: string | null }>();
+
+/**
+ * The first day of the earliest free month the books' own log shows (strict mode; entity 'trial', action 'start',
+ * written by startTrial in the same step as the trial itself), or null. Read once for each company and kept:
+ * startTrial tells of the one it writes.
+ */
+export function trialStartInBooks(db: Db): string | null {
+  if (!config.strict) return null;
+  const known = trialsInBooks.get(db);
+  if (known) return known.start;
+  let start: string | null = null;
+  try {
+    const rows = db.prepare("SELECT details FROM audit_log WHERE entity = 'trial' AND action = 'start' ORDER BY id").all() as { details: unknown }[];
+    for (const row of rows) {
+      let d: { started?: unknown; ends?: unknown } = {};
+      try {
+        const value = typeof row.details === 'string' ? JSON.parse(row.details) as unknown : row.details;
+        if (value && typeof value === 'object') d = value as typeof d;
+      } catch { /* an entry that does not read still says a month was started: long ago */ }
+      // (entries of earlier versions hold the last day only: the month has always been TRIAL_DAYS long)
+      const day = typeof d.started === 'string' && isIsoDate(d.started) ? d.started
+        : typeof d.ends === 'string' && isIsoDate(d.ends) ? addDays(d.ends, -(TRIAL_DAYS - 1)) : ENDED_TRIAL;
+      if (start === null || day < start) start = day;
+    }
+  } catch {
+    // a log that can't be read says nothing: the sealed records still do
+    return null;
+  }
+  trialsInBooks.set(db, { start });
+  return start;
+}
+
+/** startTrial wrote its entry: the books show this month from now on. */
+export function noteTrialInBooks(db: Db, started: string): void {
+  const known = trialsInBooks.get(db)?.start ?? null;
+  trialsInBooks.set(db, { start: known !== null && known < started ? known : started });
+}
+
+function trialStartOnRecord(db: Db, stored: string | null): string | null {
   const marker = markerHas(db);
   // a company without a trial of its own (Companies → Add) counts the PC's: the clock may not go back on it either
   if (!stored) return marker !== null && clockTurnedBack(db, nowMs()) ? ENDED_TRIAL : marker;
@@ -588,15 +712,44 @@ export function trustedTrialStart(db: Db, stored: string | null): string | null 
  * would be made from the company file or from nothing: a registration must never be asked for a PC that can't be told.
  */
 export function confirmedMachineId(db: Db): string | null {
+  if (config.requireNative) {
+    // Official builds: only what the compiled module worked out. It reads Windows' id through the Windows API: no
+    // other program is started and nothing is taken from the environment the app was launched with (SystemRoot, PATH),
+    // so neither can make the PC look untellable. Without the module, or when Windows gave it no id (the id it then
+    // answers is the one of an empty value, the same on every such PC), the PC can't be told.
+    const native = loadNative();
+    if (!native) return null;
+    const id = native.machineId(NATIVE_MACHINE);
+    return /^[0-9a-f]{32}$/.test(id) && id !== NATIVE_NO_ID ? id : null;
+  }
   if (cachedGuid === undefined) cachedGuid = config.machineGuid ? config.machineGuid() : windowsMachineGuid();
   if (!cachedGuid) return null;
   const id = machineId(db);
   return /^[0-9a-f]{32}$/.test(id) ? id : null;
 }
 
+/**
+ * The first days this PC's own records hold for any PC id, read without their seals: for a PC that can't be told now
+ * (the seal can't be checked without the compiled module, and the id that keys the entry can't be worked out). They
+ * are evidence that an official build told a PC here before, and of the day; they are never taken for a tellable PC,
+ * whose own sealed entry counts instead.
+ */
+export function unsealedFreeStarts(): FreeStart[] {
+  const found: FreeStart[] = [];
+  for (const file of [...markerFiles(), ...sharedMarkerFiles()]) {
+    const list = existsSync(file) ? readMarkerList(file) : null;
+    for (const [id, entry] of Object.entries(list ?? {})) {
+      if (!/^freereg\|[0-9a-f]{32}$/.test(id) || typeof entry !== 'string') continue;
+      const start = readFreeStart(splitSealed(entry)?.[0] ?? '');
+      if (start && start.date >= FREE_REGISTRATION_SINCE) found.push(start);
+    }
+  }
+  return found;
+}
+
 /** The folders that keep what belongs to this PC and not to a company (the app's own folder, then the copies). */
 export function pcRecordDirs(): string[] {
-  return [...new Set([config.dataDir, ...(config.markerDirs ?? [])].filter((dir): dir is string => !!dir))];
+  return [...new Set([config.dataDir, ...(config.markerDirs ?? []), ...(config.sharedDirs ?? [])].filter((dir): dir is string => !!dir))];
 }
 
 /**
@@ -688,7 +841,7 @@ export function freeRegistrationStart(db: Db, hadBooks: () => boolean, inBooks: 
   const parts = stored ? splitSealed(stored) : null;
   const own = parts && sealOk(db, `freereg|${parts[0]}`, parts[1]) ? readFreeStart(parts[0]) : null;
   const id = `freereg|${machineId(db)}`;
-  const marked = markerFiles().length ? markerEntry(db, id, 'freereg') : 'none';
+  const marked = hasMarkers() ? markerEntry(db, id, 'freereg') : 'none';
   const pc = marked !== 'none' && marked !== 'bad' ? readFreeStart(marked) : null;
   const found = [own, pc, ...inBooks].filter((s): s is FreeStart => s !== null).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   // a day before any such version existed was written under a wrong clock: it is no first day (it had books if it says so)

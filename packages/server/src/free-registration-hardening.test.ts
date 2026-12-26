@@ -1,5 +1,5 @@
-import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, createHmac, generateKeyPairSync, sign, verify, createPublicKey, type KeyObject } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,9 +10,9 @@ import { openDatabase, type Db } from './db.ts';
 import { configureLicensing, FREE_REGISTRATION_SINCE, keyHash, machineId, newTimeNonce, resetLicensingForTests, settleBackgroundCheck } from './activation.ts';
 import { planStatus, setLicensePublicKeyForTests } from './license.ts';
 import { CLAIM_FOR_MS, FREE_REGISTRATION_EXISTING_DAYS, FREE_REGISTRATION_USE_SLACK_DAYS, freeRegistrationViewOnly } from './free-registration.ts';
-import { FREE_REGISTRATION_CLOCK_GRACE_DAYS, notePortalTime, USE_DAY_RUN_MS } from './free-registration-days.ts';
+import { FREE_REGISTRATION_CLOCK_GRACE_DAYS, notePortalTime, saveFreeRegistrationDays, USE_DAY_RUN_MS } from './free-registration-days.ts';
 import { deleteSetting, readSetting, writeSetting } from './settings.ts';
-import { resetNativeForTests, setNativeForTests } from './native-licence.ts';
+import { resetNativeForTests, setNativeForTests, type NativeLicence } from './native-licence.ts';
 import { resetLoginThrottle } from './auth.ts';
 
 // The Free plan's registration, attacked: every way a person at the PC could try to hold its deadline off (records
@@ -125,7 +125,7 @@ describe('30 days for an installation that already had books', () => {
     await enterAnItem();
     const first = today();
     for (let day = 0; day <= 30; day += 1) {
-      expect(status(), `day ${day}`).toMatchObject({ state: 'notice', deadline: addDays(first, 30), noticeFrom: first, viewOnly: false, problem: null });
+      expect(status(), `day ${day}`).toMatchObject({ state: 'notice', deadline: addDays(first, 30), noticeFrom: first, viewOnly: false, problem: null, useDaysLeft: null });
       later(DAY);
     }
     expect(status()).toMatchObject({ state: 'due', viewOnly: true });
@@ -607,19 +607,23 @@ describe('fail safe, with every rule above in force', () => {
     expect(status()).toMatchObject({ state: 'due', viewOnly: true, shiftOpenUntil: null });
   });
 
-  it('only warns when Windows\' id of the PC can\'t be read or the compiled module is missing, whatever the books say', async () => {
-    await enterAnItem();
-    later(60 * DAY);
-    expect(status()).toMatchObject({ state: 'due', viewOnly: true });
+  it('only warns, for good, when Windows\' id of the PC can\'t be read or the compiled module is missing on books that know no PC', async () => {
+    // a new PC on which the module never loaded, or whose id Windows never gave: no official build ever told a PC here
     guid = null;
     restart();
-    expect(status()).toMatchObject({ state: 'unchecked', problem: 'pc', viewOnly: false });
-    expect(freeRegistrationViewOnly(db)).toBe(false);
+    await enterAnItem();
+    for (const days of [0, 60, 300]) {
+      later(days * DAY);
+      expect(status()).toMatchObject({ state: 'unchecked', problem: 'pc', pcDaysLeft: null, viewOnly: false });
+      expect(freeRegistrationViewOnly(db)).toBe(false);
+    }
     guid = PC_A;
     setNativeForTests(null);
     restart({ requireNative: true });
-    expect(status()).toMatchObject({ state: 'unchecked', problem: 'pc', viewOnly: false });
+    later(300 * DAY);
+    expect(status()).toMatchObject({ state: 'unchecked', problem: 'pc', pcDaysLeft: null, viewOnly: false });
     expect(freeRegistrationViewOnly(db)).toBe(false);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE entity = 'free_registration'").get()).toMatchObject({ n: 0 });
   });
 
   it('leaves viewing, export, backup, sign-in, a licence key and registering open in view only, by whichever rule it came', async () => {
@@ -669,5 +673,478 @@ describe('every server built on the company refuses the same changes', () => {
     } finally {
       await second.close();
     }
+  });
+});
+
+// What an independent tester did to the registration, each as it was done: the repair is what makes the test pass.
+describe('attacks that worked before they were repaired', () => {
+  /** A stand-in for the compiled module on a PC whose Windows id is `windowsId` ('' when Windows gives none). */
+  const moduleOn = (windowsId: string): NativeLicence => {
+    const key = (material: string) => createHash('sha256').update('qasa-seal-v1\0').update(windowsId).update('\0').update(material).digest();
+    const x = pair.publicKey.export({ format: 'jwk' }).x!;
+    return {
+      verifyEd25519: (publicKey, message, signature) => verify(null, message, createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: publicKey }, format: 'jwk' }), Buffer.from(signature, 'base64url')),
+      verifyLicence: () => null,
+      verifyActivation: () => null,
+      publicKeys: () => [x],
+      activationKeys: () => [x],
+      machineId: (installId) => createHash('sha256').update('qasa-machine-v1\0').update(windowsId).update('\0').update(installId).digest('hex').slice(0, 32),
+      seal: (data, material) => `${Buffer.from(data).toString('base64url')}.${createHmac('sha256', key(material)).update(data).digest('base64url')}`,
+      open: (sealed, material) => {
+        const [data, tag] = sealed.split('.');
+        const text = Buffer.from(data ?? '', 'base64url').toString('utf8');
+        return tag === createHmac('sha256', key(material)).update(text).digest('base64url') ? text : null;
+      },
+      integrity: () => null,
+      verifyIntegrity: () => false
+    };
+  };
+  const item = (code: string) => post('/api/items', { code, name: { ar: 'س', en: code, ku: 'س' }, unit: 'piece', salePrice: 1, saleCurrency: 'IQD' });
+  /** a shop day on the given date: the PC is switched on at 09:00, used for 10 hours, switched off */
+  const shopDay = (day: string, hours = 10) => {
+    setClock(Date.parse(`${day}T09:00:00`));
+    workDay(hours);
+  };
+
+  it('a till shift kept open and the clock set every morning to the day after the deadline does not go on selling for good', async () => {
+    const itemId = await enterAnItem('SUGAR');
+    configureViewOnly(() => freeRegistrationViewOnly(db) && 'free_registration_required');
+    const warehouseId = (await get('/api/warehouses')).json()[0].id as string;
+    const doc = await post('/api/stock-docs', { kind: 'opening', date: today(), warehouseId, counterAccountCode: '21', lines: [{ itemId, qtyMilli: 500_000, unitCost: 1_500 }] });
+    expect((await post(`/api/stock-docs/${doc.json().id}/post`)).statusCode).toBe(200);
+    const first = today();
+    const deadline = status().deadline!;
+    // the app is used normally for its 30 days
+    for (let day = 0; day <= 30; day += 1) shopDay(addDays(first, day));
+    expect(today()).toBe(deadline);
+    expect(status()).toMatchObject({ state: 'notice', viewOnly: false });
+    const opened = await post('/api/pos/shifts', { register: 'Counter 1', cashAccountCode: '1811', warehouseId, openingCash: 0 });
+    expect(opened.statusCode, opened.body).toBe(201);
+    const shiftId = opened.json().id as string;
+    const sale = { currency: 'IQD', lines: [{ itemId, qtyMilli: 1_000, unitPrice: 2_500 }] };
+    // from now on the shift is never closed, and every morning the date is set to the day after the deadline
+    let viewOnlyOn = 0;
+    let sold = 0;
+    for (let morning = 1; morning <= 60 && !viewOnlyOn; morning += 1) {
+      shopDay(addDays(deadline, 1));
+      if (status().viewOnly) viewOnlyOn = morning;
+      else {
+        expect(status().shiftOpenUntil).not.toBeNull();
+        expect((await post(`/api/pos/shifts/${shiftId}/sales`, sale)).statusCode).toBe(201);
+        sold += 1;
+      }
+    }
+    // 24 hours of the app running past the deadline, whatever the clock says: the third shop day of 10 hours
+    expect(viewOnlyOn).toBeGreaterThanOrEqual(2);
+    expect(viewOnlyOn).toBeLessThanOrEqual(3);
+    expect(status()).toMatchObject({ state: 'due', viewOnly: true, shiftOpenUntil: null });
+    expect((await post(`/api/pos/shifts/${shiftId}/sales`, sale)).json()).toMatchObject({ error: 'free_registration_required' });
+    expect(Number((db.prepare("SELECT COUNT(*) AS n FROM invoices WHERE kind = 'sale'").get() as { n: number }).n)).toBe(sold);
+    // restarting, or deleting the sealed count, opens nothing again; the shift can still be closed
+    deleteSetting(db, 'free_registration_use');
+    shopDay(addDays(deadline, 1));
+    expect(status()).toMatchObject({ viewOnly: true });
+    expect((await post(`/api/pos/shifts/${shiftId}/close`, { countedCash: sold * 2_500 })).statusCode).toBe(200);
+  });
+
+  it('with the days of use used up, an open till shift holds nothing: the count decides before the date', async () => {
+    await enterAnItem();
+    const warehouseId = (await get('/api/warehouses')).json()[0].id as string;
+    const deadline = status().deadline!;
+    const morning = Date.now();
+    // the clock kept on the first day until the days of use are all but one used
+    const allowed = FREE_REGISTRATION_EXISTING_DAYS + 1 + FREE_REGISTRATION_USE_SLACK_DAYS;
+    while (logRows('use_day').length < allowed) {
+      later(USE_DAY_RUN_MS / 5);
+      setClock(morning);
+      status();
+    }
+    expect((await post('/api/pos/shifts', { register: 'Counter 1', cashAccountCode: '1811', warehouseId, openingCash: 0 })).statusCode).toBe(201);
+    // then the clock is set to the morning after the deadline, day after day, with the shift left open
+    for (let day = 0; day < 6; day += 1) {
+      setClock(Date.parse(`${addDays(deadline, 1)}T09:00:00`));
+      for (let h = 0; h < 10; h += 1) { status(); later(HOUR); }
+    }
+    expect(logRows('use_day').length).toBeGreaterThan(allowed + 1);
+    expect(status()).toMatchObject({ state: 'due', viewOnly: true, shiftOpenUntil: null });
+  });
+
+  it('the compiled module deleted from the installation, on books that know a PC: 7 days of use with the notice, then the deadline holds', async () => {
+    await enterAnItem();
+    configureViewOnly(() => freeRegistrationViewOnly(db) && 'free_registration_required');
+    later(45 * DAY);
+    expect(status()).toMatchObject({ state: 'due', viewOnly: true });
+    // qasa_licence.node is deleted from the app's own folder (a per-user installation: no admin rights needed)
+    setNativeForTests(null);
+    restart({ requireNative: true });
+    for (let left = FREE_REGISTRATION_CLOCK_GRACE_DAYS; left > 0; left -= 1) {
+      expect(status(), `left ${left}`).toMatchObject({ state: 'unchecked', problem: 'pc', pcDaysLeft: left, viewOnly: false });
+      expect((await item(`M${left}`)).statusCode).toBe(201);
+      later(DAY);
+    }
+    expect(status()).toMatchObject({ state: 'due', problem: 'pc', viewOnly: true });
+    expect((await item('LATE')).json()).toMatchObject({ error: 'free_registration_required' });
+    expect((await get('/api/items')).statusCode).toBe(200);
+    // 300 days on, after restarts and with the count's own setting deleted: still so, and no second 7 days
+    later(300 * DAY);
+    deleteSetting(db, 'free_registration_use_pc');
+    restart({ requireNative: true });
+    expect(status()).toMatchObject({ state: 'due', problem: 'pc', viewOnly: true });
+    expect((await item('LATER')).json()).toMatchObject({ error: 'free_registration_required' });
+    expect(logRows('pc_doubt')).toHaveLength(1);
+    // Qasa installed again: the module is back, the PC is told (its own sealed records were left as they were), and it registers
+    resetNativeForTests();
+    restart({ requireNative: false });
+    expect(status()).toMatchObject({ state: 'due', problem: null, viewOnly: true });
+    expect((await post('/api/plan/free-registration/document', { document: registrationFor(machineId(db)) })).statusCode).toBe(200);
+    expect(status()).toMatchObject({ state: 'registered', viewOnly: false });
+    expect((await item('BACK')).statusCode).toBe(201);
+    // Months later an antivirus removes the module from this registered PC: it has its own 7 days of notice again
+    // (the earlier time was closed when the PC was told as a registered one), and installing again ends it
+    later(200 * DAY);
+    restart({ requireNative: false });
+    expect(status().state).toBe('registered');
+    expect(logRows('pc_told')).toHaveLength(1);
+    setNativeForTests(null);
+    restart({ requireNative: true });
+    for (let left = FREE_REGISTRATION_CLOCK_GRACE_DAYS; left > 0; left -= 1) {
+      expect(status(), `again, left ${left}`).toMatchObject({ state: 'unchecked', problem: 'pc', pcDaysLeft: left, viewOnly: false });
+      later(DAY);
+    }
+    expect(status()).toMatchObject({ state: 'due', problem: 'pc', viewOnly: true });
+    resetNativeForTests();
+    restart({ requireNative: false });
+    expect(status()).toMatchObject({ state: 'registered', viewOnly: false });
+    expect(logRows('pc_told')).toHaveLength(2);
+  });
+
+  it('an unregistered PC gets no second 7 days by putting the module back and taking it away again', async () => {
+    await enterAnItem();
+    later(45 * DAY);
+    setNativeForTests(null);
+    restart({ requireNative: true });
+    for (let day = 0; day < FREE_REGISTRATION_CLOCK_GRACE_DAYS; day += 1) { expect(status().viewOnly).toBe(false); later(DAY); }
+    expect(status()).toMatchObject({ state: 'due', problem: 'pc', viewOnly: true });
+    for (let round = 0; round < 3; round += 1) {
+      resetNativeForTests();
+      restart({ requireNative: false });
+      expect(status(), `round ${round}`).toMatchObject({ state: 'due', problem: null, viewOnly: true });
+      later(DAY);
+      setNativeForTests(null);
+      restart({ requireNative: true });
+      expect(status(), `round ${round}`).toMatchObject({ state: 'due', problem: 'pc', viewOnly: true });
+    }
+    expect(logRows('pc_told')).toHaveLength(0);
+  });
+
+  it('the module deleted and a new company made: this PC\'s own records still say a PC was told here, and when', async () => {
+    await enterAnItem();
+    const deadline = status().deadline!;
+    later(45 * DAY);
+    expect(status()).toMatchObject({ state: 'due', viewOnly: true });
+    // the module is deleted, and fresh empty books are opened on the same PC (its record folders as they are)
+    setNativeForTests(null);
+    restart({ requireNative: true });
+    const fresh = openDatabase(':memory:');
+    try {
+      const freshStatus = () => planStatus(fresh).freeRegistration;
+      for (let left = FREE_REGISTRATION_CLOCK_GRACE_DAYS; left > 0; left -= 1) {
+        expect(freshStatus(), `left ${left}`).toMatchObject({ state: 'unchecked', problem: 'pc', pcDaysLeft: left, viewOnly: false });
+        later(DAY);
+      }
+      expect(freshStatus()).toMatchObject({ state: 'due', problem: 'pc', viewOnly: true });
+      expect(today() > deadline).toBe(true);
+    } finally {
+      fresh.close();
+    }
+  });
+
+  it('a PC that can\'t be told never switches during an open till shift, and inside its days it is only told', async () => {
+    await enterAnItem();
+    const deadline = status().deadline!;
+    const warehouseId = (await get('/api/warehouses')).json()[0].id as string;
+    later(10 * DAY);
+    status();
+    // Windows' id can't be read any more, on day 10 of the 30
+    guid = null;
+    restart();
+    expect(status()).toMatchObject({ state: 'unchecked', problem: 'pc', viewOnly: false });
+    expect(status().pcDaysLeft).toBeGreaterThanOrEqual(FREE_REGISTRATION_CLOCK_GRACE_DAYS);
+    // through its 30 days it only warns
+    while (today() < deadline) {
+      later(DAY);
+      expect(status(), today()).toMatchObject({ state: 'unchecked', problem: 'pc', viewOnly: false });
+    }
+    expect((await post('/api/pos/shifts', { register: 'Counter 1', cashAccountCode: '1811', warehouseId, openingCash: 0 })).statusCode).toBe(201);
+    later(DAY);
+    // past the deadline with the shift open: selling goes on for one more day of use
+    expect(status()).toMatchObject({ state: 'due', problem: 'pc', viewOnly: false });
+    expect(status().shiftOpenUntil).not.toBeNull();
+    later(DAY);
+    expect(status()).toMatchObject({ state: 'due', problem: 'pc', viewOnly: true, shiftOpenUntil: null });
+  });
+
+  it('an official build reads the PC\'s id in the compiled module only: nothing in the environment it was started with makes the PC untellable', async () => {
+    const saved = { SystemRoot: process.env.SystemRoot, windir: process.env.windir, PATH: process.env.PATH, Path: process.env.Path };
+    try {
+      setNativeForTests(moduleOn(PC_A));
+      restart({ requireNative: true, machineGuid: undefined });
+      await enterAnItem();
+      later(45 * DAY);
+      expect(status()).toMatchObject({ state: 'due', problem: null, viewOnly: true });
+      // the app started with SystemRoot, windir and PATH pointing at an empty folder: reg.exe can't be found or run
+      for (const name of Object.keys(saved)) delete process.env[name];
+      Object.assign(process.env, { SystemRoot: files, windir: files, PATH: files });
+      restart({ requireNative: true, machineGuid: undefined });
+      expect(status()).toMatchObject({ state: 'due', problem: null, viewOnly: true });
+      expect((await get('/api/plan/free-registration')).json().offline).toMatchObject({ code: machineId(db) });
+      // a module that Windows gave no id (a denied read of the registry key) answers the id of an empty value, the
+      // same on every such PC: it is not taken for this PC's id, and no registration for it would be one
+      setNativeForTests(moduleOn(''));
+      restart({ requireNative: true, machineGuid: undefined });
+      expect(status()).toMatchObject({ state: 'unchecked', problem: 'pc', viewOnly: false, pcDaysLeft: FREE_REGISTRATION_CLOCK_GRACE_DAYS });
+      expect((await post('/api/plan/free-registration/start')).json()).toMatchObject({ error: 'free_registration_pc_unknown' });
+      for (let day = 0; day < FREE_REGISTRATION_CLOCK_GRACE_DAYS; day += 1) {
+        expect(status().viewOnly).toBe(false);
+        later(DAY);
+      }
+      expect(status()).toMatchObject({ state: 'due', problem: 'pc', viewOnly: true });
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  it('a new free month every month: the books\' own log keeps the first one, whatever is deleted', async () => {
+    expect((await post('/api/plan/trial')).statusCode).toBe(200);
+    const first = today();
+    expect(planStatus(db)).toMatchObject({ source: 'trial', trialStarted: first });
+    later(31 * DAY);
+    expect(planStatus(db)).toMatchObject({ source: 'free', trialAvailable: false });
+    for (let cycle = 1; cycle <= 6; cycle += 1) {
+      // one .bat: the PC's marker files, and the trial's settings in the company file
+      emptyPcFolders();
+      for (const key of ['trial_started', 'trial_seal', 'clock_high', 'activation_grace_from']) deleteSetting(db, key);
+      restart();
+      expect(planStatus(db), `cycle ${cycle}`).toMatchObject({ source: 'free', plan: 'free', trialAvailable: false, trialStarted: first });
+      expect((await post('/api/plan/trial')).json(), `cycle ${cycle}`).toMatchObject({ error: 'trial_unavailable' });
+      expect(planStatus(db).source).toBe('free');
+      later(30 * DAY);
+    }
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE entity = 'trial' AND action = 'start'").get()).toMatchObject({ n: 1 });
+    // an unsealed start typed into the settings by hand is no new month either
+    for (const key of ['trial_started', 'trial_seal', 'clock_high', 'activation_grace_from']) deleteSetting(db, key);
+    emptyPcFolders();
+    writeSetting(db, 'trial_started', today());
+    restart();
+    expect(planStatus(db)).toMatchObject({ source: 'free', trialStarted: first });
+  });
+
+  it('a free month that runs is found in the books too, and is never cut short by them', async () => {
+    expect((await post('/api/plan/trial')).statusCode).toBe(200);
+    const first = today();
+    for (let day = 0; day < 30; day += 1) {
+      if (day % 7 === 3) restart();
+      expect(planStatus(db), `day ${day}`).toMatchObject({ source: 'trial', trialStarted: first, freeRegistration: { viewOnly: false } });
+      later(DAY);
+    }
+    expect(planStatus(db).source).toBe('free');
+  });
+
+  it('an old 0.1.8 key with the clock kept before the end of its grace hides no day of use, and the grace ends with them', async () => {
+    setClock(Date.parse('2027-01-20T09:00:00'));
+    // a real key issued before activation existed, written into the company file before the app first reads it
+    writeSetting(db, 'license_key', signed('QASA1', { v: 1, id: 'QP-2026-0003', plan: 'pro', to: 'Raz', issued: '2026-10-01', expires: '2027-12-31' }));
+    expect(planStatus(db)).toMatchObject({ plan: 'pro', activation: { state: 'needs_activation', inGrace: true }, freeRegistration: { state: 'not_needed', viewOnly: false } });
+    const morning = Date.now();
+    let proDays = 0;
+    for (let day = 1; day <= 200; day += 1) {
+      setClock(morning);
+      workDay(10);
+      if (planStatus(db).plan !== 'pro') break;
+      proDays = day;
+    }
+    // 33 days of use counted by the running time (25 hours each), on 10 hours a day: under 90 shop days, not for good
+    expect(logRows('use_day').length).toBeGreaterThan(30);
+    expect(proDays).toBeGreaterThan(60);
+    expect(proDays).toBeLessThan(90);
+    expect(planStatus(db)).toMatchObject({ plan: 'free', activation: { inGrace: false } });
+    // and the days it used were counted: the Free plan's registration is due, not 30 days away
+    setClock(morning);
+    workDay(10);
+    expect(status()).toMatchObject({ state: 'due', viewOnly: true });
+  });
+
+  it('a 0.1.8 key in its grace under a right clock keeps all its 30 days, and its PC is asked nothing meanwhile', async () => {
+    setClock(Date.parse('2027-01-20T09:00:00'));
+    writeSetting(db, 'license_key', signed('QASA1', { v: 1, id: 'QP-2026-0003', plan: 'pro', to: 'Raz', issued: '2026-10-01', expires: '2027-12-31' }));
+    const lastDay = addDays(today(), 29);
+    // a PC that is never switched off, asked every hour: the most days of use a right clock can count
+    let hours = 0;
+    while (today() <= lastDay) {
+      if (hours % 24 === 0) restart();
+      expect(planStatus(db), today()).toMatchObject({ plan: 'pro', activation: { inGrace: true, graceUntil: lastDay }, freeRegistration: { state: 'not_needed', viewOnly: false } });
+      later(HOUR);
+      hours += 1;
+    }
+    expect(hours).toBeGreaterThan(29 * 24);
+    expect(planStatus(db)).toMatchObject({ plan: 'free' });
+  });
+
+  it('a registration of some other PC put into the company file, and the PC\'s id changed, gives no new days', async () => {
+    await enterAnItem();
+    const deadline = status().deadline!;
+    later(45 * DAY);
+    expect(status()).toMatchObject({ state: 'due', viewOnly: true });
+    // any valid registration of another PC, written into the settings with a database tool
+    writeSetting(db, 'free_registration', registrationFor('ab'.repeat(16), 'QF-2027-000031'));
+    restart();
+    expect(status()).toMatchObject({ state: 'due', viewOnly: true, deadline });
+    // then MachineGuid is changed in the registry: an id these books have not seen
+    for (const id of [PC_B, '11111111-2222-3333-4444-555555555555']) {
+      guid = id;
+      restart();
+      expect(status(), id).toMatchObject({ state: 'due', viewOnly: true, deadline, registration: null });
+      later(31 * DAY);
+    }
+    expect([...new Set(logRows('first_day').map((r) => r.day))]).toEqual([addDays(deadline, -30)]);
+  });
+
+  it('closing the app every few minutes does not keep its running time from being counted', async () => {
+    await enterAnItem();
+    const morning = Date.now();
+    expect(logRows('use_day')).toHaveLength(1);
+    // sessions of 9 minutes, each begun by setting the clock back to the same morning
+    for (let session = 0; session < 400; session += 1) {
+      setClock(morning);
+      restart();
+      status();
+      later(9 * 60_000);
+      status();
+    }
+    // 60 hours of running: two more days of use (25 hours each), though no session reached ten minutes
+    expect(logRows('use_day')).toHaveLength(3);
+    // and what the last minute did not save is written when the app closes
+    setClock(morning);
+    restart();
+    status();
+    const before = readSetting(db, 'free_registration_use');
+    later(40_000);
+    status();
+    expect(readSetting(db, 'free_registration_use')).toBe(before);
+    saveFreeRegistrationDays(db);
+    expect(readSetting(db, 'free_registration_use')).not.toBe(before);
+  });
+
+  it('a new Windows user, a new data folder or a new company with the PC\'s two record folders emptied finds the PC\'s shared record', async () => {
+    const shared = join(files, 'ProgramData', 'Qasa ERP');
+    restart({ sharedDirs: [shared] });
+    expect((await post('/api/plan/trial')).statusCode).toBe(200);
+    await enterAnItem();
+    const deadline = status().deadline!;
+    expect(readdirSync(shared)).toEqual(['trial-used.json']);
+    later(45 * DAY);
+    expect(planStatus(db)).toMatchObject({ source: 'free', freeRegistration: { state: 'due', viewOnly: true } });
+    // fresh empty books in a place that holds none of the PC's records: another Windows user, or --user-data-dir
+    const elsewhere = [mkdtempSync(join(tmpdir(), 'qasa-free-hard-other-')), mkdtempSync(join(tmpdir(), 'qasa-free-hard-other-copy-'))];
+    const fresh = openDatabase(':memory:');
+    try {
+      configureLicensing({ dataDir: elsewhere[0]!, markerDirs: [elsewhere[1]!], sharedDirs: [shared] });
+      expect(planStatus(fresh)).toMatchObject({ source: 'free', trialAvailable: false, freeRegistration: { state: 'due', viewOnly: true, deadline } });
+      // the new place has the PC's records again
+      for (const d of elsewhere) expect(existsSync(join(d, 'trial-used.json'))).toBe(true);
+      // without the shared record the same books start afresh (what the tester did): this is what it closes
+      for (const d of elsewhere) rmSync(join(d, 'trial-used.json'), { force: true });
+      const other = openDatabase(':memory:');
+      configureLicensing({ dataDir: elsewhere[0]!, markerDirs: [elsewhere[1]!], sharedDirs: [] });
+      expect(planStatus(other)).toMatchObject({ trialAvailable: true, freeRegistration: { viewOnly: false } });
+      other.close();
+    } finally {
+      fresh.close();
+      for (const d of elsewhere) rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it('the shared record is only ever evidence: a damaged one, another PC\'s or one that can\'t be written stops nothing', async () => {
+    const shared = join(files, 'ProgramData', 'Qasa ERP');
+    mkdirSync(shared, { recursive: true });
+    // someone else's damaged file, and entries of another PC, already lie in the shared folder
+    writeFileSync(join(shared, 'trial-used.json'), '{ not json');
+    writeFileSync(join(shared, 'trial-used.0a1b2c3d.json'), JSON.stringify({ [machineId(db)]: '2026-01-01.forged', [`freereg|${machineId(db)}`]: '2026-12-27|books.forged' }));
+    restart({ sharedDirs: [shared] });
+    expect(planStatus(db)).toMatchObject({ trialAvailable: true, freeRegistration: { viewOnly: false } });
+    expect((await post('/api/plan/trial')).statusCode).toBe(200);
+    for (let day = 0; day < 30; day += 1) {
+      expect(planStatus(db), `day ${day}`).toMatchObject({ source: 'trial', freeRegistration: { viewOnly: false } });
+      later(DAY);
+    }
+    // a first file that this Windows user can't replace (another user's): this user keeps a file of their own beside it
+    const locked = join(files, 'ProgramData2', 'Qasa ERP');
+    mkdirSync(join(locked, 'trial-used.json'), { recursive: true });
+    const second = openDatabase(':memory:');
+    try {
+      restart({ sharedDirs: [locked] });
+      expect(planStatus(second).trialAvailable).toBe(false);
+      const own = readdirSync(locked).filter((name) => /^trial-used\.[0-9a-f]{8}\.json$/.test(name));
+      expect(own).toHaveLength(1);
+      expect(readFileSync(join(locked, own[0]!), 'utf8')).toContain(machineId(second));
+      // a registered PC's other Windows user finds the registration there too, though the folder can't take every file
+      mkdirSync(join(locked, 'free-registration.json'), { recursive: true });
+      restart({ sharedDirs: [locked] });
+      expect(planStatus(second).freeRegistration.state).not.toBe('registered');
+    } finally {
+      second.close();
+    }
+  });
+
+  it('a registered PC is registered for its other Windows users too', async () => {
+    const shared = join(files, 'ProgramData', 'Qasa ERP');
+    restart({ sharedDirs: [shared] });
+    await enterAnItem();
+    expect((await post('/api/plan/free-registration/document', { document: registrationFor(machineId(db)) })).statusCode).toBe(200);
+    const elsewhere = mkdtempSync(join(tmpdir(), 'qasa-free-hard-user2-'));
+    const fresh = openDatabase(':memory:');
+    try {
+      configureLicensing({ dataDir: elsewhere, markerDirs: [], sharedDirs: [shared] });
+      expect(planStatus(fresh).freeRegistration).toMatchObject({ state: 'registered', viewOnly: false });
+      // on another PC the same shared file counts for nothing
+      guid = PC_B;
+      configureLicensing({ dataDir: elsewhere, markerDirs: [], sharedDirs: [shared] });
+      expect(planStatus(fresh).freeRegistration.state).not.toBe('registered');
+    } finally {
+      fresh.close();
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('honest cases the tester found wrongly served', () => {
+  it('says the days of use left, not the date, when they will run out before it (a first start under a clock a month ahead)', async () => {
+    // first started with the date a month ahead; put right the next day; never online
+    setClock(START + 30 * DAY);
+    await enterAnItem();
+    const first = today();
+    const deadline = addDays(first, 30);
+    for (let day = 1; day < 30; day += 1) {
+      setClock(START + day * DAY);
+      expect(status(), `day ${day}`).toMatchObject({ state: 'unchecked', problem: 'clock', viewOnly: false });
+    }
+    // from the day the clock reaches the first day: the notice, with the days of use that are left and not a date 26 days off
+    let told: number[] = [];
+    for (let day = 30; day < 70; day += 1) {
+      setClock(START + day * DAY);
+      const s = status();
+      if (s.viewOnly) break;
+      expect(s, `day ${day}`).toMatchObject({ state: 'notice', deadline, problem: null });
+      told.push(s.useDaysLeft!);
+    }
+    expect(told.length).toBeGreaterThan(0);
+    expect(told.length).toBeLessThan(10);
+    // counted down to the last day of use: what the screen said is what happened
+    expect(told).toEqual(told.map((_, i) => told.length - i));
+    expect(today() < deadline).toBe(true);
+    expect(status()).toMatchObject({ state: 'due', viewOnly: true });
   });
 });

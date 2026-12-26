@@ -7,7 +7,7 @@ import { href } from '../router.ts';
 import { canSwitchCompanies, companiesApi } from './companies-api.ts';
 import { encodeQr, qrSvgPath } from './qr.ts';
 import {
-  clockDaysLeft, freeRegistrationApi, freeRegistrationBar, hideNoticeFor, isCheckCode, isOfflineRegistrationUrl, isRegistrationUrl, MAX_DOCUMENT, nextAskMs, noticeHiddenOn,
+  clockDaysLeft, daysOf, freeRegistrationApi, freeRegistrationBar, hideNoticeFor, isCheckCode, isOfflineRegistrationUrl, isRegistrationUrl, MAX_DOCUMENT, nextAskMs, noticeHiddenOn,
   showsRegistrationCard, stillWaiting, type ClaimState, type StartAnswer
 } from './free-registration.ts';
 
@@ -122,16 +122,23 @@ export function FreeRegistrationCard() {
   }
 
   const due = registration.state === 'due';
+  // this PC can't be told on books that know a PC: what to do, and the days of use left (it can't register meanwhile)
+  const pcDays = registration.problem === 'pc' ? daysOf(registration.pcDaysLeft) : null;
+  // the days of use will run out before the deadline's date: they are said, not the date
+  const useDays = !due && registration.problem === null ? daysOf(registration.useDaysLeft) : null;
   return (
     <div className="card pad stack" id="free-registration">
       <h2>{t('fr_title')}</h2>
       <p style={{ margin: 0 }}>{t('fr_intro')}</p>
-      {registration.state === 'unchecked' && registration.problem === 'pc' && <div className="alert info" role="status">{t('fr_pcUnknown')}</div>}
+      {registration.state === 'unchecked' && registration.problem === 'pc' && pcDays === null && <div className="alert info" role="status">{t('fr_pcUnknown')}</div>}
+      {registration.state === 'unchecked' && registration.problem === 'pc' && pcDays !== null && <div className="alert warn" role="status">{t('fr_pcDays', { n: pcDays })}</div>}
+      {due && registration.problem === 'pc' && <div className="alert warn" role="status">{t('fr_pcDue')}</div>}
       {registration.state === 'unchecked' && registration.problem === 'clock' && <div className="alert warn" role="status">{clockNote(t, clockDaysLeft(registration))}</div>}
       {due && registration.problem === 'clock' && <div className="alert warn" role="status">{t('fr_clockDue')}</div>}
-      {registration.deadline && registration.problem !== 'clock' && (
+      {registration.deadline && registration.problem === null && useDays === null && (
         <div className={'alert ' + (due ? 'warn' : 'info')} role="status">{t(due ? 'fr_due' : 'fr_deadline', { d: i18n.date(registration.deadline) })}</div>
       )}
+      {useDays !== null && <div className="alert warn" role="status">{t('fr_deadlineDays', { n: useDays })}</div>}
       {!admin && <p className="muted" style={{ margin: 0 }}>{t('fr_askAdmin')}</p>}
 
       {admin && registration.problem !== 'pc' && !started && (
@@ -280,12 +287,12 @@ export function FreeRegistrationBar({ admin, page }: { admin: boolean; page: str
   const later = (
     <button type="button" className="btn small ghost" onClick={() => { hideNoticeFor(today); setHiddenOn(today); }}>{t('fr_later')}</button>
   );
-  if (bar.kind === 'viewOnly') {
+  if (bar.kind === 'viewOnly' || bar.kind === 'viewOnlyPc') {
     return (
       <div className="alert warn no-print" role="status" style={{ margin: 0, borderRadius: 0, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
         <strong>{t('fr_barViewOnly')}</strong>
-        <span>{t('fr_barViewOnlyText')}</span>
-        {page !== 'plans' && register}
+        <span>{t(bar.kind === 'viewOnlyPc' ? 'fr_barViewOnlyPc' : 'fr_barViewOnlyText')}</span>
+        {page !== 'plans' && bar.kind === 'viewOnly' && register}
       </div>
     );
   }
@@ -297,10 +304,21 @@ export function FreeRegistrationBar({ admin, page }: { admin: boolean; page: str
       </div>
     );
   }
+  if (bar.kind === 'pc') {
+    return (
+      <div className="alert warn no-print" role="status" style={{ margin: 0, borderRadius: 0, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <span style={{ flex: 1 }}>{t('fr_pcDays', { n: bar.daysLeft })}</span>
+        {later}
+      </div>
+    );
+  }
+  const text = bar.kind === 'clock' ? clockNote(t, bar.daysLeft)
+    : bar.kind === 'noticeDays' ? t('fr_barNoticeDays', { n: bar.daysLeft })
+      : t('fr_barNotice', { d: i18n.date(bar.deadline) });
   return (
-    <div className={'alert no-print ' + (bar.kind === 'clock' ? 'warn' : 'info')} role="status" style={{ margin: 0, borderRadius: 0, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-      <span style={{ flex: 1 }}>{bar.kind === 'clock' ? clockNote(t, bar.daysLeft) : t('fr_barNotice', { d: i18n.date(bar.deadline) })}</span>
-      {(bar.kind === 'notice' || bar.daysLeft !== null) && register}
+    <div className={'alert no-print ' + (bar.kind === 'notice' ? 'info' : 'warn')} role="status" style={{ margin: 0, borderRadius: 0, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+      <span style={{ flex: 1 }}>{text}</span>
+      {(bar.kind !== 'clock' || bar.daysLeft !== null) && register}
       {later}
     </div>
   );

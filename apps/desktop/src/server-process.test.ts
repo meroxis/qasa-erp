@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { Bridge, type Carrier } from './bridge.ts';
-import { companyFileProblem, keptAsideOf, putBackCompanyFile, serve, setAsideCompanyFile, stopServer, swapInCompanyFile, trialMarkerDirs } from './server-process.ts';
+import { companyFileProblem, keptAsideOf, putBackCompanyFile, serve, setAsideCompanyFile, sharedRecordDirs, stopServer, swapInCompanyFile, trialMarkerDirs } from './server-process.ts';
 import { text } from './texts.ts';
 import { openDatabase } from '@qasa/server';
 import { companyVerifyKey } from '../../../packages/server/src/verify.ts';
@@ -178,6 +178,15 @@ describe('where this PC\'s trial record is kept', () => {
     expect(trialMarkerDirs({ userDataDir: roaming, localDataDir: local })).toEqual([roaming, local]);
     expect(trialMarkerDirs({ userDataDir: roaming })).toEqual([roaming]);
     expect(trialMarkerDirs({ userDataDir: roaming, localDataDir: roaming.toUpperCase() })).toEqual([roaming]);
+  });
+
+  it('and a third copy in the PC\'s shared folder, which another Windows user and a new data folder find: never one of the user\'s own', () => {
+    const roaming = join('C:', 'Users', 'Mer', 'AppData', 'Roaming', 'Qasa ERP');
+    const local = join('C:', 'Users', 'Mer', 'AppData', 'Local', 'Qasa ERP');
+    const shared = join(tmpdir(), 'ProgramData', 'Qasa ERP');
+    expect(sharedRecordDirs({ userDataDir: roaming, localDataDir: local, sharedDataDirs: [shared] })).toEqual([shared]);
+    expect(sharedRecordDirs({ userDataDir: roaming, localDataDir: local })).toEqual([]);
+    expect(sharedRecordDirs({ userDataDir: shared, localDataDir: local, sharedDataDirs: [shared.toUpperCase(), 'relative\\folder'] })).toEqual([]);
   });
 });
 

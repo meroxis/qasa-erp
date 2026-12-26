@@ -6,9 +6,9 @@
  */
 import { appendFileSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { extname, join, normalize, sep } from 'node:path';
+import { extname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { buildApp, configureLicensing, configureVerifyKeyVault, configureViewOnly, openDatabase, planStatus, startUsagePings, type Db, type ViewOnlyReason } from '@qasa/server';
+import { buildApp, configureLicensing, configureVerifyKeyVault, configureViewOnly, openDatabase, planStatus, saveFreeRegistrationDays, startUsagePings, type Db, type ViewOnlyReason } from '@qasa/server';
 import { companyDirOf, isCompanyId, MAIN_COMPANY, readRegistry, rememberNo, viewOnlyReason, writeRegistry } from './companies.ts';
 import { companyApi, takeNewerLicence } from './company-api.ts';
 import { handleRecoverRequest, recoverableAdmins } from './recover.ts';
@@ -31,6 +31,11 @@ export interface ServerInit {
    * deleting one copy never gives a new free month (deleting every copy still does: both are the user's own files).
    */
   localDataDir?: string;
+  /**
+   * %PROGRAMDATA%\Qasa ERP: a third place for this PC's records, which every Windows user of the PC and a new data
+   * folder find (activation.ts sharedDirs). Only ever evidence: nothing there can stop the app.
+   */
+  sharedDataDirs?: string[];
   appVersion: string;
   /** The key the window's cookie holds: only that window may use this server. */
   sessionKey: string;
@@ -366,12 +371,23 @@ export function trialMarkerDirs(given: Pick<ServerInit, 'userDataDir' | 'localDa
   return dirs;
 }
 
+/**
+ * The folders of the whole PC that keep a copy of its records (%PROGRAMDATA%\Qasa ERP), as the main process gave
+ * them: never one of the user's own two folders, and only full paths.
+ */
+export function sharedRecordDirs(given: Pick<ServerInit, 'userDataDir' | 'localDataDir' | 'sharedDataDirs'>): string[] {
+  const own = trialMarkerDirs(given).map((dir) => normalize(dir).toLowerCase());
+  return (given.sharedDataDirs ?? []).filter((dir) => typeof dir === 'string' && isAbsolute(dir) && !own.includes(normalize(dir).toLowerCase()));
+}
+
 /** Closes everything (the Pro module, the server, the database). Safe to call more than once. */
 export function stopServer(): Promise<void> {
   stopping ??= (async () => {
     pings?.stop();
     try { await proModule?.stop?.(); } catch { /* stopping anyway */ }
     try { await server?.close(); } catch { /* already closed */ }
+    // the running time counted since the last save (the Free plan's days of use) is written before the file closes
+    try { if (db) saveFreeRegistrationDays(db); } catch { /* the next start counts on from the last save */ }
     try { db?.close(); } catch { /* already closed */ }
     server = null;
     db = null;
@@ -399,7 +415,7 @@ async function startServer(bridge: Bridge, given: ServerInit): Promise<string> {
   db = await openCompanyDatabase(bridge);
   // paid plans need an activation for this PC (online once, then a check every few weeks); official builds (with the
   // Pro module) also check every licence in the Rust module shipped beside app.asar
-  configureLicensing({ strict: true, dataDir: given.userDataDir, markerDirs: trialMarkerDirs(given).slice(1), requireNative: !!proModule });
+  configureLicensing({ strict: true, dataDir: given.userDataDir, markerDirs: trialMarkerDirs(given).slice(1), sharedDirs: sharedRecordDirs(given), requireNative: !!proModule });
   // the licence is this PC's: a renewal or a fresh check-in made in another company counts here from the start, so this
   // company never comes up on Free (and past the company limit) only because it was not opened for weeks
   takeNewerLicence(db, given.userDataDir, companyId(), log);

@@ -1,6 +1,7 @@
 import { addDays, APP_VERSION, isIsoDate } from '@qasa/core';
 import type { Db } from './db.ts';
 import { audit } from './audit.ts';
+import { readSetting, writeSetting } from './settings.ts';
 import {
   CLOCK_AGREES, CLOCK_SLACK, forgetFreeRegistrationStart, FREE_REGISTRATION_SINCE, licensingConfig, licensingConfigured, licensingNow, licensingRunMs, licensingToday, readSealedSetting,
   signedPortalTime, writeSealedSetting, type FreeStart
@@ -31,23 +32,35 @@ import {
 
 /** A PC whose clock is behind what its books already saw only warns for this many more days of use, then the books win. */
 export const FREE_REGISTRATION_CLOCK_GRACE_DAYS = 7;
-/** Under a right clock the date changes within 24 hours of running: 25 hours without a later date is a day of use. */
+/**
+ * Under a right clock the date changes within 24 hours of running: 25 hours without a later date is a day of use.
+ * (Not less: a PC that is never switched off runs 24 hours on every date, and would be counted two days for one.)
+ */
 export const USE_DAY_RUN_MS = 25 * 3_600_000;
 /** No more days are counted (or written to the log) past this: every rule has long decided by then. */
 const USE_DAYS_MAX = 120;
-/** What changed is written when a day is counted, else at most this often. */
-const SAVE_RUN_MS = 10 * 60_000;
+/**
+ * What changed is written when a day is counted, else at most this often, and when the app closes
+ * (saveFreeRegistrationDays): closing the app every few minutes does not keep its running time from being counted.
+ */
+const SAVE_RUN_MS = 60_000;
 const SAVE_HIGH_MS = 3_600_000;
 
 const USE_SETTING = 'free_registration_use';
+/** The same count on a PC that can't be told (its seal can't be made or would be another PC's): kept apart, unsealed. */
+const USE_SETTING_UNKNOWN = 'free_registration_use_pc';
+/** The id a PC that can't be told is counted under: no entry of the books' log is its own. */
+export const UNKNOWN_PC = '';
 const CLOCK_SETTING = 'free_registration_clock';
 const ENTITY = 'free_registration';
+/** In place of a deadline: the running time past it counts as used whatever the deadline is (the sealed count was removed). */
+const ANY_DEADLINE = 'any';
 const WHO = 'Qasa ERP';
 
 interface Days {
   machine: string;
-  /** the books hold a registration the portal signed for another PC: they came from a registered PC */
-  fromRegisteredPc: boolean;
+  /** the books hold a registration the portal signed for another PC (they came from a registered PC): that PC's short id */
+  registeredPc: string | null;
   /** days of use counted so far */
   n: number;
   /** the latest date a day was counted on */
@@ -59,6 +72,12 @@ interface Days {
   savedRunMs: number;
   savedHighMs: number;
   lastRun: number | null;
+  /** running time since the last question that was not yet added to the time past a deadline */
+  newRunMs: number;
+  /** running time counted while the deadline `overOf` was past (an open till shift goes on for a limited running time) */
+  overMs: number;
+  overOf: string;
+  savedOverMs: number;
   /** entries of the books' log up to this one say nothing about the time any more (the portal confirmed the clock since) */
   okAuditId: number;
   /** the latest time the portal signed for this PC that was ahead of its clock */
@@ -68,6 +87,8 @@ interface Days {
   starts: { start: FreeStart; mine: boolean }[];
   /** the count of days of use when the clock was first found behind the books (null: not in doubt since the last confirmation) */
   doubtFrom: number | null;
+  /** the count of days of use when the PC was first found untellable on books that know a PC (null: never) */
+  pcDoubtFrom: number | null;
 }
 
 let days = new WeakMap<Db, Days>();
@@ -93,33 +114,65 @@ function details(text: unknown): Record<string, unknown> {
   }
 }
 
-function load(db: Db, machine: string, foreignRegistration: () => boolean): Days {
+const useSetting = (db: Db, machine: string): string | null => {
+  if (machine !== UNKNOWN_PC) return readSealedSetting(db, USE_SETTING, 'freeuse');
+  const stored = readSetting(db, USE_SETTING_UNKNOWN);
+  return stored && /^[0-9a-z|:-]{1,120}$/.test(stored) ? stored : null;
+};
+
+/**
+ * `registeredPc`: the hashed id of the PC a registration in the company file was signed for, when that is another PC
+ * (the books came from a registered PC), else null. What that registered PC wrote in the log does not count here:
+ * every other PC's entries do, so a PC after it gets its own 30 days once, and a third id gets no new ones.
+ */
+function load(db: Db, machine: string, registeredPc: () => string | null): Days {
   if (daysUnder !== licensingConfigured()) {
     daysUnder = licensingConfigured();
     days = new WeakMap();
   }
   const cached = days.get(db);
   if (cached && cached.machine === machine) return cached;
-  const fromRegisteredPc = foreignRegistration();
-  const [okId, portal] = (readSealedSetting(db, CLOCK_SETTING, 'freeclock') ?? '').split('|');
-  const [n, lastDate, runMs, highMs] = (readSealedSetting(db, USE_SETTING, 'freeuse') ?? '').split('|');
+  const unknown = machine === UNKNOWN_PC;
+  const registered = unknown ? null : registeredPc();
+  const registeredShort = registered ? short(registered) : null;
+  const [okId, portal] = (unknown ? '' : readSealedSetting(db, CLOCK_SETTING, 'freeclock') ?? '').split('|');
+  const kept = useSetting(db, machine);
+  const [n, lastDate, runMs, highMs, overMs, overOf] = (kept ?? '').split('|');
   const state: Days = {
-    machine, fromRegisteredPc,
+    machine, registeredPc: registered,
     n: wholeNumber(n), lastDate: lastDate && isIsoDate(lastDate) ? lastDate : null, runMs: wholeNumber(runMs), highMs: wholeNumber(highMs),
     savedRunMs: wholeNumber(runMs), savedHighMs: wholeNumber(highMs), lastRun: null,
-    okAuditId: wholeNumber(okId), portalMs: wholeNumber(portal), booksMs: 0, starts: [], doubtFrom: null
+    newRunMs: 0, overMs: wholeNumber(overMs), overOf: overOf && (isIsoDate(overOf) || overOf === ANY_DEADLINE) ? overOf : '', savedOverMs: wholeNumber(overMs),
+    okAuditId: wholeNumber(okId), portalMs: wholeNumber(portal), booksMs: 0, starts: [], doubtFrom: null, pcDoubtFrom: null
   };
   // what the books say: every entry a version that asks wrote there (a few dozen rows at most)
   let useRows = 0;
+  let ownUseRows = 0;
   try {
     const rows = db.prepare("SELECT id, action, details FROM audit_log WHERE entity = 'free_registration' ORDER BY id").all() as { id: number; action: string; details: unknown }[];
     for (const row of rows) {
       const d = details(row.details);
-      const mine = d.m === short(machine);
-      // books that came from a registered PC start this PC's own days: only what this PC wrote there counts
-      if (fromRegisteredPc && !mine) continue;
+      const mine = !unknown && d.m === short(machine);
+      // the PC can't be told since this day of use (never ended: the entry stays)
+      if (row.action === 'pc_doubt') {
+        const from = wholeNumber(String(d.n));
+        state.pcDoubtFrom = state.pcDoubtFrom === null ? from : Math.min(state.pcDoubtFrom, from);
+        continue;
+      }
+      // told again since, as a registered PC (pcToldAgain): that time is over, and a later one has its own 7 days
+      if (row.action === 'pc_told') {
+        state.pcDoubtFrom = null;
+        continue;
+      }
+      // Books that came from a registered PC start the days of the PC after it: what the registered PC itself wrote
+      // there does not count. Every other PC's entries do, this one's and any before it, so changing this PC's id
+      // again starts no new days.
+      if (registeredShort && !mine && d.m === registeredShort) continue;
       if (row.action === 'first_day' && typeof d.day === 'string' && isIsoDate(d.day)) state.starts.push({ start: { date: d.day, hadBooks: d.books === true }, mine });
-      else if (row.action === 'use_day') useRows += 1;
+      else if (row.action === 'use_day') {
+        useRows += 1;
+        if (mine) ownUseRows += 1;
+      }
       else if (row.action === 'clock_doubt' && mine && Number(row.id) > state.okAuditId) {
         const from = wholeNumber(String(d.n));
         state.doubtFrom = state.doubtFrom === null ? from : Math.min(state.doubtFrom, from);
@@ -128,16 +181,35 @@ function load(db: Db, machine: string, foreignRegistration: () => boolean): Days
     state.booksMs = booksHigh(db, state.okAuditId);
   } catch { /* a log that can't be read says nothing: the PC's own records still do */ }
   state.n = Math.min(USE_DAYS_MAX, Math.max(state.n, useRows));
+  // This PC counted days on these books, and its sealed count is gone or was edited: the running time past a deadline
+  // that it held is not started again by removing it (an open till shift then goes on by the count of days only).
+  if (kept === null && ownUseRows > 0) {
+    state.overOf = ANY_DEADLINE;
+    state.overMs = Number.MAX_SAFE_INTEGER / 4;
+  }
   days.set(db, state);
   return state;
 }
 
 function save(db: Db, state: Days): void {
   try {
-    writeSealedSetting(db, USE_SETTING, 'freeuse', `${state.n}|${state.lastDate ?? '-'}|${Math.floor(state.runMs)}|${Math.floor(state.highMs)}`);
+    const value = `${state.n}|${state.lastDate ?? '-'}|${Math.floor(state.runMs)}|${Math.floor(state.highMs)}|${Math.floor(state.overMs)}|${state.overOf || '-'}`;
+    if (state.machine === UNKNOWN_PC) writeSetting(db, USE_SETTING_UNKNOWN, value);
+    else writeSealedSetting(db, USE_SETTING, 'freeuse', value);
     state.savedRunMs = state.runMs;
     state.savedHighMs = state.highMs;
+    state.savedOverMs = state.overMs;
   } catch { /* kept in memory; the next change writes it */ }
+}
+
+/**
+ * Writes what was counted since the last save (the app is closing). Without it, a person who closes the app before
+ * the next save loses nothing but the count of that running time, every time.
+ */
+export function saveFreeRegistrationDays(db: Db): void {
+  const state = days.get(db);
+  if (!state || !licensingConfig().strict) return;
+  if (state.runMs !== state.savedRunMs || state.highMs !== state.savedHighMs || state.overMs !== state.savedOverMs) save(db, state);
 }
 
 export interface DaysKnown {
@@ -157,12 +229,15 @@ export interface DaysKnown {
  * Counts the use made now and tells what is known. Called at every reading of the plan while this PC is asked for a
  * registration: all of it is kept in memory, and written when a day is counted, else every ten minutes of running.
  */
-export function freeRegistrationDays(db: Db, machine: string, foreignRegistration: () => boolean): DaysKnown {
-  const state = load(db, machine, foreignRegistration);
+export function freeRegistrationDays(db: Db, machine: string, registeredPc: () => string | null): DaysKnown {
+  const state = load(db, machine, registeredPc);
   const now = licensingNow();
   const today = licensingToday();
   const run = licensingRunMs();
-  if (state.lastRun !== null && run > state.lastRun) state.runMs += run - state.lastRun;
+  if (state.lastRun !== null && run > state.lastRun) {
+    state.runMs += run - state.lastRun;
+    state.newRunMs += run - state.lastRun;
+  }
   state.lastRun = run;
   if (state.n < USE_DAYS_MAX) {
     let count = false;
@@ -191,6 +266,74 @@ export function freeRegistrationDays(db: Db, machine: string, foreignRegistratio
     useDays: state.n, knownMs, clockBehind: knownMs > now + CLOCK_SLACK,
     starts: state.starts.map((s) => s.start), runLeftMs: Math.max(0, USE_DAY_RUN_MS - state.runMs)
   };
+}
+
+/**
+ * The running time counted while the deadline `deadline` was past (asked only then, with a till shift open): the
+ * shift goes on for a limited running time as well as a limited time by the clock, so a clock set to the same hour
+ * every morning does not keep it open. Another deadline (a free month started later) starts from nothing.
+ */
+export function runPastDeadline(db: Db, machine: string, deadline: string): number {
+  const state = days.get(db);
+  if (!state || state.machine !== machine) return 0;
+  if (state.overOf === ANY_DEADLINE) return state.overMs;
+  if (state.overOf !== deadline) {
+    state.overOf = deadline;
+    state.overMs = 0;
+  } else {
+    state.overMs += state.newRunMs;
+  }
+  state.newRunMs = 0;
+  if (state.overMs - state.savedOverMs >= SAVE_RUN_MS || (state.overMs === 0 && state.savedOverMs !== 0)) save(db, state);
+  return state.overMs;
+}
+
+/** The days of use counted on these books so far, as last counted (nothing is counted by asking). */
+export function useDaysCounted(db: Db): number {
+  return days.get(db)?.n ?? 0;
+}
+
+/** Whether the books' log holds a first day: an official build did tell a PC on these books, whichever PC it was. */
+export function booksKnowAPc(db: Db): boolean {
+  try {
+    return !!db.prepare("SELECT 1 AS n FROM audit_log WHERE entity = 'free_registration' AND action = 'first_day' LIMIT 1").get();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * This PC can't be told (the compiled module is gone, or Windows' id can't be read) on books that know a PC. Returns
+ * the days of use left on which this only warns, counted from the day of use it was first found on (an entry in the
+ * books' log: restarting, or deleting a setting, does not start them again).
+ */
+export function pcDoubtDaysLeft(db: Db): number {
+  const state = days.get(db);
+  if (!state || state.machine !== UNKNOWN_PC) return FREE_REGISTRATION_CLOCK_GRACE_DAYS;
+  if (state.pcDoubtFrom === null) {
+    state.pcDoubtFrom = state.n;
+    try {
+      audit(db, WHO, 'pc_doubt', 'free_registration', null, { n: state.n, day: licensingToday(), v: APP_VERSION });
+    } catch { /* counted in memory until the app closes */ }
+  }
+  return FREE_REGISTRATION_CLOCK_GRACE_DAYS - (state.n - state.pcDoubtFrom);
+}
+
+let toldAgain = new WeakMap<Db, number>();
+
+/**
+ * A registered PC is told (the module is back after Qasa was installed again, say). If the books hold a time it could
+ * not be told, that time is closed with an entry, so that another one, months later, has its own 7 days of notice
+ * again. Only for a registered PC: one that is not gets no new 7 days by putting the module back and taking it away.
+ * Looked up once for each company while the settings stay.
+ */
+export function pcToldAgain(db: Db, machine: string): void {
+  if (toldAgain.get(db) === licensingConfigured()) return;
+  toldAgain.set(db, licensingConfigured());
+  try {
+    const last = db.prepare("SELECT action FROM audit_log WHERE entity = 'free_registration' AND action IN ('pc_doubt', 'pc_told') ORDER BY id DESC LIMIT 1").get() as { action?: string } | undefined;
+    if (last?.action === 'pc_doubt') audit(db, WHO, 'pc_told', 'free_registration', null, { day: licensingToday(), m: short(machine), v: APP_VERSION });
+  } catch { /* nothing to close, or it can't be read now: asked again after the next start */ }
 }
 
 /** The books' own entry of the first day on this PC: written once for each PC and day, whatever else was noted. */
@@ -248,8 +391,8 @@ export function notePortalTime(db: Db, timeHeader: string | null | undefined, no
       Object.assign(state, { okAuditId: Number(last), portalMs: 0, booksMs: 0, highMs: now, doubtFrom: null });
       save(db, state);
     } else {
-      const [n, lastDate, runMs] = (readSealedSetting(db, USE_SETTING, 'freeuse') ?? '').split('|');
-      if (n !== undefined && n !== '') writeSealedSetting(db, USE_SETTING, 'freeuse', `${wholeNumber(n)}|${lastDate || '-'}|${wholeNumber(runMs)}|${Math.floor(now)}`);
+      const [n, lastDate, runMs, , overMs, overOf] = (readSealedSetting(db, USE_SETTING, 'freeuse') ?? '').split('|');
+      if (n !== undefined && n !== '') writeSealedSetting(db, USE_SETTING, 'freeuse', `${wholeNumber(n)}|${lastDate || '-'}|${wholeNumber(runMs)}|${Math.floor(now)}|${wholeNumber(overMs)}|${overOf || '-'}`);
     }
     return true;
   }

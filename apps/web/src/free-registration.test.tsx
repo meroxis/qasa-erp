@@ -307,3 +307,57 @@ it('the bar: the note has the date and can be put away for the day', () => {
   shown.plan = planWith({ state: 'early' });
   expect(FreeRegistrationBar({ admin: true, page: 'home' })).toBeNull();
 });
+
+it('says the days of use left instead of the date when they will run out before it', () => {
+  const counted = view({ state: 'notice', useDaysLeft: 4 });
+  expect(freeRegistrationBar(counted, at)).toEqual({ kind: 'noticeDays', daysLeft: 4 });
+  expect(freeRegistrationBar(counted, { ...at, admin: false })).toBeNull();
+  expect(freeRegistrationBar(counted, { ...at, hiddenOn: '2027-03-01' })).toBeNull();
+  // the date decides for everybody else, and a number that is no count of days is not shown
+  for (const none of [null, undefined, 0, -2, 2.5, 4000]) {
+    expect(freeRegistrationBar(view({ state: 'notice', useDaysLeft: none as number }), at), String(none)).toEqual({ kind: 'notice', deadline: '2027-03-10' });
+  }
+  for (const l of LANGS) {
+    const { t } = i18nOf(l);
+    for (const key of ['fr_barNoticeDays', 'fr_deadlineDays'] as Key[]) {
+      expect(t(key, { n: 4 }), `${l} ${key}`).toContain('4');
+      expect(t(key, { n: 4 })).not.toContain('{');
+    }
+  }
+});
+
+it('tells a PC that can no longer be told what to do and how many days of use are left, and never offers it a registration it can\'t make', () => {
+  // books that know no PC: nothing is asked, no bar (as before)
+  expect(freeRegistrationBar(view({ state: 'unchecked', problem: 'pc', pcDaysLeft: null }), at)).toBeNull();
+  const told = view({ state: 'unchecked', problem: 'pc', pcDaysLeft: 7, deadline: null });
+  expect(freeRegistrationBar(told, at)).toEqual({ kind: 'pc', daysLeft: 7 });
+  expect(freeRegistrationBar(told, { ...at, admin: false })).toBeNull();
+  expect(freeRegistrationBar(told, { ...at, page: 'plans' })).toBeNull();
+  // past its days: view only, told to everyone, with what lifts it (installing again, then registering)
+  const due = view({ state: 'due', problem: 'pc', viewOnly: true, deadline: null });
+  expect(freeRegistrationBar(due, { ...at, admin: false, page: 'plans', hiddenOn: '2027-03-01' })).toEqual({ kind: 'viewOnlyPc' });
+  expect(freeRegistrationBar(due, { ...at, companyLimit: true })).toBeNull();
+  expect(showsRegistrationCard(told)).toBe(true);
+  for (const l of LANGS) {
+    const { t } = i18nOf(l);
+    for (const key of ['fr_pcDays', 'fr_pcDue', 'fr_barViewOnlyPc', 'err_free_registration_pc_unknown'] as Key[]) {
+      const text = t(key, { n: 7 });
+      expect(text, `${l} ${key}`).toContain('qasaerp.com');
+      expect(text, `${l} ${key}`).toContain('Microsoft');
+      expect(text).not.toContain('{');
+    }
+    expect(t('fr_pcDays' as Key, { n: 7 })).toContain('7');
+    expect(t('a_pc_doubt' as Key).length).toBeGreaterThan(3);
+  }
+  // every text of the registration is there in the three languages
+  for (const [key, texts] of Object.entries(FREE_REGISTRATION_TEXT)) {
+    expect(texts, key).toHaveLength(3);
+    for (const text of texts) expect(text.trim().length, key).toBeGreaterThan(1);
+  }
+});
+
+it('offers a licence key beside the registration when the company is view only', () => {
+  expect(i18nOf('en').t('fr_barViewOnlyText' as Key)).toContain('licence key');
+  expect(i18nOf('ar').t('fr_barViewOnlyText' as Key)).toContain('مفتاح ترخيص');
+  expect(i18nOf('ku').t('fr_barViewOnlyText' as Key)).toContain('کلیلی مۆڵەت');
+});

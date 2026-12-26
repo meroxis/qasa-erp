@@ -13,6 +13,7 @@ import { homedir, hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { Bridge } from './bridge.ts';
 import { confirmWithHello, resetWithWindows, windowsAccount, windowsIdentity, type ResetAnswer } from './windows-confirm.ts';
+import { sharedDataDirs } from './shared-data.ts';
 import { companyDirOf, damagedFileChoices, isCompanyId, MAIN_COMPANY, readRegistry, writeRegistry, type DamagedChoice } from './companies.ts';
 import { guideUrl, isGuideUrl } from '@qasa/core';
 import { isAllowedExternal, refusedForLog } from './external-links.ts';
@@ -342,7 +343,7 @@ async function startServer(): Promise<string> {
     if (!childEnding && win) void serverGone(code);
   });
   return link.call<string>('init', [{
-    userDataDir: app.getPath('userData'), documentsDir: app.getPath('documents'), localBackupDir: localBackupDir(), localDataDir: localDataDir(), appVersion: app.getVersion(), sessionKey: SESSION_KEY,
+    userDataDir: app.getPath('userData'), documentsDir: app.getPath('documents'), localBackupDir: localBackupDir(), localDataDir: localDataDir(), sharedDataDirs: sharedDataDirs(), appVersion: app.getVersion(), sessionKey: SESSION_KEY,
     secretsKey: secretsKey(), resourcesPath: process.resourcesPath, fromStore: FROM_STORE, companyId
   }], { timeoutMs: 0 });
 }

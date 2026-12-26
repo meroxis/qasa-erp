@@ -135,7 +135,7 @@ describe('who is asked for a registration, and from when', () => {
     setLicensePublicKeyForTests(pair.publicKey.export({ format: 'jwk' }).x!);
     await enterAnItem();
     later(400 * DAY);
-    expect(status()).toEqual({ state: 'off', problem: null, clockDaysLeft: null, deadline: null, noticeFrom: null, registration: null, viewOnly: false, shiftOpenUntil: null });
+    expect(status()).toEqual({ state: 'off', problem: null, clockDaysLeft: null, pcDaysLeft: null, useDaysLeft: null, deadline: null, noticeFrom: null, registration: null, viewOnly: false, shiftOpenUntil: null });
     expect(freeRegistrationViewOnly(db)).toBe(false);
     expect((await post('/api/plan/free-registration/start')).json()).toMatchObject({ error: 'free_registration_off' });
     expect((await get('/api/plan/free-registration')).json()).toMatchObject({ state: 'off', offline: null });
@@ -444,7 +444,7 @@ describe('registering with one press (the browser, then the app asks by itself)'
     portal.confirmed.add(rid);
     later(CLAIM_EVERY_MS);
     expect((await post('/api/plan/free-registration/claim')).json()).toEqual({ state: 'registered', waitMs: 0 });
-    expect(status()).toEqual({ state: 'registered', problem: null, clockDaysLeft: null, deadline: null, noticeFrom: null, registration: { id: 'QF-2027-000001', issued: today() }, viewOnly: false, shiftOpenUntil: null });
+    expect(status()).toEqual({ state: 'registered', problem: null, clockDaysLeft: null, pcDaysLeft: null, useDaysLeft: null, deadline: null, noticeFrom: null, registration: { id: 'QF-2027-000001', issued: today() }, viewOnly: false, shiftOpenUntil: null });
     // the secret was never given to the page, stored or written to the audit log
     for (const body of [res.body, (await get('/api/plan/free-registration')).body, (await get('/api/plan')).body, (await get('/api/audit')).body]) expect(body).not.toContain(secret);
     for (const row of db.prepare('SELECT value FROM settings').all() as { value: string }[]) expect(row.value).not.toContain(secret);
