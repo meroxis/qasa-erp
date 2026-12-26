@@ -33,6 +33,8 @@ export const ACTIONS = {
   purchaseOrder: { needs: 'purchases', route: 'POST /api/purchase-orders' },
   // stock: items with their categories, brands, pictures and prices, stock documents, adjustments and counts
   item: { needs: 'stock', route: 'POST /api/items' },
+  // 2.0.3: an item's picture, and the window that goes through the items without one (packages/server/src/item-pictures.ts)
+  itemPicture: { needs: 'stock', route: 'PUT /api/items/:id/image' },
   // 2.0.0: an item that can't be deleted is removed (hidden from new work, kept in the books) and restored by an admin
   itemRemove: { needs: 'admin', route: 'POST /api/items/:id/remove' },
   itemRestore: { needs: 'admin', route: 'POST /api/items/:id/restore' },

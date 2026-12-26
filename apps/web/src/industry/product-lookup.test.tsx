@@ -10,7 +10,7 @@ import { PRODUCT_LOOKUP_TEXT } from '../i18n/product-lookup.ts';
 import { may } from '../may.ts';
 import { NewItemPicture, type PreparedPicture } from './ItemImage.tsx';
 import {
-  BulkStatusView, FindItemPicture, findPictureShows, FoundPictureOffer, LookupAsk, LookupResultView, LookupSettingView, lookupShows, PictureCredit, pictureAfterLookup, ProductLookupPanel, ProductLookupSettingCard, FindPicturesButton
+  BulkStatusView, FindItemPicture, findPictureShows, FoundPictureOffer, LookupAsk, LookupResultView, LookupSettingView, lookupShows, PictureCredit, pictureAfterLookup, ProductLookupPanel, ProductLookupSettingCard
 } from './ProductLookup.tsx';
 import type { LookupSettings, ProductLookupResult } from './product-lookup-api.ts';
 
@@ -156,11 +156,11 @@ describe('the states, in three languages', () => {
   });
 
   it.each(LANGS)('%s: the setting in Settings: off by default, with what is sent in plain words', (lang) => {
-    const off = wrap(<LookupSettingView known={{ enabled: false, asked: false, available: true }} busy={false} error={null} onChange={() => {}} />, lang, ['admin']);
+    const off = wrap(<LookupSettingView known={{ enabled: false, asked: false, available: true }} busy={false} error={null} onChange={() => {}} onByName={() => {}} />, lang, ['admin']);
     for (const key of ['plk_title', 'plk_setting', 'plk_explain', 'plk_offNote'] as const) expect(off, key).toContain(esc(textOf(lang, key)));
     expect(off).not.toMatch(/checked=""/);
-    expect(wrap(<LookupSettingView known={ON} busy={false} error={null} onChange={() => {}} />, lang, ['admin'])).toMatch(/checked=""/);
-    const demo = wrap(<LookupSettingView known={{ enabled: false, asked: false, available: false }} busy={false} error={null} onChange={() => {}} />, lang, ['admin']);
+    expect(wrap(<LookupSettingView known={ON} busy={false} error={null} onChange={() => {}} onByName={() => {}} />, lang, ['admin'])).toMatch(/checked=""/);
+    const demo = wrap(<LookupSettingView known={{ enabled: false, asked: false, available: false }} busy={false} error={null} onChange={() => {}} onByName={() => {}} />, lang, ['admin']);
     expect(demo).toContain(esc(textOf(lang, 'plk_unavailable')));
     expect(demo).toMatch(/<input type="checkbox" disabled=""/);
   });
@@ -186,10 +186,9 @@ describe('the states, in three languages', () => {
 });
 
 describe('before anything is known the form is as it was', () => {
-  it('the panel, the setting card and the button draw nothing until the server has answered (the form never waits)', () => {
+  it('the panel and the setting card draw nothing until the server has answered (the form never waits)', () => {
     expect(wrap(<ProductLookupPanel barcode={COKE} picture={null} onPicture={() => {}} onName={() => {}} />, 'en', ['admin', 'stock'])).toBe('');
     expect(wrap(<ProductLookupSettingCard />, 'en', ['admin'])).toBe('');
-    expect(wrap(<FindPicturesButton />, 'en', ['admin'])).toBe('');
     expect(wrap(<FindItemPicture itemId="it1" barcode={COKE} />, 'en', ['admin', 'stock'])).toBe('');
   });
 
@@ -260,7 +259,6 @@ describe('where it is wired in', () => {
     const itemForm = read('../pages/Items.tsx');
     expect(itemForm).toContain('{!item && <ProductLookupPanel barcode={barcode} picture={picture} onPicture={setPicture}');
     expect(itemForm).toContain('saveItemPicture(saved.id, picture.data, picture.lookupBarcode)');
-    expect(itemForm).toContain('<FindPicturesButton />');
     const quick = read('./QuickItemForm.tsx');
     expect(quick).toContain('<ProductLookupPanel barcode={fields.barcode} picture={picture} onPicture={setPicture}');
     expect(quick).toContain('<NewItemPicture value={picture} onChange={setPicture} size={64} />');

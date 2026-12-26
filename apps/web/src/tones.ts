@@ -16,14 +16,14 @@ export type Tone = 'green' | 'blue' | 'teal' | 'red' | 'amber' | 'orange' | 'vio
  */
 export const ICON_TONES: Readonly<Record<string, Tone>> = {
   plus: 'green', check: 'green', trend: 'green', contact: 'green',
-  edit: 'blue', doc: 'blue', invoice: 'blue', receipt: 'blue', book: 'blue', search: 'blue', globe: 'blue', cal: 'blue', home: 'blue', clipboard: 'blue', inbox: 'blue', circle: 'blue',
+  edit: 'blue', doc: 'blue', invoice: 'blue', receipt: 'blue', book: 'blue', search: 'blue', globe: 'blue', cal: 'blue', home: 'blue', clipboard: 'blue', inbox: 'blue', circle: 'blue', picture: 'blue',
   printer: 'teal', download: 'teal', upload: 'teal', mail: 'teal', phone: 'teal', chart: 'teal', scale: 'teal', sun: 'teal',
   x: 'red', undo: 'red',
   wallet: 'amber', dollar: 'amber', clock: 'amber', star: 'amber', tag: 'amber', box: 'amber', gem: 'amber', zap: 'amber',
   cart: 'orange', truck: 'orange', fuel: 'orange',
   users: 'rose', idcard: 'rose',
   rows: 'violet', rowsDense: 'violet', sliders: 'violet', gear: 'violet', tool: 'violet', layers: 'violet', swap: 'violet', panel: 'violet', branch: 'violet', key: 'violet',
-  building: 'violet', logout: 'violet', moon: 'violet', contrast: 'violet', hash: 'violet', shirt: 'violet', pill: 'violet', bank: 'violet', tree: 'violet'
+  building: 'violet', logout: 'violet', moon: 'violet', contrast: 'violet', hash: 'violet', shirt: 'violet', pill: 'violet', bank: 'violet', tree: 'violet', camera: 'violet', barcode: 'violet'
 };
 
 /** The tone of each group of the menu (nav.ts): on its icons in the menu, wide or narrow, and on its tiles on Home. */

@@ -64,3 +64,43 @@ export function creditedSources(list: readonly (string | null | undefined)[]): P
 
 /** "Open Food Facts, Open Beauty Facts": the names a credit line lists. */
 export const creditNames = (sources: readonly ProductSource[]): string => sources.map((s) => PRODUCT_SOURCE_NAMES[s]).join(', ');
+
+/* ---------- the free picture libraries searched by name (2.0.3) ---------- */
+
+/** Libraries of free pictures the office's server may search by a name the person typed (item-pictures.ts). */
+export const LIBRARY_SOURCES = ['commons', 'openverse'] as const;
+export type LibrarySource = (typeof LIBRARY_SOURCES)[number];
+export const isLibrarySource = (v: unknown): v is LibrarySource => typeof v === 'string' && (LIBRARY_SOURCES as readonly string[]).includes(v);
+/** Each library's name as it is credited (a proper name: the same in every language). */
+export const LIBRARY_SOURCE_NAMES: Record<LibrarySource, string> = { commons: 'Wikimedia Commons', openverse: 'Openverse' };
+
+/** Everything an item's picture can come from when it is not the shop's own. */
+export type PictureSource = ProductSource | LibrarySource;
+export const isPictureSource = (v: unknown): v is PictureSource => isProductSource(v) || isLibrarySource(v);
+export const PICTURE_SOURCE_NAMES: Record<PictureSource, string> = { ...PRODUCT_SOURCE_NAMES, ...LIBRARY_SOURCE_NAMES };
+
+/** Where a picture came from: the licence with its version, the page it is on, and who made it when the source says. */
+export interface PictureOrigin { source: PictureSource; licence: string; url: string; author?: string }
+
+/** Whether a licence asks for the author to be named (CC BY, and the product databases' CC BY-SA); CC0 and the public domain don't. */
+export const needsCredit = (licence: string): boolean => /^CC BY\b/.test(licence);
+
+/** The licence's own page on creativecommons.org ("CC BY 3.0 de" too), or null for one that has none ("Public domain"). */
+export function licenceUrl(licence: string): string | null {
+  const by = /^CC (BY|BY-SA) (\d\.\d)(?: ([a-z]{2,3}))?$/.exec(licence);
+  if (by) return `https://creativecommons.org/licenses/${by[1]!.toLowerCase()}/${by[2]}/${by[3] ? `${by[3]}/` : ''}`;
+  return licence === 'CC0 1.0' ? 'https://creativecommons.org/publicdomain/zero/1.0/' : null;
+}
+
+/**
+ * The words that credit a picture: "Mer, CC BY 4.0 (Wikimedia Commons)"; from Openverse, which only points at other
+ * sites' pictures, the site too: "Las, CC BY 2.0 (flickr.com, Openverse)". Null when the licence asks for none.
+ */
+export function pictureCredit(origin: PictureOrigin): string | null {
+  if (!needsCredit(origin.licence)) return null;
+  let place = PICTURE_SOURCE_NAMES[origin.source];
+  if (origin.source === 'openverse') {
+    try { place = `${new URL(origin.url).hostname.replace(/^www\./, '')}, ${place}`; } catch { /* the library's name alone */ }
+  }
+  return isProductSource(origin.source) && !origin.author ? `${place}, ${origin.licence}` : `${origin.author ? `${origin.author}, ` : ''}${origin.licence} (${place})`;
+}

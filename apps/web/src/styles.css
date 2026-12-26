@@ -756,13 +756,13 @@ a.step:hover { background: var(--subtle-hover); }
    is disabled */
 :is(.btn, .nav-item, .nav-group-btn, .menu-item, .launch-tile > a, .settings-tile, .choice-tile, .track button, .tabs button, .fs-steps a, .user-btn,
   .search-trigger, .palette-item, .biz-card, .biz-mini, .combo-add, .tree-toggle, .pos-tile, button.pos-quick-btn, button.card, a.card, a.alert, .tile:has(> .label > a),
-  .pd-card, .launch-pin, .settings-back, a.fx-chip, a.step, .guide-link):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) {
+  .pd-card, .launch-pin, .settings-back, a.fx-chip, a.step, .guide-link, .mp-row, .mp-card):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone, var(--accent)) 34%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
   :is(.btn, .choice-tile, .track button, .tabs button, .launch-tile > a, .combo-add, .tree-toggle, .biz-mini, .pos-tile, button.pos-quick-btn, .pd-card, .launch-pin, a.fx-chip, .guide-link):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) { transform: scale(0.97); }
   :is(.nav-item, .nav-group-btn, .menu-item, .settings-tile, .fs-steps a, .user-btn, .search-trigger, .palette-item, .biz-card, button.card, a.card, a.alert, .tile:has(> .label > a),
-    .settings-back, a.step):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) { transform: scale(0.985); }
+    .settings-back, a.step, .mp-row, .mp-card):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) { transform: scale(0.985); }
 }
 
 /* ---------- forms ---------- */

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { creditedSources, type ProductSource } from '@qasa/core';
+import { creditedSources, isProductSource, pictureCredit, type ProductSource } from '@qasa/core';
 import { ErrorBox, Icon, useToast } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
-import { mediaApi } from './media-api.ts';
+import { mediaApi, type ItemImageSource } from './media-api.ts';
 import { makeStanding, StandingPictures, type StandingPicture } from './standing-pictures.ts';
 
 /**
@@ -21,6 +21,8 @@ export const MAX_PICTURE_FILE_BYTES = 20 * 1024 * 1024;
 let index: Map<string, string> | null = null;
 // 2.0: the pictures that came from an open product database (their credit is shown where they are shown publicly)
 let sources = new Map<string, ProductSource>();
+// 2.0.3: the author and licence of the pictures from a free library, by item
+let credits = new Map<string, string>();
 let loading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
@@ -31,8 +33,9 @@ function loadIndex(): void {
     .then((rows) => {
       index = new Map(rows.map((r) => [r.itemId, r.updatedAt]));
       sources = new Map(rows.flatMap((r) => (r.source ? [[r.itemId, r.source] as const] : [])));
+      credits = new Map(rows.flatMap((r) => (r.credit ? [[r.itemId, r.credit] as const] : [])));
     })
-    .catch(() => { index = new Map(); sources = new Map(); })
+    .catch(() => { index = new Map(); sources = new Map(); credits = new Map(); })
     .finally(() => notify());
 }
 
@@ -42,15 +45,25 @@ export function refreshItemImages(): void {
   loadIndex();
 }
 
-function setIndexEntry(itemId: string, updatedAt: string | null, source?: ProductSource): void {
+function setIndexEntry(itemId: string, updatedAt: string | null, from?: ItemImageSource): void {
   index ??= new Map();
   index = new Map(index);
   sources = new Map(sources);
+  credits = new Map(credits);
+  const source = from && isProductSource(from.source) ? from.source : null;
+  const credit = from && !source ? pictureCredit(from) : null;
   if (updatedAt) index.set(itemId, updatedAt);
   else index.delete(itemId);
   if (updatedAt && source) sources.set(itemId, source);
   else sources.delete(itemId);
+  if (updatedAt && credit) credits.set(itemId, credit);
+  else credits.delete(itemId);
   notify();
+}
+
+/** A picture the server has saved for an item (a found one, a photo): the lists show it from now on. */
+export function pictureSaved(itemId: string, saved: { updatedAt: string; source?: ItemImageSource }): void {
+  setIndexEntry(itemId, saved.updatedAt, saved.source);
 }
 
 /**
@@ -64,6 +77,21 @@ export function usePictureSources(itemIds: readonly (string | null | undefined)[
     () => ''
   );
   return key ? key.split(',') as ProductSource[] : [];
+}
+
+/** The credits (author, licence, library) of these items' pictures from a free library, each once: shown where they are. */
+export function usePictureCredits(itemIds: readonly (string | null | undefined)[]): string[] {
+  const key = useSyncExternalStore(
+    (onChange) => { listeners.add(onChange); loadIndex(); return () => listeners.delete(onChange); },
+    () => [...new Set(itemIds.flatMap((id) => (id ? credits.get(id) ?? [] : [])))].join('\u0000'),
+    () => ''
+  );
+  return key ? key.split('\u0000') : [];
+}
+
+/** Changes whenever a picture was added, replaced or removed (as far as this page knows). */
+export function usePicturesChange(): unknown {
+  return useSyncExternalStore((onChange) => { listeners.add(onChange); return () => listeners.delete(onChange); }, () => index, () => null);
 }
 
 function useImageVersion(itemId: string): string | null | undefined {
@@ -253,7 +281,7 @@ export async function preparePicture(file: File, size: { maxSide?: number; targe
 /** Saves a prepared picture as an item's picture, and lets the lists know. */
 export async function saveItemPicture(itemId: string, data: string, lookupBarcode?: string): Promise<void> {
   const saved = await mediaApi.setImage(itemId, data, lookupBarcode);
-  setIndexEntry(itemId, saved.updatedAt, saved.source?.source);
+  pictureSaved(itemId, saved);
 }
 
 /** A phone or a tablet (a finger, not a mouse): there "Take a photo" opens the camera; on a PC it would only open the same file box. */
