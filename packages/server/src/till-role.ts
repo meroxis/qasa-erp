@@ -64,14 +64,15 @@ function askedAbout(db: Db): UserView[] {
   const since = new Date(Date.parse(shifts.newest) - RECENT_DAYS * 86_400_000).toISOString();
   // a shift may stay open for months: the last sale they rang up on it counts, not only its opening
   const lastSale = db.prepare('SELECT MAX(i.posted_at) AS at FROM pos_sales s JOIN invoices i ON i.id = s.invoice_id WHERE s.shift_id = ? AND i.posted_by = ?');
-  const lastSaved = db.prepare("SELECT MAX(at) AS at FROM audit_log WHERE entity = 'user' AND entity_id = ? AND action = 'update'");
+  // saved in Users, where the roles are: the branches a user is limited to are saved elsewhere, with no roles in sight
+  const lastSaved = db.prepare("SELECT MAX(at) AS at FROM audit_log WHERE entity = 'user' AND entity_id = ? AND action = 'update' AND details LIKE ?");
   const at = (row: unknown) => (row as { at: string | null } | undefined)?.at ?? '';
   return without.filter((u) => {
     const shift = shifts.of.get(u.id);
     if (!shift) return false;
     const sale = at(lastSale.get(shift.shiftId, u.name));
     const last = sale > shift.at ? sale : shift.at;
-    return last >= since && at(lastSaved.get(u.id)) <= last;
+    return last >= since && at(lastSaved.get(u.id, '%"roles":%')) <= last;
   });
 }
 

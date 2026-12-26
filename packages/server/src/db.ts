@@ -2919,7 +2919,7 @@ function copyBeforeUpdate(db: Db, file: string, now: Date): { target: string; ve
     // a part left in the way (even a folder) must not hide why the copy failed
     try { rmSync(part, { force: true }); } catch { /* left for next time */ }
     const reason = reasonOf(error);
-    if (DAMAGE.test(reason)) throw error;
+    if (isDamage(error)) throw error;
     // the file itself is fine: it is not damaged, there was only no room (or no access) for its copy
     throw new AppError(507, 'update_copy_failed', { reason: reason.slice(0, 300) });
   }
@@ -3018,17 +3018,27 @@ function refuseNewerFile(file: string): void {
 /** What SQLite itself calls damage: a malformed image, or a file that is not a database. */
 const DAMAGE = /malformed|not a database|disk image|corrupt/i;
 
+/**
+ * A part of the file the disk can't give back (a failing disk): SQLite's extended codes for a read that failed or came
+ * short, a checksum that is wrong and a file system that is damaged. They all read "disk I/O error", as a write that
+ * failed or a file held by another program does: those say nothing about the file, so only these codes count as damage.
+ */
+const UNREADABLE = new Set([266, 522, 8202, 8458]);
+
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const isDamage = (error: unknown): boolean => DAMAGE.test(reasonOf(error)) || UNREADABLE.has(Number((error as { errcode?: unknown } | null)?.errcode));
 
 /**
  * A version that could not be applied to a company file. The file is as it was before that version (each runs in one
  * transaction), so it is not a damaged file and must never be set aside as one: update_failed says so, with the
- * version and the reason. What SQLite itself calls damage (a malformed image, not a database) stays what it is.
+ * version and the reason. What SQLite itself calls damage (a malformed image, not a database), and a part of the file
+ * that the disk can't read, stay what they are.
  */
 function updateFailed(error: unknown, version: number): unknown {
   if (error instanceof AppError) return error;
   const reason = reasonOf(error);
-  if (DAMAGE.test(reason)) return error;
+  if (isDamage(error)) return error;
   return new AppError(500, 'update_failed', { version, reason: reason.slice(0, 300) });
 }
 

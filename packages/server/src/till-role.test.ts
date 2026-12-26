@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp, configureViewOnly } from './app.ts';
 import { openDatabase, type Db } from './db.ts';
 import { resetLoginThrottle } from './auth.ts';
+import { setUserBranches } from './branches.ts';
 import { readSetting, writeSetting } from './settings.ts';
 
 // 2.0.3: the cashiers of a company that comes from 1.5.1 or older have the sales role only, so the till refuses them
@@ -131,6 +132,14 @@ describe('who an admin is asked about', () => {
     later();
     await put(`/api/users/${user('raz').id}`, { username: 'raz', name: 'Raz', roles: ['sales'], active: true }, who.admin!);
     expect(await asked(who.admin!)).toEqual([]);
+  });
+
+  it('still asks when only the branches of a cashier were changed since: no roles are shown there', async () => {
+    const who = await signIn({ las: ['sales'] });
+    await soldBefore(who, 'las');
+    setUserBranches(db, user('las').id, [], 'Mer');
+    expect(db.prepare("SELECT details FROM audit_log WHERE entity = 'user' AND action = 'update' ORDER BY id DESC LIMIT 1").get()).toEqual({ details: '{"branches":0}' });
+    expect(await asked(who.admin!)).toEqual(['las']);
   });
 
   it('counts the last sale on a shift that stayed open, not only its opening', async () => {

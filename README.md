@@ -142,7 +142,7 @@ licenses from [my.qasaerp.com](https://my.qasaerp.com) work in both; the Store d
   </tr>
 </table>
 
-<sub>The screenshots show the sample company that comes with the app (<code>npm run seed:demo</code>), in version 1.4.2: since 2.0.3 the buttons are grey with one green one on a screen, and the icons are softly coloured. The <a href="https://qasaerp.com/demo/">live demo</a> shows the look of today. <code>node scripts/screenshots.mjs</code> takes them again.</sub>
+<sub>The screenshots show the sample company that comes with the app (<code>npm run seed:demo</code>). <code>node scripts/screenshots.mjs</code> takes them again.</sub>
 
 ## Run it
 

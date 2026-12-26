@@ -2,7 +2,7 @@ import { openSync, closeSync, mkdtempSync, rmSync, writeFileSync, writeSync } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IRAQI_UNIFIED_CHART } from '@qasa/core';
 import { migrate, openDatabase, SCHEMA_VERSION, type Db } from '@qasa/server';
 import { damagedFileChoices } from './companies.ts';
@@ -163,5 +163,46 @@ describe('a company file that is damaged', () => {
     rmSync(file);
     writeFileSync(file, 'this is no company file. '.repeat(400));
     expect(start()).toMatchObject({ ...DAMAGED, reason: 'file is not a database' });
+  });
+
+  it('is said to be when the disk can’t read a part of it, at this version and before an update; a write that fails is no damage', () => {
+    const prepare = DatabaseSync.prototype.prepare;
+    const exec = DatabaseSync.prototype.exec;
+    // SQLite's own error for it: the same words for every kind, told apart by the extended code
+    const io = (errcode: number) => Object.assign(new Error('disk I/O error'), { code: 'ERR_SQLITE_ERROR', errcode, errstr: 'disk I/O error' });
+    const failing = (errcode: number) => {
+      vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql: string) {
+        if (/FROM brands ORDER BY/.test(sql)) throw io(errcode);
+        return prepare.call(this, sql);
+      });
+      vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql: string) {
+        if (/^VACUUM INTO/.test(sql)) throw io(errcode);
+        return exec.call(this, sql);
+      });
+    };
+    try {
+      expect(start()).toBeNull();
+      change((raw) => raw.exec("UPDATE settings SET value = '1' WHERE key = 'search_fold'"));
+      for (const read of [266, 522]) {
+        failing(read);
+        expect(start()).toEqual({ ...DAMAGED, reason: 'disk I/O error' });
+        vi.restoreAllMocks();
+      }
+      failing(778); // a write that failed
+      expect(start()).toEqual({ cause: 'update', reason: `${SCHEMA_VERSION}: disk I/O error`, buttons: ['retry', 'quit'] });
+      vi.restoreAllMocks();
+      expect(start()).toBeNull();
+
+      rmSync(file);
+      booksAt(4);
+      failing(266);
+      expect(start()).toEqual({ ...DAMAGED, reason: 'disk I/O error' });
+      vi.restoreAllMocks();
+      failing(778);
+      expect(start()).toMatchObject({ cause: 'update_copy' });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(start()).toBeNull();
   });
 });
