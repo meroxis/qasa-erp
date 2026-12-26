@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { addDays, APP_VERSION, isIsoDate, TRIAL_DAYS } from '@qasa/core';
@@ -8,8 +8,8 @@ import { audit } from './audit.ts';
 import { AppError } from './errors.ts';
 import { readSetting, writeSetting } from './settings.ts';
 import {
-  confirmedMachineId, FREE_REGISTRATION_SINCE, freeRegistrationStart, licensingConfig, licensingConfigured, licensingNow, licensingToday,
-  pcRecordDirs, unsealedFreeStarts
+  confirmedMachineId, FREE_REGISTRATION_EXISTING_DAYS, FREE_REGISTRATION_SINCE, freeDeadline, freeRegistrationStart, licensingConfig, licensingConfigured,
+  licensingNow, licensingToday, pcRecordDirs, readSharedList, unsealedFreeStarts, writeWholeFile
 } from './activation.ts';
 import {
   booksKnowAPc, clockDoubtDaysLeft, freeRegistrationDays, noteStartInBooks, pcDoubtDaysLeft, pcToldAgain, runPastDeadline, UNKNOWN_PC
@@ -48,11 +48,7 @@ import type { ApiExtension, ApiRequest } from './routes.ts';
  * phone (the PC's hashed id after the "#", which browsers never send), and takes the document pasted or from a file.
  */
 
-/**
- * An installation that already had books when this version first started: days from that first start. The notice
- * shows on every one of them, so the screen tells from the first day.
- */
-export const FREE_REGISTRATION_EXISTING_DAYS = 30;
+export { FREE_REGISTRATION_EXISTING_DAYS };
 /** A new installation: the friendly notice shows from this many days before the deadline. */
 export const FREE_REGISTRATION_NOTICE_DAYS = 20;
 /**
@@ -115,14 +111,8 @@ export function readFreeRegistration(text: string): FreeRegistration | null {
 
 // ——— where it is kept: it belongs to the PC ———
 
-function readFile(file: string): Record<string, unknown> {
-  try {
-    const list = JSON.parse(readFileSync(file, 'utf8')) as unknown;
-    return list && typeof list === 'object' && !Array.isArray(list) ? list as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
-}
+/** The registrations in one folder. One of the folders is shared by the whole PC: a plain, small file only (readSharedList). */
+const readFile = (file: string): Record<string, unknown> => readSharedList(file) ?? {};
 
 /** Written to a temporary file first, so a power cut never leaves half a file. A folder that can't be written is a copy fewer. */
 function writeFileEntry(dir: string, machine: string, text: string): void {
@@ -130,14 +120,8 @@ function writeFileEntry(dir: string, machine: string, text: string): void {
     const file = join(dir, REGISTRATION_FILE);
     const list = existsSync(file) ? readFile(file) : {};
     if (list[machine] === text) return;
-    list[machine] = text;
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(file + '.tmp', JSON.stringify(list));
-    renameSync(file + '.tmp', file);
-  } catch {
-    // the other copies and the company file still hold it (the PC's shared folder may hold another Windows user's file)
-    try { rmSync(join(dir, REGISTRATION_FILE) + '.tmp', { force: true }); } catch { /* nothing was left */ }
-  }
+    writeWholeFile(file, JSON.stringify({ ...list, [machine]: text }));
+  } catch { /* the other copies and the company file still hold it (the PC's shared folder may hold another Windows user's file) */ }
 }
 
 /** What was found for this PC, read once for each company and kept until something changes it. */
@@ -304,7 +288,7 @@ function unknownPc(db: Db, plan: PlanFacts): FreeRegistrationStatus {
   const known = freeRegistrationDays(db, UNKNOWN_PC, () => null);
   const start = [...known.starts, ...onRecord].filter((s) => s.date >= FREE_REGISTRATION_SINCE).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))[0];
   if (!start) return warns;
-  const deadline = addDays(start.date, start.hadBooks ? FREE_REGISTRATION_EXISTING_DAYS : TRIAL_DAYS - 1);
+  const deadline = freeDeadline(start);
   const today = licensingToday();
   const knownDay = known.clockBehind ? dayOfMs(known.knownMs) : today;
   const useDaysLeft = useDaysLeftOf(start, deadline, known.useDays);
@@ -359,7 +343,7 @@ export function freeRegistrationStatus(db: Db, plan: PlanFacts): FreeRegistratio
   if (start && clockTells) noteStartInBooks(db, machine, start);
   // a 0.1.8 key that counts only by its grace: nothing is asked while it does, and its days of use were counted above
   if (plan.hasLicenceKey) return { ...OFF, state: 'not_needed' };
-  let deadline = start ? addDays(start.date, start.hadBooks ? FREE_REGISTRATION_EXISTING_DAYS : TRIAL_DAYS - 1) : null;
+  let deadline = start ? freeDeadline(start) : null;
   // a free month that runs longer (started later) is never cut short
   if (deadline && plan.trialEnds && plan.trialEnds > deadline && plan.trialEnds <= addDays(today, TRIAL_DAYS)) deadline = plan.trialEnds;
   // an installation that had books is told on every one of its days; a new one in the last 20 of its month

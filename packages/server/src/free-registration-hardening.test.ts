@@ -7,7 +7,9 @@ import type { FastifyInstance } from 'fastify';
 import { addDays } from '@qasa/core';
 import { buildApp, configureViewOnly } from './app.ts';
 import { openDatabase, type Db } from './db.ts';
-import { configureLicensing, FREE_REGISTRATION_SINCE, keyHash, machineId, newTimeNonce, resetLicensingForTests, settleBackgroundCheck } from './activation.ts';
+import {
+  configureLicensing, FREE_REGISTRATION_SINCE, keyHash, machineId, newTimeNonce, readSharedList, resetLicensingForTests, settleBackgroundCheck, SHARED_NOTICE_DAYS
+} from './activation.ts';
 import { planStatus, setLicensePublicKeyForTests } from './license.ts';
 import { CLAIM_FOR_MS, FREE_REGISTRATION_EXISTING_DAYS, FREE_REGISTRATION_USE_SLACK_DAYS, freeRegistrationViewOnly } from './free-registration.ts';
 import { FREE_REGISTRATION_CLOCK_GRACE_DAYS, notePortalTime, saveFreeRegistrationDays, USE_DAY_RUN_MS } from './free-registration-days.ts';
@@ -1038,33 +1040,124 @@ describe('attacks that worked before they were repaired', () => {
     expect(readSetting(db, 'free_registration_use')).not.toBe(before);
   });
 
-  it('a new Windows user, a new data folder or a new company with the PC\'s two record folders emptied finds the PC\'s shared record', async () => {
+  it('new books of a new Windows user, or in a new data folder, find the PC\'s shared record: no second free month, and 7 days of notice', async () => {
     const shared = join(files, 'ProgramData', 'Qasa ERP');
     restart({ sharedDirs: [shared] });
     expect((await post('/api/plan/trial')).statusCode).toBe(200);
     await enterAnItem();
-    const deadline = status().deadline!;
     expect(readdirSync(shared)).toEqual(['trial-used.json']);
+    const record = readFileSync(join(shared, 'trial-used.json'), 'utf8');
     later(45 * DAY);
     expect(planStatus(db)).toMatchObject({ source: 'free', freeRegistration: { state: 'due', viewOnly: true } });
     // fresh empty books in a place that holds none of the PC's records: another Windows user, or --user-data-dir
     const elsewhere = [mkdtempSync(join(tmpdir(), 'qasa-free-hard-other-')), mkdtempSync(join(tmpdir(), 'qasa-free-hard-other-copy-'))];
+    const there = { dataDir: elsewhere[0]!, markerDirs: [elsewhere[1]!], sharedDirs: [shared] };
     const fresh = openDatabase(':memory:');
+    const second = openDatabase(':memory:');
     try {
-      configureLicensing({ dataDir: elsewhere[0]!, markerDirs: [elsewhere[1]!], sharedDirs: [shared] });
-      expect(planStatus(fresh)).toMatchObject({ source: 'free', trialAvailable: false, freeRegistration: { state: 'due', viewOnly: true, deadline } });
-      // the new place has the PC's records again
-      for (const d of elsewhere) expect(existsSync(join(d, 'trial-used.json'))).toBe(true);
-      // without the shared record the same books start afresh (what the tester did): this is what it closes
+      configureLicensing(there);
+      // never view only at the first start: the person there never saw the notice
+      const deadline = addDays(today(), SHARED_NOTICE_DAYS);
+      expect(planStatus(fresh)).toMatchObject({ source: 'free', trialAvailable: false, freeRegistration: { state: 'notice', viewOnly: false, deadline } });
+      // settled there: more new books there, and a restart, get no new days, and the shared record is as it was
+      later(3 * DAY);
+      configureLicensing(there);
+      expect(planStatus(second).freeRegistration).toMatchObject({ state: 'notice', deadline });
+      expect(planStatus(fresh).freeRegistration).toMatchObject({ state: 'notice', deadline });
+      later(5 * DAY);
+      for (const books of [fresh, second]) expect(planStatus(books).freeRegistration).toMatchObject({ state: 'due', viewOnly: true, deadline });
+      expect(readFileSync(join(shared, 'trial-used.json'), 'utf8')).toBe(record);
+      // without the shared record new books start afresh (what the tester did): this is what it closes
       for (const d of elsewhere) rmSync(join(d, 'trial-used.json'), { force: true });
       const other = openDatabase(':memory:');
-      configureLicensing({ dataDir: elsewhere[0]!, markerDirs: [elsewhere[1]!], sharedDirs: [] });
+      configureLicensing({ ...there, sharedDirs: [] });
       expect(planStatus(other)).toMatchObject({ trialAvailable: true, freeRegistration: { viewOnly: false } });
+      expect(planStatus(other).freeRegistration.deadline! > addDays(today(), 20)).toBe(true);
       other.close();
     } finally {
       fresh.close();
+      second.close();
       for (const d of elsewhere) rmSync(d, { recursive: true, force: true });
     }
+  });
+
+  it('a shop that updates late has its 30 days, though another Windows user of the PC used this version long before', async () => {
+    const shared = join(files, 'ProgramData', 'Qasa ERP');
+    restart({ sharedDirs: [shared] });
+    await enterAnItem();
+    later(60 * DAY);
+    expect(status()).toMatchObject({ state: 'due', viewOnly: true });
+    // the shop of another Windows user: books from 2.0.2, which wrote nothing about a registration
+    const elsewhere = mkdtempSync(join(tmpdir(), 'qasa-free-hard-shop-'));
+    const shop = openDatabase(':memory:');
+    try {
+      shop.prepare("INSERT INTO parties (id, type, code, name, account_code, created_at) SELECT 'p-raz', 'customer', 'C-0001', 'Raz', code, '2026-10-01T09:00:00Z' FROM accounts LIMIT 1").run();
+      configureLicensing({ dataDir: elsewhere, markerDirs: [], sharedDirs: [shared] });
+      const deadline = addDays(today(), FREE_REGISTRATION_EXISTING_DAYS);
+      for (let day = 0; day <= 30; day += 1) {
+        expect(planStatus(shop).freeRegistration, `day ${day}`).toMatchObject({ state: 'notice', viewOnly: false, deadline });
+        // a restart, and the shared folder gone, change nothing
+        configureLicensing({ dataDir: elsewhere, markerDirs: [], sharedDirs: day % 2 ? [shared] : [] });
+        later(DAY);
+      }
+      expect(planStatus(shop).freeRegistration).toMatchObject({ state: 'due', viewOnly: true, deadline });
+    } finally {
+      shop.close();
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it('a sealed record put in the shared folder later ends no free month that runs and moves no first day', async () => {
+    // any program on the PC can make a sealed record: here one of an earlier month, made by another "Windows user"
+    const theirs = join(files, 'theirs');
+    const other = openDatabase(':memory:');
+    const otherDir = mkdtempSync(join(tmpdir(), 'qasa-free-hard-forger-'));
+    setClock(START - 12 * DAY);
+    configureLicensing({ dataDir: otherDir, markerDirs: [], sharedDirs: [theirs] });
+    const otherApp = buildApp(other);
+    expect((await otherApp.inject({ method: 'POST', url: '/api/plan/trial', headers, payload: {} })).statusCode).toBe(200);
+    planStatus(other);
+    await otherApp.close();
+    other.close();
+    rmSync(otherDir, { recursive: true, force: true });
+    setClock(START);
+
+    const shared = join(files, 'ProgramData', 'Qasa ERP');
+    restart({ sharedDirs: [shared] });
+    expect((await post('/api/plan/trial')).statusCode).toBe(200);
+    await enterAnItem();
+    const before = planStatus(db);
+    expect(before).toMatchObject({ source: 'trial', freeRegistration: { viewOnly: false } });
+    const own = readFileSync(join(dir, 'trial-used.json'), 'utf8');
+    cpSync(join(theirs, 'trial-used.json'), join(shared, 'trial-used.deadbeef.json'));
+    for (let day = 0; day < 30; day += 1) {
+      // from the tenth day this user's own record is gone too: the company's own sealed start still stands
+      if (day === 10) {
+        expect(readFileSync(join(dir, 'trial-used.json'), 'utf8')).toBe(own);
+        emptyPcFolders();
+      }
+      restart({ sharedDirs: [shared] });
+      expect(planStatus(db), `day ${day}`).toMatchObject({ source: 'trial', trialEnds: before.trialEnds, freeRegistration: { viewOnly: false, deadline: before.freeRegistration.deadline } });
+      later(DAY);
+    }
+    // nothing of it was taken over, in the books either
+    expect([...new Set(logRows('first_day').map((r) => r.day))]).toEqual([iso(START)]);
+  });
+
+  it('what others fill the shared folder with is not read: large files, folders and more files than any PC has', async () => {
+    const shared = join(files, 'ProgramData', 'Qasa ERP');
+    mkdirSync(join(shared, 'trial-used.00000001.json'), { recursive: true });
+    writeFileSync(join(shared, 'trial-used.json'), `{"x":"${'x'.repeat(70 * 1024)}"}`);
+    writeFileSync(join(shared, 'free-registration.json'), `{"x":"${'x'.repeat(70 * 1024)}"}`);
+    for (let n = 16; n < 416; n += 1) writeFileSync(join(shared, `trial-used.${n.toString(16).padStart(8, '0')}.json`), '{}');
+    expect(readSharedList(join(shared, 'trial-used.json'))).toBeNull();
+    expect(readSharedList(join(shared, 'trial-used.00000001.json'))).toBeNull();
+    expect(readSharedList(join(shared, 'nothing.json'))).toBeNull();
+    restart({ sharedDirs: [shared] });
+    expect(planStatus(db)).toMatchObject({ trialAvailable: true, freeRegistration: { viewOnly: false } });
+    // the large file held nothing that reads: this PC's record is written in its place, and found by new books
+    expect(readSharedList(join(shared, 'trial-used.json'))).toMatchObject({ [`freereg|${machineId(db)}`]: expect.any(String) });
+    expect(readdirSync(shared).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
   it('the shared record is only ever evidence: a damaged one, another PC\'s or one that can\'t be written stops nothing', async () => {

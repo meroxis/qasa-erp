@@ -86,10 +86,18 @@ export function closeAskNeeded(input: { lastChangeAt: string | null; lastBackupA
  */
 export const NOT_BOOK_CHANGES = ['login', 'login_failed', 'login_over_limit', 'recovery_failed', 'start_over_refused'] as const;
 
-/** When the books last changed: the newest audit row that is not one of NOT_BOOK_CHANGES, or null. */
+/**
+ * What the app writes in the log for itself about the PC's plan: the day it was used, its first day, its registration
+ * and the start of the free month. One of these comes on every day the app is opened on an unregistered PC, with
+ * nothing entered, so none of them says that the books changed. (The same list as pro/src/backup.ts PLAN_ENTRIES.)
+ */
+export const PLAN_ENTRIES = ['free_registration', 'trial'] as const;
+
+/** When the books last changed: the newest audit row that is not one of NOT_BOOK_CHANGES or PLAN_ENTRIES, or null. */
 export function lastBookChangeAt(db: { prepare(sql: string): { get(...params: string[]): unknown } }): string | null {
-  const row = db.prepare(`SELECT at FROM audit_log WHERE action NOT IN (${NOT_BOOK_CHANGES.map(() => '?').join(', ')}) ORDER BY id DESC LIMIT 1`)
-    .get(...NOT_BOOK_CHANGES) as { at?: unknown } | undefined;
+  const row = db.prepare(`SELECT at FROM audit_log WHERE action NOT IN (${NOT_BOOK_CHANGES.map(() => '?').join(', ')})
+    AND entity NOT IN (${PLAN_ENTRIES.map(() => '?').join(', ')}) ORDER BY id DESC LIMIT 1`)
+    .get(...NOT_BOOK_CHANGES, ...PLAN_ENTRIES) as { at?: unknown } | undefined;
   return typeof row?.at === 'string' ? row.at : null;
 }
 

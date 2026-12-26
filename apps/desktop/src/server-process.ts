@@ -33,7 +33,7 @@ export interface ServerInit {
   localDataDir?: string;
   /**
    * %PROGRAMDATA%\Qasa ERP: a third place for this PC's records, which every Windows user of the PC and a new data
-   * folder find (activation.ts sharedDirs). Only ever evidence: nothing there can stop the app.
+   * folder find (activation.ts sharedDirs). Only ever evidence, with the limits written there.
    */
   sharedDataDirs?: string[];
   appVersion: string;

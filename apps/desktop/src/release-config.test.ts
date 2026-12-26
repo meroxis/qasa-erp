@@ -2051,7 +2051,7 @@ describe('the release notes of this version (2.0.3: the Free plan\'s registratio
 
   it('tells a Free company first what the app does: one free registration, 30 days for books that were there, view only after them, no licence asked', () => {
     const code = read('packages/server/src/free-registration.ts');
-    expect(code).toContain('export const FREE_REGISTRATION_EXISTING_DAYS = 30;');
+    expect(read('packages/server/src/activation.ts')).toContain('export const FREE_REGISTRATION_EXISTING_DAYS = 30;');
     expect(code).toContain("if (plan.hasLicenceKey && !plan.graceOnly) {");
     expect(first('en')).toContain('one free registration when its free first month is over');
     expect(first('en')).toContain('You have 30 days** from the first time this version opens on this PC');

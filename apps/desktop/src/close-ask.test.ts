@@ -62,6 +62,22 @@ describe('should closing ask "Back up before closing?"', () => {
     db.close();
   });
 
+  it('does not take what the app notes about the PC\'s plan for a change to the books', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, entity TEXT NOT NULL)');
+    const row = (when: string, action: string, entity: string) => db.prepare('INSERT INTO audit_log (at, user, action, entity) VALUES (?, ?, ?, ?)').run(when, 'Qasa ERP', action, entity);
+    // a new company closed at the first question: only the free month and the first day are noted
+    row(at(12, 9), 'start', 'trial');
+    for (const action of ['first_day', 'use_day']) row(at(12, 9), action, 'free_registration');
+    expect(lastBookChangeAt(db)).toBeNull();
+    row(at(13, 10), 'approve', 'invoice');
+    // the next day the app is opened on an unregistered PC, and nothing is entered
+    for (const action of ['use_day', 'clock_doubt', 'pc_doubt', 'pc_told', 'register']) row(at(14, 9), action, 'free_registration');
+    expect(lastBookChangeAt(db)).toBe(at(13, 10));
+    expect(closeAskNeeded({ lastChangeAt: lastBookChangeAt(db), lastBackupAt: at(13, 20), now })).toBe(false);
+    db.close();
+  });
+
   it('is on until the person turns it off, and a damaged file means on', () => {
     expect(readCloseAsk(dir)).toBe(true);
     saveCloseAsk(dir, false);

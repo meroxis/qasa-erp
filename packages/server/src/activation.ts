@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, opendirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
@@ -50,10 +50,13 @@ export interface LicensingConfig {
   /**
    * Folders of the whole PC that every Windows user can write (the Windows app: %PROGRAMDATA%\Qasa ERP): a third copy
    * of this PC's records (the trial used, the first day, the registration), which another Windows user, or the app
-   * started on a new data folder, finds. It is shared, so it is only ever evidence: an entry that reads and is sealed
-   * for this PC counts, and anything else there (unreadable, edited, another user's file that can't be written)
-   * counts as missing, never as tampering, and never stops anything. Each Windows user that can't write the first
-   * file keeps a file of their own beside it.
+   * started on a new data folder, finds. It is shared, so it is only ever evidence, asked where this Windows user and
+   * this company have no record of their own: an entry that reads and is sealed for this PC then counts (the seal can
+   * be made by any program on the PC, so what it can do is limited: no second free month, and never less than
+   * SHARED_NOTICE_DAYS of notice before a deadline), and anything else there (unreadable, edited, too large, a link,
+   * another user's file that can't be written) counts as missing, never as tampering. It never ends a free month that
+   * runs, never moves a first day already noted, and is never copied to this user's own records. Each Windows user
+   * that can't write the first file keeps a file of their own beside it.
    */
   sharedDirs?: readonly string[] | undefined;
   portalUrl: string;
@@ -484,25 +487,79 @@ function markerFiles(): string[] {
   return [...new Set(dirs)].map((dir) => join(dir, TRIAL_MARKER));
 }
 
+/** This Windows user's own file in a shared folder, for where the first one is another user's. */
+let namesInShared: [string, string] | undefined;
+function sharedNames(): [string, string] {
+  if (namesInShared) return namesInShared;
+  let own = 'user';
+  try { own = userInfo().username; } catch { /* no name: one common file */ }
+  return namesInShared = [TRIAL_MARKER, TRIAL_MARKER.replace('.json', `.${sha(`qasa-user|${own}`).slice(0, 8)}.json`)];
+}
+
+/** The most a file in a shared folder may hold, and the most names looked at there: anyone on the PC can put files in it. */
+const SHARED_FILE_MAX = 64 * 1024;
+const SHARED_NAMES_MAX = 256;
+const SHARED_FILES_MAX = 32;
+
+/**
+ * A small JSON file of a shared folder, or null: a plain file only (never followed when it is a link, which could
+ * lead anywhere), and never a large one (it is read at every reading of the plan).
+ */
+export function readSharedList(file: string): Record<string, unknown> | null {
+  try {
+    const found = lstatSync(file);
+    return found.isFile() && found.size <= SHARED_FILE_MAX ? readMarkerList(file) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Written whole to a new temporary file, then renamed. The temporary file is always made new (never written through
+ * something that already lies under its name in a folder others can write). Throws when it can't be.
+ */
+export function writeWholeFile(file: string, text: string): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  mkdirSync(dirname(file), { recursive: true });
+  try {
+    rmSync(tmp, { force: true });
+    writeFileSync(tmp, text, { flag: 'wx' });
+    renameSync(tmp, file);
+  } catch (error) {
+    try { rmSync(tmp, { force: true }); } catch { /* nothing was left */ }
+    throw error;
+  }
+}
+
 /** The shared copies (config.sharedDirs): every file of this PC's marker there, the first one and each Windows user's own. */
 const SHARED_MARKER = /^trial-used(\.[0-9a-f]{8})?\.json$/;
 function sharedMarkerFiles(): string[] {
   const files: string[] = [];
   for (const dir of new Set(config.sharedDirs ?? [])) {
+    // the first file and this user's own are always looked at, whatever else lies in the folder
+    const names = new Set<string>(sharedNames());
     try {
-      for (const name of readdirSync(dir)) if (SHARED_MARKER.test(name)) files.push(join(dir, name));
-    } catch { /* no such folder yet, or it can't be listed: no copy there */ }
+      const folder = opendirSync(dir);
+      try {
+        for (let seen = 0; seen < SHARED_NAMES_MAX && names.size < SHARED_FILES_MAX; seen += 1) {
+          const entry = folder.readSync();
+          if (!entry) break;
+          if (SHARED_MARKER.test(entry.name)) names.add(entry.name);
+        }
+      } finally { folder.closeSync(); }
+    } catch { continue; /* no such folder yet, or it can't be listed: no copy there */ }
+    for (const name of names) files.push(join(dir, name));
   }
   return files;
 }
 
-/** One entry from the shared copies: the earliest that reads and is sealed for this PC. Anything else there is nothing. */
-function sharedMarkerEntry(db: Db, id: string, purpose: string): { value: string; stored: string } | null {
+/** One entry from the shared copies: the earliest that reads, is a day and is sealed for this PC. Anything else there is nothing. */
+function sharedMarkerEntry(db: Db, id: string, purpose: MarkerPurpose): { value: string; stored: string } | null {
   let found: { value: string; stored: string } | null = null;
   for (const file of sharedMarkerFiles()) {
-    const entry = readMarkerList(file)?.[id];
+    const entry = readSharedList(file)?.[id];
     const parts = typeof entry === 'string' ? splitSealed(entry) : null;
-    if (!parts || !sealWithOk(markerKey(db), `${purpose}|${parts[0]}`, parts[1])) continue;
+    if (!parts || !isIsoDate(parts[0].split('|')[0]!) || !sealWithOk(markerKey(db), `${purpose}|${parts[0]}`, parts[1])) continue;
     if (!found || parts[0] < found.value) found = { value: parts[0], stored: entry as string };
   }
   return found;
@@ -513,24 +570,15 @@ function sharedMarkerEntry(db: Db, id: string, purpose: string): { value: string
  * to this user's own file beside it. Written to a temporary file first; whatever fails is a copy fewer.
  */
 function writeSharedMarkerEntry(id: string, stored: string): void {
-  let own = 'user';
-  try { own = userInfo().username; } catch { /* no name: one common file */ }
-  const names = [TRIAL_MARKER, TRIAL_MARKER.replace('.json', `.${sha(`qasa-user|${own}`).slice(0, 8)}.json`)];
   for (const dir of new Set(config.sharedDirs ?? [])) {
-    for (const name of names) {
+    for (const name of sharedNames()) {
       const file = join(dir, name);
-      const tmp = `${file}.${process.pid}.tmp`;
       try {
-        const list: Record<string, unknown> = (existsSync(file) ? readMarkerList(file) : null) ?? {};
+        const list = readSharedList(file) ?? {};
         if (list[id] === stored) break;
-        list[id] = stored;
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(tmp, JSON.stringify(list));
-        renameSync(tmp, file);
+        writeWholeFile(file, JSON.stringify({ ...list, [id]: stored }));
         break;
-      } catch {
-        try { rmSync(tmp, { force: true }); } catch { /* nothing was left */ }
-      }
+      } catch { /* another user's file: this user's own beside it */ }
     }
   }
 }
@@ -550,16 +598,17 @@ function readMarkerList(file: string): Record<string, unknown> | null {
   }
 }
 
+type MarkerPurpose = 'trial' | 'grace' | 'freereg';
+
 /**
- * One entry of this PC's marker ("<value>.<seal>", the seal over "<purpose>|<value>"), read from every marker file:
- * 'none' when no file has it, 'bad' when a file that is there no longer reads or holds it edited, else the earliest
- * value. A file without the entry (deleted, emptied) gets it back from the others, so removing one copy of the
- * marker never frees what it records.
+ * One entry of this PC's marker ("<value>.<seal>", the seal over "<purpose>|<value>"), read from every marker file of
+ * this Windows user's own: 'none' when no file has it, 'bad' when a file that is there no longer reads or holds it
+ * edited, else the earliest value. A file without the entry (deleted, emptied) gets it back from the others, so
+ * removing one copy of the marker never frees what it records. The copy in the PC's shared folder gets it too when it
+ * has none or a later one; what others wrote there is never read here (sharedMarkerEntry, asked where this is 'none').
  */
-function markerEntry(db: Db, id: string, purpose: 'trial' | 'grace' | 'freereg'): string | 'none' | 'bad' {
-  // the shared copy of the whole PC: found by another Windows user and by a new data folder
-  const shared = sharedMarkerEntry(db, id, purpose);
-  let found: { value: string; stored: string } | null = shared;
+function markerEntry(db: Db, id: string, purpose: MarkerPurpose): string | 'none' | 'bad' {
+  let found: { value: string; stored: string } | null = null;
   const missing: string[] = [];
   for (const file of markerFiles()) {
     if (!existsSync(file)) {
@@ -579,7 +628,10 @@ function markerEntry(db: Db, id: string, purpose: 'trial' | 'grace' | 'freereg')
   }
   if (!found) return 'none';
   if (missing.length) writeMarkerEntry(id, found.stored, false, missing);
-  if (!shared || shared.value !== found.value) writeSharedMarkerEntry(id, found.stored);
+  if (purpose !== 'grace') {
+    const shared = sharedMarkerEntry(db, id, purpose);
+    if (!shared || found.value < shared.value) writeSharedMarkerEntry(id, found.stored);
+  }
   return found.value;
 }
 
@@ -588,8 +640,6 @@ function markerEntry(db: Db, id: string, purpose: 'trial' | 'grace' | 'freereg')
  * damaged file is replaced only when it held nothing readable). `strict`: a file that can't be written throws.
  */
 function writeMarkerEntry(id: string, stored: string, strict: boolean, files?: string[]): void {
-  // (a new entry goes to the shared copy too; one copied back to a file that lacked it is already there)
-  if (!files) writeSharedMarkerEntry(id, stored);
   for (const file of files ?? markerFiles()) {
     try {
       const list: Record<string, unknown> = (existsSync(file) ? readMarkerList(file) : null) ?? {};
@@ -605,14 +655,17 @@ function writeMarkerEntry(id: string, stored: string, strict: boolean, files?: s
 }
 
 /**
- * This PC's trial start from its markers ("<date>.<seal>"), null when it has none. An entry that was edited, or
- * a file that no longer reads, counts as a trial long ended: a damaged marker never gives a new trial.
+ * This PC's trial start from this Windows user's markers ("<date>.<seal>"), null when it has none. An entry that was
+ * edited, or a file that no longer reads, counts as a trial long ended: a damaged marker never gives a new trial.
  */
-function markerHas(db: Db): string | null {
+function ownMarkerHas(db: Db): string | null {
   const marked = markerEntry(db, machineId(db), 'trial');
   if (marked === 'none') return null;
   return marked === 'bad' || !isIsoDate(marked) ? ENDED_TRIAL : marked;
 }
+
+/** The same, and where this Windows user has no record of a trial, the one the PC's shared folder holds. */
+const markerHas = (db: Db): string | null => ownMarkerHas(db) ?? sharedMarkerEntry(db, machineId(db), 'trial')?.value ?? null;
 
 /**
  * Records the trial: sealed in the company file, and in a small file of the app's own (outside it) for this PC,
@@ -622,7 +675,9 @@ export function sealTrial(db: Db, started: string): void {
   writeSetting(db, TRIAL_SEAL_SETTING, seal(db, `trial|${started}`));
   if (!readSetting(db, CLOCK_SETTING)) resetClock(db, nowMs());
   if (!hasMarkers()) return;
-  writeMarkerEntry(machineId(db), `${started}.${sealWith(markerKey(db), `trial|${started}`)}`, true);
+  const stored = `${started}.${sealWith(markerKey(db), `trial|${started}`)}`;
+  writeSharedMarkerEntry(machineId(db), stored);
+  writeMarkerEntry(machineId(db), stored, true);
 }
 
 /** May this PC start the free trial? Not twice, even after the company file's settings were reset (strict mode). */
@@ -701,7 +756,9 @@ function trialStartOnRecord(db: Db, stored: string | null): string | null {
   if (!mac || !sealOk(db, `trial|${stored}`, mac)) return marker ?? ENDED_TRIAL;
   // a sealed trial always has the latest time seen next to it: gone means removed to hide a clock turned back
   if (!readSetting(db, CLOCK_SETTING) || clockTurnedBack(db, nowMs())) return ENDED_TRIAL;
-  if (marker && marker < stored) return marker;
+  // (this Windows user's own record only: what lies in the PC's shared folder never ends a month that was started)
+  const own = ownMarkerHas(db);
+  if (own && own < stored) return own;
   return stored;
 }
 
@@ -737,8 +794,8 @@ export function confirmedMachineId(db: Db): string | null {
  */
 export function unsealedFreeStarts(): FreeStart[] {
   const found: FreeStart[] = [];
-  for (const file of [...markerFiles(), ...sharedMarkerFiles()]) {
-    const list = existsSync(file) ? readMarkerList(file) : null;
+  const lists = [...markerFiles().map((file) => (existsSync(file) ? readMarkerList(file) : null)), ...sharedMarkerFiles().map(readSharedList)];
+  for (const list of lists) {
     for (const [id, entry] of Object.entries(list ?? {})) {
       if (!/^freereg\|[0-9a-f]{32}$/.test(id) || typeof entry !== 'string') continue;
       const start = readFreeStart(splitSealed(entry)?.[0] ?? '');
@@ -799,6 +856,18 @@ const FREE_FROM_SETTING = 'free_registration_from';
  * without any notice, the moment the clock is set right.
  */
 export const FREE_REGISTRATION_SINCE = '2026-12-26';
+/**
+ * An installation that already had books when the first version that asks started: days from that first start. The
+ * notice shows on every one of them, so the screen tells from the first day.
+ */
+export const FREE_REGISTRATION_EXISTING_DAYS = 30;
+/** The last day without a registration, counted from the first day. */
+export const freeDeadline = (start: FreeStart): string => addDays(start.date, start.hadBooks ? FREE_REGISTRATION_EXISTING_DAYS : TRIAL_DAYS - 1);
+/**
+ * New books on a PC whose first day only the shared folder knows (another Windows user, or everything of the app's
+ * own emptied): their deadline is the PC's, but never nearer than this many days, all of them with the notice.
+ */
+export const SHARED_NOTICE_DAYS = 7;
 /** The first start of a version that asks the Free plan for a registration, and whether there were books then. */
 export interface FreeStart { date: string; hadBooks: boolean }
 let freeStarts = new WeakMap<Db, FreeStart>();
@@ -821,6 +890,11 @@ const readFreeStart = (value: string): FreeStart | null => {
  * counts as none, and so does a day later than `knownDay`, the latest day known to have been reached (it was written
  * while the clock was wrong, and the clock has been confirmed since). With none, today is recorded, with what
  * `hadBooks` says. Kept for as long as the settings stay (asked at every change).
+ *
+ * What the PC's shared folder holds (another Windows user's first day, or this one's from before everything else was
+ * emptied) is asked only where none of those has a day, and is then settled once, for good. A company that already has
+ * books starts today: its shop never saw the notice, whoever used Qasa on this PC before. New, empty books take the
+ * PC's day, moved so that SHARED_NOTICE_DAYS of notice are left.
  *
  * While this PC's clock is behind the first day, or behind FREE_REGISTRATION_SINCE, nothing is recorded or kept: the
  * answer is the day already known, if there is one, else null. So a PC that starts with an old date until Windows
@@ -851,12 +925,25 @@ export function freeRegistrationStart(db: Db, hadBooks: () => boolean, inBooks: 
   // the clock is behind the first day, and behind what this PC has seen since: the day stands, nothing is written
   // (a caller that does not know what this PC has seen never replaces a first day)
   if (earliest && earliest.date > today && (knownDay === undefined || earliest.date <= knownDay)) return stands(earliest);
-  const start: FreeStart = earliest && earliest.date <= today ? earliest : { date: today, hadBooks: found.some((s) => s.hadBooks) || hadBooks() };
+  const start: FreeStart = earliest && earliest.date <= today ? earliest : firstDayHere(db, id, today, found.some((s) => s.hadBooks) || hadBooks());
   const value = `${start.date}|${start.hadBooks ? 'books' : 'new'}`;
   if (!own || own.date !== start.date || own.hadBooks !== start.hadBooks) writeSetting(db, FREE_FROM_SETTING, `${value}.${seal(db, `freereg|${value}`)}`);
-  if (marked === 'none') writeMarkerEntry(id, `${value}.${sealWith(markerKey(db), `freereg|${value}`)}`, false);
+  if (marked === 'none') {
+    const entry = `${value}.${sealWith(markerKey(db), `freereg|${value}`)}`;
+    writeMarkerEntry(id, entry, false);
+    if (!sharedMarkerEntry(db, id, 'freereg')) writeSharedMarkerEntry(id, entry);
+  }
   freeStarts.set(db, start);
   return start;
+}
+
+/** The first day of books that have none, on a Windows user that has none: today, or for new books what the PC's shared folder says. */
+function firstDayHere(db: Db, id: string, today: string, hadBooks: boolean): FreeStart {
+  const shared = hadBooks ? null : readFreeStart(sharedMarkerEntry(db, id, 'freereg')?.value ?? '');
+  if (!shared || shared.date < FREE_REGISTRATION_SINCE || shared.date > today) return { date: today, hadBooks };
+  // the latest first day whose deadline leaves the days of notice
+  const latest = addDays(today, SHARED_NOTICE_DAYS - (shared.hadBooks ? FREE_REGISTRATION_EXISTING_DAYS : TRIAL_DAYS - 1));
+  return { date: shared.date > latest ? shared.date : latest, hadBooks: shared.hadBooks };
 }
 
 // ——— talking to the portal ———

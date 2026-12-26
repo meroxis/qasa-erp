@@ -36,14 +36,29 @@ The first day is kept in three places, and the earliest one counts:
 2. this PC's own record, `trial-used.json` in the app's folder, in `%LOCALAPPDATA%\Qasa ERP` and in
    `%PROGRAMDATA%\Qasa ERP` (a copy missing from one is written again from the others). The third is the PC's, not a
    Windows user's: another Windows user, and the app started on a new data folder, find it, with the free month used
-   and the registration too. It is shared, so it is only ever evidence: an entry there that reads and is sealed for
-   this PC counts, and anything else (a damaged file, another PC's, a file of another Windows user that can't be
-   written, in which case each user keeps one of their own beside it) is as if missing and never stops anything;
+   and the registration too. It is shared, so it is only ever evidence, with the limits below: an entry there that
+   reads and is sealed for this PC counts, and anything else (a damaged file, another PC's, a link, a file larger than
+   64 KB, a file of another Windows user that can't be written, in which case each user keeps one of their own beside
+   it) is as if missing;
 3. **the books themselves**: an entry in the company file's log (`audit_log`, entity `free_registration`, action
    `first_day`, with the day, whether there were books, the first 8 characters of the PC's hashed id and the app's
    version).
 
-The third is what holds when the first two are deleted. The log takes new entries only: the database itself refuses
+**What the shared folder can and can't do.** Every Windows user of the PC can put files there, and the seal can be made
+by any program on the PC, so a record there may be another user's honest one or a forged one. It is asked only where
+the company, its books and this Windows user's own two folders have no record of their own, and it is never copied into
+them:
+
+- it never ends a free month that was started, and never moves a first day already noted;
+- a company that already has books starts its 30 days today, with the notice from the first day: a shop that updates in
+  March is not view only at once because another Windows user of the PC tried Qasa in January;
+- new, empty books get no second free month, and take the PC's first day, moved where needed so that at least 7 days of
+  notice are left (`SHARED_NOTICE_DAYS`). That is settled once: more new books, a restart or the shared folder emptied
+  give no new days.
+
+A registration there is signed by the portal and counts as it does anywhere.
+
+The books' own entry is what holds when the first two are deleted. The log takes new entries only: the database itself refuses
 to change or delete one (the triggers `audit_no_update` and `audit_no_delete`), so no screen, no route, no import and
 no restore of settings can remove it, and a person who opens the file with a database tool meets the same refusal.
 So the marker files deleted, the company file's settings deleted, both, a reinstall, the company copied to a new
@@ -73,7 +88,8 @@ with the trial's setting, its seal, the latest time seen and the marker files al
 and can't be started again. A running month is never cut short by it (its own entry is its own start).
 
 A restored backup made before the first start of a version that asks holds no entry, as a company file from 2.0.2
-does; there the PC's own records (1 and 2) still say the day.
+does; there the settings and this Windows user's own files (1 and 2) still say the day (what only the shared folder
+holds does not count against books, see above).
 
 ## Today: the latest day known to have been reached
 
