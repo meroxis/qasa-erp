@@ -806,6 +806,27 @@ function assertOpen(row: CountRow, action: string): void {
   if (row.status !== 'open') throw conflict('action_not_allowed', { status: row.status, action });
 }
 
+/** A sheet saves itself while people count: saves that follow one another are one entry of the log in this time. */
+const COUNT_NOTE_MS = 15 * 60_000;
+const countsNoted = new WeakMap<Db, string>();
+
+/**
+ * The log says that a count was worked on: it is what tells that the books changed since the last backup (closing the
+ * app asks, or makes one). Left out only while the newest entry is this very one, written since the app was opened and
+ * less than a quarter of an hour ago: after a backup, or anything else, the next save writes one again.
+ */
+function noteCounting(db: Db, id: string, user: string): void {
+  const key = `${id}|${user}`;
+  if (countsNoted.get(db) === key) {
+    const last = db.prepare('SELECT at, user, action, entity, entity_id FROM audit_log ORDER BY id DESC LIMIT 1').get() as
+      { at: string; user: string; action: string; entity: string; entity_id: string | null } | undefined;
+    const age = last ? Date.now() - Date.parse(last.at) : NaN;
+    if (last && last.entity === 'stock_count' && last.action === 'save' && last.entity_id === id && last.user === user && age >= 0 && age < COUNT_NOTE_MS) return;
+  }
+  audit(db, user, 'save', 'stock_count', id);
+  countsNoted.set(db, key);
+}
+
 /**
  * Saves what was counted since the last save. An item counted for the first time gets its book quantity frozen now;
  * one counted before keeps the quantity frozen then. `countedMilli: null` takes an item off the count (counted again
@@ -853,6 +874,7 @@ export function saveCountLines(
       input.full !== undefined ? (input.full ? 1 : 0) : Number(row.count_all),
       actor.name, now, id
     );
+    noteCounting(db, id, actor.name);
   });
   return getCountSession(db, id);
 }

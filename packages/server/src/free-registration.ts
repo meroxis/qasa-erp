@@ -283,7 +283,7 @@ function unknownPc(db: Db, plan: PlanFacts): FreeRegistrationStatus {
   if (plan.source !== 'free') return warns;
   // what says a PC was told here before: the books' own log, or this PC's records (new books opened on a PC that
   // was told: a new company, or everything imported into empty books)
-  const onRecord = unsealedFreeStarts();
+  const onRecord = unsealedFreeStarts(hasBooks(db));
   if (!onRecord.length && !booksKnowAPc(db)) return warns;
   const known = freeRegistrationDays(db, UNKNOWN_PC, () => null);
   const start = [...known.starts, ...onRecord].filter((s) => s.date >= FREE_REGISTRATION_SINCE).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))[0];

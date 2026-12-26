@@ -46,15 +46,22 @@ The first day is kept in three places, and the earliest one counts:
 
 **What the shared folder can and can't do.** Every Windows user of the PC can put files there, and the seal can be made
 by any program on the PC, so a record there may be another user's honest one or a forged one. It is asked only where
-the company, its books and this Windows user's own two folders have no record of their own, and it is never copied into
-them:
+the company, its books and this Windows user's own two folders have no record of their own:
 
-- it never ends a free month that was started, and never moves a first day already noted;
+- it says that the free month was used on this PC, and nothing else about it: a month another Windows user started runs
+  for that user and for the books it was started on, not for anyone else, so nothing put there or removed from there
+  can start or end one (`ownMarkerHas` in `activation.ts`);
+- it never moves a first day already noted;
 - a company that already has books starts its 30 days today, with the notice from the first day: a shop that updates in
   March is not view only at once because another Windows user of the PC tried Qasa in January;
 - new, empty books get no second free month, and take the PC's first day, moved where needed so that at least 7 days of
-  notice are left (`SHARED_NOTICE_DAYS`). That is settled once: more new books, a restart or the shared folder emptied
-  give no new days.
+  notice are left (`SHARED_NOTICE_DAYS`). That is settled once for this Windows user: their own record then holds the
+  day, marked as taken over from there (`<day>|new|shared`), so more new books, a restart or the shared folder emptied
+  give no new first day;
+- a record marked that way says nothing about books that were there before. A new Windows account opens an empty company
+  first and restores the shop's backup after: those books start their 30 days on that day, which then takes the place
+  of the marked record, so it happens once;
+- without the compiled module its seals can't be checked, and for a company with books it is then not asked at all.
 
 A registration there is signed by the portal and counts as it does anywhere.
 

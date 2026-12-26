@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.ts';
 import { openDatabase, type Db } from './db.ts';
 import { resetLoginThrottle } from './auth.ts';
+import { audit, lastBookChange } from './audit.ts';
 
 /** A stock count saved on the server as it is typed, with each item's book quantity frozen when first counted. */
 
@@ -69,6 +70,40 @@ describe('stock count sessions', () => {
     expect(again).toMatchObject({ id: session.id, status: 'open', notes: 'Shelf A', lines: [{ itemId: pipeId, countedMilli: 19_000, bookMilli: 20_000 }] });
     // starting again gives the same count, not a second one
     expect((await start()).id).toBe(session.id);
+  });
+
+  it('tells the log that people are counting, so closing the app backs it up: one entry a quarter of an hour, and a new one after a backup', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.parse('2026-09-11T09:00:00Z'));
+      const session = await start();
+      const rows = () => (db.prepare("SELECT at, user, entity_id FROM audit_log WHERE entity = 'stock_count' AND action = 'save' ORDER BY id").all() as { at: string; user: string; entity_id: string }[]);
+      const count = (n: number) => save(session.id, [{ itemId: pipeId, countedMilli: n * 1000 }]);
+      const at = (time: string) => vi.setSystemTime(Date.parse(`2026-09-11T${time}:00Z`));
+      at('10:00');
+      await count(1);
+      expect(rows()).toMatchObject([{ at: '2026-09-11T10:00:00.000Z', entity_id: session.id }]);
+      expect(lastBookChange(db)?.at).toBe('2026-09-11T10:00:00.000Z');
+      // typed on: the sheet saves itself again and again
+      for (const time of ['10:01', '10:05', '10:14']) { at(time); await count(2); }
+      expect(rows()).toHaveLength(1);
+      at('10:15');
+      await count(3);
+      expect(rows()).toHaveLength(2);
+      // a backup is made: what is counted after it is a change again
+      at('10:16');
+      audit(db, 'Mer', 'backup', 'settings', null, { file: 'x' });
+      expect(lastBookChange(db)?.at).toBe('2026-09-11T10:15:00.000Z');
+      at('10:17');
+      await count(4);
+      expect(lastBookChange(db)?.at).toBe('2026-09-11T10:17:00.000Z');
+      // a save that is refused notes nothing
+      at('11:00');
+      expect((await save(session.id, [{ itemId: 'nothing', countedMilli: 1000 }])).statusCode).not.toBe(200);
+      expect(rows()).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('freezes the book quantity when an item is first counted: a sale during the count is no surplus', async () => {

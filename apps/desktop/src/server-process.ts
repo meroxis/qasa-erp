@@ -8,12 +8,12 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSy
 import { createServer } from 'node:net';
 import { extname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { buildApp, configureLicensing, configureVerifyKeyVault, configureViewOnly, openDatabase, planStatus, saveFreeRegistrationDays, startUsagePings, type Db, type ViewOnlyReason } from '@qasa/server';
+import { buildApp, configureLicensing, configureVerifyKeyVault, configureViewOnly, lastBookChange, openDatabase, planStatus, saveFreeRegistrationDays, startUsagePings, type Db, type ViewOnlyReason } from '@qasa/server';
 import { companyDirOf, isCompanyId, MAIN_COMPANY, readRegistry, rememberNo, viewOnlyReason, writeRegistry } from './companies.ts';
 import { companyApi, takeNewerLicence } from './company-api.ts';
 import { handleRecoverRequest, recoverableAdmins } from './recover.ts';
 import { startOver } from './start-over.ts';
-import { closeAskNeeded, lastBookChangeAt } from './close-backup.ts';
+import { closeAskNeeded } from './close-backup.ts';
 import { Bridge, type Carrier } from './bridge.ts';
 import { makeSecretBox, type SecretBox } from './secrets.ts';
 import type { DatabaseStartContext, ProContext, RestartOptions } from './pro-types.ts';
@@ -582,8 +582,8 @@ function lastCloseAskBackup(): string | null {
 /** The books changed, and no backup was made since (nor today): closing asks. Any doubt answers false (closing is never held up). */
 function closeAskIsNeeded(): boolean {
   if (!db) return false;
-  // a sign-in is not a change to the books (close-backup.ts)
-  const lastChangeAt = lastBookChangeAt(db);
+  // a sign-in, a backup and the app's own notes about the plan are no change to the books (the server's audit.ts)
+  const lastChangeAt = lastBookChange(db)?.at ?? null;
   let fromPro: string | null = null;
   try { fromPro = proModule?.lastBackupAt?.() ?? null; } catch { fromPro = null; }
   const times = [lastCloseAskBackup(), typeof fromPro === 'string' ? fromPro : null].filter((v): v is string => !!v && Number.isFinite(Date.parse(v)));

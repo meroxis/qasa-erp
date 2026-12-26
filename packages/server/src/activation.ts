@@ -638,12 +638,13 @@ function markerEntry(db: Db, id: string, purpose: MarkerPurpose): string | 'none
 /**
  * Writes an entry into the marker files that don't hold it yet (an entry already there, even an edited one, stays; a
  * damaged file is replaced only when it held nothing readable). `strict`: a file that can't be written throws.
+ * `replace`: an entry already there gives way.
  */
-function writeMarkerEntry(id: string, stored: string, strict: boolean, files?: string[]): void {
+function writeMarkerEntry(id: string, stored: string, strict: boolean, files?: string[], replace = false): void {
   for (const file of files ?? markerFiles()) {
     try {
       const list: Record<string, unknown> = (existsSync(file) ? readMarkerList(file) : null) ?? {};
-      if (list[id] !== undefined) continue;
+      if (list[id] !== undefined && !replace) continue;
       list[id] = stored;
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, JSON.stringify(list));
@@ -664,7 +665,10 @@ function ownMarkerHas(db: Db): string | null {
   return marked === 'bad' || !isIsoDate(marked) ? ENDED_TRIAL : marked;
 }
 
-/** The same, and where this Windows user has no record of a trial, the one the PC's shared folder holds. */
+/**
+ * The same, and where this Windows user has no record of a trial, the one the PC's shared folder holds. Only for "was
+ * the month used on this PC?" (trialUsedOnThisPc): a month another Windows user started runs for nobody else.
+ */
 const markerHas = (db: Db): string | null => ownMarkerHas(db) ?? sharedMarkerEntry(db, machineId(db), 'trial')?.value ?? null;
 
 /**
@@ -676,7 +680,9 @@ export function sealTrial(db: Db, started: string): void {
   if (!readSetting(db, CLOCK_SETTING)) resetClock(db, nowMs());
   if (!hasMarkers()) return;
   const stored = `${started}.${sealWith(markerKey(db), `trial|${started}`)}`;
-  writeSharedMarkerEntry(machineId(db), stored);
+  // (an earlier month of another Windows user's stays the PC's)
+  const there = sharedMarkerEntry(db, machineId(db), 'trial');
+  if (!there || started < there.value) writeSharedMarkerEntry(machineId(db), stored);
   writeMarkerEntry(machineId(db), stored, true);
 }
 
@@ -740,8 +746,10 @@ export function noteTrialInBooks(db: Db, started: string): void {
 }
 
 function trialStartOnRecord(db: Db, stored: string | null): string | null {
-  const marker = markerHas(db);
-  // a company without a trial of its own (Companies → Add) counts the PC's: the clock may not go back on it either
+  // This Windows user's own record only. What lies in the PC's shared folder starts no month here and ends none: a
+  // month taken from there would end the minute that folder is emptied, or an older record arrives in it.
+  const marker = ownMarkerHas(db);
+  // a company without a trial of its own (Companies → Add) counts this user's: the clock may not go back on it either
   if (!stored) return marker !== null && clockTurnedBack(db, nowMs()) ? ENDED_TRIAL : marker;
   const mac = readSetting(db, TRIAL_SEAL_SETTING);
   // a trial started before sealing existed (0.1.x) is taken over once (sealed, and recorded for this PC). Only a start
@@ -756,9 +764,7 @@ function trialStartOnRecord(db: Db, stored: string | null): string | null {
   if (!mac || !sealOk(db, `trial|${stored}`, mac)) return marker ?? ENDED_TRIAL;
   // a sealed trial always has the latest time seen next to it: gone means removed to hide a clock turned back
   if (!readSetting(db, CLOCK_SETTING) || clockTurnedBack(db, nowMs())) return ENDED_TRIAL;
-  // (this Windows user's own record only: what lies in the PC's shared folder never ends a month that was started)
-  const own = ownMarkerHas(db);
-  if (own && own < stored) return own;
+  if (marker && marker < stored) return marker;
   return stored;
 }
 
@@ -790,16 +796,17 @@ export function confirmedMachineId(db: Db): string | null {
  * The first days this PC's own records hold for any PC id, read without their seals: for a PC that can't be told now
  * (the seal can't be checked without the compiled module, and the id that keys the entry can't be worked out). They
  * are evidence that an official build told a PC here before, and of the day; they are never taken for a tellable PC,
- * whose own sealed entry counts instead.
+ * whose own sealed entry counts instead. `withBooks`: the company already has books, and what others wrote into the
+ * PC's shared folder, or was taken over from there, says nothing about those (as in freeRegistrationStart).
  */
-export function unsealedFreeStarts(): FreeStart[] {
+export function unsealedFreeStarts(withBooks: boolean): FreeStart[] {
   const found: FreeStart[] = [];
-  const lists = [...markerFiles().map((file) => (existsSync(file) ? readMarkerList(file) : null)), ...sharedMarkerFiles().map(readSharedList)];
+  const lists = [...markerFiles().map((file) => (existsSync(file) ? readMarkerList(file) : null)), ...(withBooks ? [] : sharedMarkerFiles().map(readSharedList))];
   for (const list of lists) {
     for (const [id, entry] of Object.entries(list ?? {})) {
       if (!/^freereg\|[0-9a-f]{32}$/.test(id) || typeof entry !== 'string') continue;
       const start = readFreeStart(splitSealed(entry)?.[0] ?? '');
-      if (start && start.date >= FREE_REGISTRATION_SINCE) found.push(start);
+      if (start && start.date >= FREE_REGISTRATION_SINCE && !(withBooks && start.shared)) found.push(start);
     }
   }
   return found;
@@ -868,8 +875,11 @@ export const freeDeadline = (start: FreeStart): string => addDays(start.date, st
  * own emptied): their deadline is the PC's, but never nearer than this many days, all of them with the notice.
  */
 export const SHARED_NOTICE_DAYS = 7;
-/** The first start of a version that asks the Free plan for a registration, and whether there were books then. */
-export interface FreeStart { date: string; hadBooks: boolean }
+/**
+ * The first start of a version that asks the Free plan for a registration, and whether there were books then.
+ * `shared`: this Windows user's own record holds a day taken over from the PC's shared folder for new, empty books.
+ */
+export interface FreeStart { date: string; hadBooks: boolean; shared?: true }
 let freeStarts = new WeakMap<Db, FreeStart>();
 /** While the clock is behind the first day nothing is recorded: what was read is kept for that day and that known day. */
 let freeStartsStanding = new WeakMap<Db, { under: string; start: FreeStart | null }>();
@@ -877,8 +887,9 @@ let freeStartsStanding = new WeakMap<Db, { under: string; start: FreeStart | nul
 export const forgetFreeRegistrationStart = (db: Db): void => { freeStarts.delete(db); freeStartsStanding.delete(db); };
 
 const readFreeStart = (value: string): FreeStart | null => {
-  const [date, kind, ...rest] = value.split('|');
-  return date && isIsoDate(date) && (kind === 'books' || kind === 'new') && !rest.length ? { date, hadBooks: kind === 'books' } : null;
+  const [date, kind, from, ...rest] = value.split('|');
+  if (!date || !isIsoDate(date) || (kind !== 'books' && kind !== 'new') || rest.length || (from !== undefined && from !== 'shared')) return null;
+  return { date, hadBooks: kind === 'books', ...(from ? { shared: true as const } : {}) };
 };
 
 /**
@@ -894,7 +905,10 @@ const readFreeStart = (value: string): FreeStart | null => {
  * What the PC's shared folder holds (another Windows user's first day, or this one's from before everything else was
  * emptied) is asked only where none of those has a day, and is then settled once, for good. A company that already has
  * books starts today: its shop never saw the notice, whoever used Qasa on this PC before. New, empty books take the
- * PC's day, moved so that SHARED_NOTICE_DAYS of notice are left.
+ * PC's day, moved so that SHARED_NOTICE_DAYS of notice are left. This Windows user's own record then says that the day
+ * came from there, and it counts for new books only: a new Windows account opens an empty company first and restores
+ * the shop's backup after, and those books start today too. Their day then takes its place in the record, so that
+ * happens once.
  *
  * While this PC's clock is behind the first day, or behind FREE_REGISTRATION_SINCE, nothing is recorded or kept: the
  * answer is the day already known, if there is one, else null. So a PC that starts with an old date until Windows
@@ -917,7 +931,9 @@ export function freeRegistrationStart(db: Db, hadBooks: () => boolean, inBooks: 
   const own = parts && sealOk(db, `freereg|${parts[0]}`, parts[1]) ? readFreeStart(parts[0]) : null;
   const id = `freereg|${machineId(db)}`;
   const marked = hasMarkers() ? markerEntry(db, id, 'freereg') : 'none';
-  const pc = marked !== 'none' && marked !== 'bad' ? readFreeStart(marked) : null;
+  const kept = marked !== 'none' && marked !== 'bad' ? readFreeStart(marked) : null;
+  const takenOver = !!kept?.shared && !own && !inBooks.length && hadBooks();
+  const pc = takenOver ? null : kept;
   const found = [own, pc, ...inBooks].filter((s): s is FreeStart => s !== null).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   // a day before any such version existed was written under a wrong clock: it is no first day (it had books if it says so)
   const earliest = found.find((s) => s.date >= FREE_REGISTRATION_SINCE) ?? null;
@@ -928,9 +944,10 @@ export function freeRegistrationStart(db: Db, hadBooks: () => boolean, inBooks: 
   const start: FreeStart = earliest && earliest.date <= today ? earliest : firstDayHere(db, id, today, found.some((s) => s.hadBooks) || hadBooks());
   const value = `${start.date}|${start.hadBooks ? 'books' : 'new'}`;
   if (!own || own.date !== start.date || own.hadBooks !== start.hadBooks) writeSetting(db, FREE_FROM_SETTING, `${value}.${seal(db, `freereg|${value}`)}`);
-  if (marked === 'none') {
-    const entry = `${value}.${sealWith(markerKey(db), `freereg|${value}`)}`;
-    writeMarkerEntry(id, entry, false);
+  if (marked === 'none' || takenOver) {
+    const record = start.shared ? `${value}|shared` : value;
+    const entry = `${record}.${sealWith(markerKey(db), `freereg|${record}`)}`;
+    writeMarkerEntry(id, entry, false, undefined, takenOver);
     if (!sharedMarkerEntry(db, id, 'freereg')) writeSharedMarkerEntry(id, entry);
   }
   freeStarts.set(db, start);
@@ -943,7 +960,7 @@ function firstDayHere(db: Db, id: string, today: string, hadBooks: boolean): Fre
   if (!shared || shared.date < FREE_REGISTRATION_SINCE || shared.date > today) return { date: today, hadBooks };
   // the latest first day whose deadline leaves the days of notice
   const latest = addDays(today, SHARED_NOTICE_DAYS - (shared.hadBooks ? FREE_REGISTRATION_EXISTING_DAYS : TRIAL_DAYS - 1));
-  return { date: shared.date > latest ? shared.date : latest, hadBooks: shared.hadBooks };
+  return { date: shared.date > latest ? shared.date : latest, hadBooks: shared.hadBooks, shared: true };
 }
 
 // ——— talking to the portal ———

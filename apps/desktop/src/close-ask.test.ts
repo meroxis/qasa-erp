@@ -3,8 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { closeAskNeeded, closeFlow, lastBookChangeAt, readCloseAsk, saveCloseAsk, type CloseFlowDeps } from './close-backup.ts';
+import { closeAskNeeded, closeFlow, readCloseAsk, saveCloseAsk, type CloseFlowDeps } from './close-backup.ts';
 import { dataPlaceOf, officeName } from './data-place.ts';
+import { lastBookChange } from '@qasa/server';
+
+const lastBookChangeAt = (db: DatabaseSync) => lastBookChange(db)?.at ?? null;
 
 const dir = mkdtempSync(join(tmpdir(), 'qasa-close-ask-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -55,6 +58,9 @@ describe('should closing ask "Back up before closing?"', () => {
     for (const action of ['login', 'login_failed', 'login_over_limit', 'recovery_failed', 'start_over_refused']) row(at(14, 9), action);
     expect(lastBookChangeAt(db)).toBe(at(13, 10));
     expect(closeAskNeeded({ lastChangeAt: lastBookChangeAt(db), lastBackupAt: at(13, 20), now })).toBe(false);
+    // "Save a backup now" and the backup at closing are noted just after the time the backup itself has
+    row(at(13, 20), 'backup');
+    expect(lastBookChangeAt(db)).toBe(at(13, 10));
     // a changed password is a change worth a backup
     row(at(14, 11), 'password');
     expect(lastBookChangeAt(db)).toBe(at(14, 11));

@@ -172,6 +172,7 @@ export const WHOLESALE_TEXT = {
   e_ws_rep: ['مندوب', 'Sales rep', 'نوێنەری فرۆشتن'],
   e_ws_route: ['خط مندوب', 'Rep’s route', 'ڕێڕەوی نوێنەر'],
   e_ws_order: ['طلبية جملة', 'Sales order', 'داواکاری فرۆشتن'],
+  e_ws_visit: ['زيارة محل', 'Shop visit', 'سەردانی دوکان'],
   e_ws_van_count: ['جرد سيارة', 'Van count', 'ژمێرانی ئۆتۆمبێل'],
   e_ws_collection: ['تحصيل مندوب', 'Rep’s collection', 'کۆکراوەی نوێنەر'],
   e_ws_handover: ['تسليم نقد المندوب', 'Rep’s cash handover', 'ڕادەستکردنی پارەی نوێنەر'],

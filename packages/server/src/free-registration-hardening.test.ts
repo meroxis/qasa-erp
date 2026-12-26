@@ -1144,6 +1144,132 @@ describe('attacks that worked before they were repaired', () => {
     expect([...new Set(logRows('first_day').map((r) => r.day))]).toEqual([iso(START)]);
   });
 
+  /** Another Windows user of the PC, with empty folders of their own; `use` starts the app for them. */
+  function windowsUser(shared: string) {
+    const own = [mkdtempSync(join(tmpdir(), 'qasa-free-hard-las-')), mkdtempSync(join(tmpdir(), 'qasa-free-hard-las-copy-'))];
+    return {
+      own,
+      use: (patch: Parameters<typeof configureLicensing>[0] = {}) => restart({ dataDir: own[0]!, markerDirs: [own[1]!], sharedDirs: [shared], ...patch }),
+      end: () => { for (const d of own) rmSync(d, { recursive: true, force: true }); }
+    };
+  }
+  /** Books from 2.0.2: they have records, and nothing in the log about a registration. */
+  function oldBooks(): Db {
+    const shop = openDatabase(':memory:');
+    shop.prepare("INSERT INTO parties (id, type, code, name, account_code, created_at) SELECT 'p-raz', 'customer', 'C-0001', 'Raz', code, '2026-10-01T09:00:00Z' FROM accounts LIMIT 1").run();
+    return shop;
+  }
+
+  it('a free month one Windows user started runs for nobody else: the other\'s plan and 30 days are their own, and nothing in the shared folder ends them', async () => {
+    const shared = join(files, 'ProgramData', 'Qasa ERP');
+    const las = windowsUser(shared);
+    const shop = oldBooks();
+    try {
+      las.use();
+      const deadline = addDays(today(), FREE_REGISTRATION_EXISTING_DAYS);
+      expect(planStatus(shop)).toMatchObject({ source: 'free', trialAvailable: true, freeRegistration: { deadline } });
+      later(20 * DAY);
+      restart({ sharedDirs: [shared] });
+      expect((await post('/api/plan/trial')).statusCode).toBe(200);
+      const mine = planStatus(db);
+      expect(mine).toMatchObject({ source: 'trial' });
+      for (let day = 20; day <= 30; day += 1) {
+        // half way the shared folder is emptied
+        if (day === 25) rmSync(shared, { recursive: true, force: true });
+        las.use();
+        expect(planStatus(shop), `day ${day}`).toMatchObject({ source: 'free', freeRegistration: { state: 'notice', viewOnly: false, deadline } });
+        restart({ sharedDirs: [shared] });
+        expect(planStatus(db), `day ${day}`).toMatchObject({ source: 'trial', trialEnds: mine.trialEnds, freeRegistration: { viewOnly: false } });
+        // the month is used on this PC, for the other user too
+        las.use();
+        if (day !== 25) expect(planStatus(shop).trialAvailable, `day ${day}`).toBe(false);
+        later(DAY);
+      }
+    } finally {
+      shop.close();
+      las.end();
+    }
+  });
+
+  it('an earlier month of another Windows user\'s neither ends a month that was running before sealing (0.1.x) nor is replaced by it', async () => {
+    const shared = join(files, 'ProgramData', 'Qasa ERP');
+    const las = windowsUser(shared);
+    const shop = oldBooks();
+    try {
+      restart({ sharedDirs: [shared] });
+      expect((await post('/api/plan/trial')).statusCode).toBe(200);
+      later(45 * DAY);
+      writeSetting(shop, 'trial_started', addDays(today(), -5));
+      las.use();
+      const started = addDays(today(), -5);
+      for (let day = 5; day < 30; day += 1) {
+        expect(planStatus(shop), `day ${day}`).toMatchObject({ source: 'trial', trialStarted: started });
+        las.use();
+        later(DAY);
+      }
+      expect(planStatus(shop)).toMatchObject({ source: 'free' });
+      expect(String(readSharedList(join(shared, 'trial-used.json'))![machineId(db)])).toMatch(new RegExp(`^${iso(START)}\\.`));
+    } finally {
+      shop.close();
+      las.end();
+    }
+  });
+
+  it('a new Windows account that opens an empty company first and restores the shop\'s backup after: the shop has its 30 days, once', async () => {
+    const shared = join(files, 'ProgramData', 'Qasa ERP');
+    restart({ sharedDirs: [shared] });
+    await enterAnItem();
+    later(60 * DAY);
+    for (const wait of [0, 3, 9]) {
+      const las = windowsUser(shared);
+      const empty = openDatabase(':memory:');
+      const shop = oldBooks();
+      const another = oldBooks();
+      try {
+        las.use();
+        const emptyDeadline = addDays(today(), SHARED_NOTICE_DAYS);
+        expect(planStatus(empty).freeRegistration).toMatchObject({ state: 'notice', deadline: emptyDeadline });
+        later(wait * DAY);
+        las.use();
+        const deadline = addDays(today(), FREE_REGISTRATION_EXISTING_DAYS);
+        expect(planStatus(shop).freeRegistration, `restored after ${wait} days`).toMatchObject({ state: 'notice', viewOnly: false, deadline });
+        // the empty company keeps its own day, and a second set of old books finds the first one's
+        las.use();
+        expect(planStatus(empty).freeRegistration.deadline).toBe(emptyDeadline);
+        later(10 * DAY);
+        las.use();
+        expect(planStatus(another).freeRegistration).toMatchObject({ state: 'notice', deadline });
+        later(21 * DAY);
+        for (const books of [shop, another]) {
+          las.use();
+          expect(planStatus(books).freeRegistration).toMatchObject({ state: 'due', viewOnly: true, deadline });
+        }
+      } finally {
+        for (const books of [empty, shop, another]) books.close();
+        las.end();
+      }
+    }
+  });
+
+  it('without the compiled module, a line in the shared folder never makes a shop with books view only', async () => {
+    const shared = join(files, 'ProgramData', 'Qasa ERP');
+    mkdirSync(shared, { recursive: true });
+    writeFileSync(join(shared, 'trial-used.json'), JSON.stringify({ [`freereg|${'a'.repeat(32)}`]: '2026-12-26|new.x', [`freereg|${'b'.repeat(32)}`]: '2026-12-26|books.x' }));
+    const las = windowsUser(shared);
+    const shop = oldBooks();
+    try {
+      setNativeForTests(null);
+      for (let day = 0; day < 60; day += 5) {
+        las.use({ requireNative: true });
+        expect(planStatus(shop).freeRegistration, `day ${day}`).toMatchObject({ state: 'unchecked', problem: 'pc', viewOnly: false, pcDaysLeft: null });
+        later(5 * DAY);
+      }
+    } finally {
+      shop.close();
+      las.end();
+    }
+  });
+
   it('what others fill the shared folder with is not read: large files, folders and more files than any PC has', async () => {
     const shared = join(files, 'ProgramData', 'Qasa ERP');
     mkdirSync(join(shared, 'trial-used.00000001.json'), { recursive: true });

@@ -15,7 +15,7 @@ export { adminUsernames, auditUnconfirmedReset, recoverAdminWithCode, resetAdmin
 export { planStatus, readLicenseKey } from './license.ts';
 export { configureLicensing, keyHash, licensingToday, machineId, noteFirstStart, noteFirstStartBeforeCarry, readActivationToken } from './activation.ts';
 export { getSettings, readSetting, writeSetting } from './settings.ts';
-export { audit } from './audit.ts';
+export { audit, lastBookChange } from './audit.ts';
 export { onceOnly } from './idempotency.ts';
 export { allowCardPaymentsForTests } from './pos.ts';
 export { bulkFinished, configureProductLookup, lookupProduct, lookupSettings, resetProductLookup, type ProductLookupResult } from './product-lookup.ts';
