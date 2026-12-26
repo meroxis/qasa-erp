@@ -333,6 +333,11 @@ function searchItemIds(db: Db, where: string, params: string[], q: string, limit
   return found;
 }
 
+/** The ids of the items in use that a search finds, in code order (the same words and the same memory as the Items page's search). */
+export function findActiveItemIds(db: Db, q: string): string[] {
+  return searchItemIds(db, 'WHERE i.active = 1 AND i.removed_at IS NULL', [], normalizeForSearch(q), Number.POSITIVE_INFINITY, true);
+}
+
 /** An item with its stock in `warehouses` (null: every warehouse). */
 export function getItem(db: Db, id: string, warehouses: WarehouseFilter = null): ItemView {
   const row = itemRows(db, 'WHERE i.id = ?', [id], warehouses, id)[0];

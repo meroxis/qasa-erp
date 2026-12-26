@@ -18,6 +18,7 @@ import type { ApiExtension } from './routes.ts';
  *  - Nothing, until an admin switches "Look up product pictures and names online" on (Settings; off by default).
  *  - Then only the barcode number, and only of a barcode a manufacturer printed (core product-lookup.ts: never a
  *    scale's label, a number the shop gave an item itself, or a short code). No name, price, company or user.
+ *    (Pictures by NAME, from the free picture libraries, are another file with a switch of its own: item-pictures.ts.)
  *  - Only this server asks (the page itself may talk to nobody else), only the databases' own addresses over https
  *    (HOSTS below; a redirect anywhere else is refused), for at most three seconds and a bounded size.
  *
@@ -77,8 +78,11 @@ export function resetProductLookup(): void {
   JOBS.clear();
   STATE = new WeakMap();
 }
+/** What the search by name shares with the lookup (item-pictures.ts): the same network, clock and waiting, so a test replaces them once. */
+export const lookupNow = (): number => env.now();
+export const lookupSleep = (ms: number): Promise<void> => env.sleep(ms);
 /** The website demo answers in the browser, which may talk to nobody: there the lookup does not exist. */
-const onServer = (): boolean => env.server ?? (typeof (globalThis as { window?: unknown }).window === 'undefined' && typeof fetch === 'function');
+export const onServer = (): boolean => env.server ?? (typeof (globalThis as { window?: unknown }).window === 'undefined' && typeof fetch === 'function');
 
 /* ---------- the setting ---------- */
 
@@ -89,16 +93,22 @@ export interface LookupSettings {
   asked: boolean;
   /** false where there is no server to ask from (the website demo) */
   available: boolean;
+  /**
+   * 2.0.3: an admin also allowed looking for pictures by name in the free picture libraries (off by default). A switch
+   * of its own: `enabled` promises that only a barcode number is sent, and here the words the person wrote are.
+   */
+  byName: boolean;
 }
 export function lookupSettings(db: Db): LookupSettings {
   const available = onServer();
-  return { enabled: available && readSetting(db, 'product_lookup') === '1', asked: readSetting(db, 'product_lookup_asked') === '1', available };
+  return { enabled: available && readSetting(db, 'product_lookup') === '1', asked: readSetting(db, 'product_lookup_asked') === '1', available, byName: available && readSetting(db, 'product_lookup_names') === '1' };
 }
-export function setLookupSettings(db: Db, patch: { enabled?: boolean | undefined }, user: string): LookupSettings {
+export function setLookupSettings(db: Db, patch: { enabled?: boolean | undefined; byName?: boolean | undefined }, user: string): LookupSettings {
   transaction(db, () => {
+    if (patch.byName !== undefined) writeSetting(db, 'product_lookup_names', patch.byName ? '1' : '0');
     if (patch.enabled !== undefined) writeSetting(db, 'product_lookup', patch.enabled ? '1' : '0');
-    // either answer is an answer: the question is not put again
-    writeSetting(db, 'product_lookup_asked', '1');
+    // either answer is an answer: the question is not put again (the search by name is another question)
+    if (patch.enabled !== undefined || patch.byName === undefined) writeSetting(db, 'product_lookup_asked', '1');
     audit(db, user, 'update', 'settings', 'product_lookup', patch);
   });
   if (patch.enabled === false) stopBulk(db);
@@ -116,7 +126,7 @@ function stateOf(db: Db): CompanyState {
   return s;
 }
 /** Takes one of `limit` a minute from each list, or none from any: false when one of them is full. */
-function take(lists: number[][], limit: number): boolean {
+export function take(lists: number[][], limit: number): boolean {
   const now = env.now();
   for (const list of lists) {
     while (list.length && now - list[0]! >= 60_000) list.shift();
@@ -136,15 +146,16 @@ export function allowedUrl(address: string, hosts: ReadonlySet<string>): URL | n
   return url;
 }
 
-interface Fetched { status: number; type: string; bytes: Uint8Array }
+export interface Fetched { status: number; type: string; bytes: Uint8Array; headers: Headers }
 /**
  * One GET within the limits: only `hosts`, a redirect followed twice at most and only to one of them, three seconds
- * for the whole of it, and never more than `maxBytes` read. Null when any of that fails (no network, too slow, too big).
+ * (or `timeoutMs`) for the whole of it, and never more than `maxBytes` read. Null when any of that fails (no network,
+ * too slow, too big).
  */
-async function guardedGet(address: string, hosts: ReadonlySet<string>, accept: string, maxBytes: number): Promise<Fetched | null> {
+export async function guardedGet(address: string, hosts: ReadonlySet<string>, accept: string, maxBytes: number, timeoutMs = LOOKUP_TIMEOUT_MS): Promise<Fetched | null> {
   const fetchFn = env.fetch ?? fetch;
   let url = allowedUrl(address, hosts);
-  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(timeoutMs);
   try {
     for (let hop = 0; url && hop < 3; hop++) {
       const res = await fetchFn(url.toString(), { redirect: 'manual', signal, headers: { 'user-agent': LOOKUP_USER_AGENT, accept }, credentials: 'omit' });
@@ -170,7 +181,7 @@ async function guardedGet(address: string, hosts: ReadonlySet<string>, accept: s
       const bytes = new Uint8Array(size);
       let at = 0;
       for (const c of chunks) { bytes.set(c, at); at += c.length; }
-      return { status: res.status, type: (res.headers.get('content-type') ?? '').toLowerCase(), bytes };
+      return { status: res.status, type: (res.headers.get('content-type') ?? '').toLowerCase(), bytes, headers: res.headers };
     }
   } catch {
     return null;
@@ -474,7 +485,7 @@ export const productLookupApi: ApiExtension = {
       { method: 'GET', path: '/api/items/lookup/settings', handler: async () => lookupSettings(db) },
       {
         method: 'PUT', path: '/api/items/lookup/settings',
-        handler: async (req) => setLookupSettings(db, parse(z.object({ enabled: z.boolean().optional() }), req.body), actorOf(req).name)
+        handler: async (req) => setLookupSettings(db, parse(z.object({ enabled: z.boolean().optional(), byName: z.boolean().optional() }), req.body), actorOf(req).name)
       },
       {
         method: 'POST', path: '/api/items/lookup',

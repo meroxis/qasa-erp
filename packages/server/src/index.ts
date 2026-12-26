@@ -43,3 +43,5 @@ export { configureVerifyKeyVault, type SecretVault } from './verify.ts';
 export { checkStartOver, companyNames, confirmsCompany, parseStartOverRequest, type StartOverRequest } from './start-over.ts';
 // 2.0.2, for the Pro module: text search inside SQL that folds letters as every other search does
 export { foldedLike, foldedSql, likeFolded } from './search-sql.ts';
+// 2.0.3, for the Pro module: where an item's picture came from, for the website API's credit
+export { originOf, setItemImage, type ItemImageSource } from './media.ts';

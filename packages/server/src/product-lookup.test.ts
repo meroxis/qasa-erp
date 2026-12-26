@@ -151,7 +151,7 @@ describe('the addresses the lookup may talk to', () => {
 
 describe('the setting', () => {
   it('is off until an admin switches it on, and off means no request at all', async () => {
-    expect((await send('GET', '/api/items/lookup/settings')).json()).toEqual({ enabled: false, asked: false, available: true });
+    expect((await send('GET', '/api/items/lookup/settings')).json()).toEqual({ enabled: false, asked: false, available: true, byName: false });
     expect(await lookup(COKE)).toEqual({ found: false, reason: 'off' });
     expect((await send('POST', '/api/items/lookup/bulk')).json()).toMatchObject({ running: false, ended: 'off' });
     expect(calls).toEqual([]);
@@ -159,7 +159,7 @@ describe('the setting', () => {
   });
 
   it('“not now” is an answer too: the question is not put again, and nothing is asked', async () => {
-    expect((await send('PUT', '/api/items/lookup/settings', { enabled: false })).json()).toEqual({ enabled: false, asked: true, available: true });
+    expect((await send('PUT', '/api/items/lookup/settings', { enabled: false })).json()).toEqual({ enabled: false, asked: true, available: true, byName: false });
     expect(await lookup(COKE)).toEqual({ found: false, reason: 'off' });
     expect(calls).toEqual([]);
   });
@@ -167,7 +167,7 @@ describe('the setting', () => {
   it('where there is no server to ask from (the website demo) it can’t be on', async () => {
     await switchOn();
     configureProductLookup({ server: false });
-    expect((await send('GET', '/api/items/lookup/settings')).json()).toEqual({ enabled: false, asked: true, available: false });
+    expect((await send('GET', '/api/items/lookup/settings')).json()).toEqual({ enabled: false, asked: true, available: false, byName: false });
     expect(await lookup(COKE)).toEqual({ found: false, reason: 'off' });
     expect(calls).toEqual([]);
   });

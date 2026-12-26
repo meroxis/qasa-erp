@@ -6,7 +6,7 @@ import { audit } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
 import { planStatus } from './license.ts';
 import { findByBarcode, getItem } from './items.ts';
-import { itemImageSource } from './media.ts';
+import { creditOf, itemImageSource } from './media.ts';
 import { offerOnNow, tillOffers } from './offers.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 
@@ -103,6 +103,8 @@ export interface PriceCheck {
   image?: string | null;
   /** 2.0: the open product database the picture came from, when it is not the shop's own (the screen credits it) */
   imageSource?: ProductSource;
+  /** 2.0.3: a free library's picture whose licence asks for a credit: its author and licence, as the screen shows them */
+  imageCredit?: string;
   offers?: CheckerOffer[];
 }
 
@@ -118,10 +120,10 @@ function imageOf(db: Db, itemId: string): string | null {
   return row ? `data:${row.mime};base64,${Buffer.from(row.data).toString('base64')}` : null;
 }
 
-/** The open product database a picture came from, for the screen's credit line; nothing for the shop's own picture. */
-function sourceOf(db: Db, itemId: string): { imageSource?: ProductSource } {
-  const source = itemImageSource(db, itemId)?.source;
-  return source ? { imageSource: source } : {};
+/** Where a picture came from, for the screen's credit line; nothing for the shop's own picture. */
+function sourceOf(db: Db, itemId: string): { imageSource?: ProductSource; imageCredit?: string } {
+  const { source, credit } = creditOf(itemImageSource(db, itemId));
+  return { ...(source ? { imageSource: source } : {}), ...(credit ? { imageCredit: credit } : {}) };
 }
 
 /** By barcode (an item's, or one of its units'), else by item code. */
@@ -149,7 +151,7 @@ export function priceCheck(db: Db, device: Pick<DeviceRow, 'warehouse_id'>, code
   return { found: true, name: item.name, unit: unit ?? item.unit, price, currency: item.saleCurrency, image: imageOf(db, item.id), ...sourceOf(db, item.id), offers };
 }
 
-export interface SlideOffer extends CheckerOffer { items: { name: Names; price: number; currency: CurrencyCode; unit: UnitCode; image: string | null; imageSource?: ProductSource }[] }
+export interface SlideOffer extends CheckerOffer { items: { name: Names; price: number; currency: CurrencyCode; unit: UnitCode; image: string | null; imageSource?: ProductSource; imageCredit?: string }[] }
 
 /** The offers on now, with a few of their goods: what the screen shows while nobody scans. */
 export function offerSlides(db: Db, device: Pick<DeviceRow, 'warehouse_id'>, now: Date = new Date()): SlideOffer[] {
