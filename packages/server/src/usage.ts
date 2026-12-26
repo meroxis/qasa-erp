@@ -7,6 +7,7 @@ import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 import { planStatus } from './license.ts';
 import { newTimeNonce, trustPortalDate } from './activation.ts';
+import { notePortalTime } from './free-registration-days.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 import { getSettings } from './settings.ts';
 
@@ -198,6 +199,10 @@ export function startUsagePings(db: Db, options: UsageOptions): UsagePinger {
       if (ok) {
         try {
           trustPortalDate(db, res.headers?.get('x-qasa-time'), payload.nonce, res.headers?.get('x-qasa-time-signature'));
+        } catch { /* never fails the ping */ }
+        // the same signed time tells the Free plan's registration what day it is at least, and puts its records right
+        try {
+          notePortalTime(db, res.headers?.get('x-qasa-time'), payload.nonce, res.headers?.get('x-qasa-time-signature'));
         } catch { /* never fails the ping */ }
       }
     } catch {

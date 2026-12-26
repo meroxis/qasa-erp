@@ -145,6 +145,27 @@ export interface PlanStatus extends PlanResolution {
     /** The key counts now under that grace (the state is still needs_activation). */
     inGrace?: boolean;
   };
+  /**
+   * The Free plan's registration of this PC (the official Windows app; left out by older servers): whether it is needed
+   * and by when, whether it is done, and whether the company can only be viewed until it is.
+   */
+  freeRegistration?: {
+    state: 'off' | 'registered' | 'not_needed' | 'unchecked' | 'early' | 'notice' | 'due';
+    problem: 'pc' | 'clock' | null;
+    /** the PC's date is set too early and only warns for now: the days of use left, today's included (left out by older servers) */
+    clockDaysLeft?: number | null;
+    /** this PC can't be told on books that already know a PC: the days of use left before the company can be view only (left out by older servers) */
+    pcDaysLeft?: number | null;
+    /** the days of use left, when they will run out before the deadline's date: said instead of the date (left out by older servers) */
+    useDaysLeft?: number | null;
+    /** the last day the Free plan works without it */
+    deadline: string | null;
+    noticeFrom: string | null;
+    registration: { id: string; issued: string } | null;
+    viewOnly: boolean;
+    /** past the deadline with a till shift open: selling goes on until it is closed, at the latest at this time */
+    shiftOpenUntil: string | null;
+  };
 }
 
 export interface NamedAmount { code: string; name: Names; amount: number }
@@ -587,6 +608,8 @@ export function setCurrentUser(name: string): void {
 
 /** Fired when the server says nobody is signed in (a session ended); the app shows the sign-in page. */
 export const SIGNED_OUT_EVENT = 'qasa:signed-out';
+/** Fired when the server refused a change for a reason the plan names (the Free plan's registration of this PC). */
+export const PLAN_CHANGED_EVENT = 'qasa:plan-changed';
 
 /** Requests still waiting for the server; the app shows a thin bar when one takes a moment (see BusyBar). */
 let inFlight = 0;
@@ -692,6 +715,8 @@ async function send<T>(method: string, url: string, body?: unknown, options: Sen
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
   if (res.status === 401 && data?.error === 'unauthorized') window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+  // the plan the page holds is older than the server's (midnight passed, a till shift was closed): read it again
+  if (res.status === 409 && data?.error === 'free_registration_required') window.dispatchEvent(new Event(PLAN_CHANGED_EVENT));
   if (!res.ok) throw new ApiError(res.status, data?.error ?? 'internal', data?.details ?? null);
   return data as T;
 }

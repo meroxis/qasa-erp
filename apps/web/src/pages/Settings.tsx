@@ -22,13 +22,14 @@ import { PrintersCard } from '../industry/Printers.tsx';
 import { CompaniesSetting } from './Companies.tsx';
 import { StartOverCard } from '../industry/StartOver.tsx';
 import { canSwitchCompanies } from '../industry/companies-api.ts';
+import { ICON_TONES, type Tone } from '../tones.ts';
 import { cloudChoices } from './cloud-providers.ts';
 import { backupFailureKey, backupNoticeKey } from '../industry/BackupNotice.tsx';
 import { batchesApi, type BatchSettingsView } from '../industry/batches-api.ts';
 import { ProductLookupSettingCard } from '../industry/ProductLookup.tsx';
 import { LoyaltySettingsCard } from '../industry/Loyalty.tsx';
 import { PosUseSetting } from '../industry/PosUseSetting.tsx';
-import { PosBigPicturesSetting } from '../industry/PosBigPicturesSetting.tsx';
+import { Pictures3dSetting, PosBigPicturesSetting } from '../industry/PosBigPicturesSetting.tsx';
 import { TillSettings } from '../industry/TillSettings.tsx';
 import { TillRulesSettings } from '../pos/TillRulesSettings.tsx';
 import { CloseAskSetting } from '../industry/CloseAsk.tsx';
@@ -42,6 +43,8 @@ import { lowestPlanWith } from '@qasa/core';
 export interface SettingsSection {
   id: string;
   icon: string;
+  /** where its icon says something else than in the menu (tones.ts) */
+  tone?: Tone;
   name: Key;
   help: Key;
   /** Admins only (the server asks for an admin too). */
@@ -60,7 +63,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'display', icon: 'globe', name: 'displayTitle', help: 'ss_displayHelp' },
   { id: 'company', icon: 'building', name: 'company', help: 'ss_companyHelp', admin: true },
   { id: 'periods', icon: 'cal', name: 'ss_periods', help: 'ss_periodsHelp', admin: true },
-  { id: 'sales', icon: 'cart', name: 'ss_sales', help: 's14_salesSectionHelp', admin: true },
+  { id: 'sales', icon: 'cart', tone: 'green', name: 'ss_sales', help: 's14_salesSectionHelp', admin: true },
   // 2.0.0: the till's own settings, apart from the sales ones (the sales section had grown too long to find them in)
   { id: 'tills', icon: 'wallet', name: 'ux_tillsSection', help: 'ux_tillsSectionHelp', admin: true },
   { id: 'loyalty', icon: 'star', name: 'ly_title', help: 'ss_loyaltyHelp', admin: true },
@@ -111,8 +114,8 @@ export function SettingsGrid({ admin }: { admin: boolean }) {
   return (
     <nav className="settings-grid" aria-label={t('settings')}>
       {settingsSectionsFor(admin).map((s) => (
-        <a key={s.id} className="settings-tile" data-section={s.id} href={href(s.page ?? `settings/${s.id}`)}>
-          <span className="launch-ico"><Icon name={s.icon} size={22} /></span>
+        <a key={s.id} className="settings-tile" data-section={s.id} href={href(s.page ?? `settings/${s.id}`)} data-tone={s.tone ?? ICON_TONES[s.icon]}>
+          <span className="launch-ico"><Icon name={s.icon} size={22} tone={s.tone} /></span>
           <span className="settings-tile-text"><strong>{t(s.name)}</strong><span>{t(s.help)}</span></span>
         </a>
       ))}
@@ -236,7 +239,7 @@ function SettingsSectionContent({ id, admin }: { id: string; admin: boolean }) {
     case 'periods':
       return <PeriodsSettings />;
     case 'sales':
-      return <><PosUseSetting /><PosBigPicturesSetting /><ExpirySettingsCard /><ProductLookupSettingCard /></>;
+      return <><PosUseSetting /><PosBigPicturesSetting /><Pictures3dSetting /><ExpirySettingsCard /><ProductLookupSettingCard /></>;
     case 'tills':
       return <><TillSettings admin={admin} /><TillRulesSettings admin={admin} /></>;
     case 'loyalty':
@@ -1219,7 +1222,7 @@ function ThisPcBackupCard() {
             {asking.wrong && <div className="alert bad" role="alert">{t('err_backup_password_wrong')}</div>}
             <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
               <button type="button" className="btn" onClick={() => { setAsking(null); setPassword(''); }}>{t('cancel')}</button>
-              <button type="submit" className="btn primary" disabled={busy || !password}>{t('bkRestore')}</button>
+              <button type="submit" className="btn danger" disabled={busy || !password}>{t('bkRestore')}</button>
             </div>
           </form>
         </Modal>
@@ -1392,7 +1395,7 @@ function CloudBackup({ encrypted, disabled, onRestarting }: { encrypted: boolean
             {asking.wrong && <div className="alert bad" role="alert">{t('err_backup_password_wrong')}</div>}
             <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
               <button type="button" className="btn" onClick={() => { setAsking(null); setPassword(''); }}>{t('cancel')}</button>
-              <button type="submit" className="btn primary" disabled={busy || !password}>{t('bkRestore')}</button>
+              <button type="submit" className="btn danger" disabled={busy || !password}>{t('bkRestore')}</button>
             </div>
           </form>
         </Modal>
@@ -1467,6 +1470,8 @@ function PostingAccountsCard() {
   }, [settings]);
 
   if (!accounts) return null;
+  // the page's first card has the green Save; this one's is green once there is something to save
+  const changed = POSTING_FIELDS.some((f) => accounts[f.key] !== settings?.postingAccounts[f.key]);
 
   async function save() {
     if (!accounts) return;
@@ -1493,7 +1498,7 @@ function PostingAccountsCard() {
         ))}
       </div>
       <ErrorBox error={error} />
-      <div><button type="button" className="btn primary" onClick={save}>{t('save')}</button></div>
+      <div><button type="button" className={'btn' + (changed ? ' primary' : '')} onClick={save}>{t('save')}</button></div>
     </div>
   );
 }

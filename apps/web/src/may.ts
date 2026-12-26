@@ -15,6 +15,10 @@ export const ACTIONS = {
   quote: { needs: 'sales', route: 'POST /api/quotes' },
   // 1.5.2: the till is its own permission (the Point of sale role), not the sales role's
   till: { needs: 'pos', route: 'POST /api/pos/shifts' },
+  // 2.0.3: a clothing shop's exchange at the till pays money back from the drawer, a sales return: the sales role's
+  tillExchange: { needs: 'sales', route: 'POST /api/clothing/shifts/:id/exchange' },
+  // 2.0.3: a till supervisor's own PIN (the server sets it for the person signed in, never for another)
+  ownPin: { needs: 'posSupervise', route: 'PUT /api/pos/pin' },
   // petrol stations (packages/server/src/fuel.ts): the shift sheet (open, save, close, delete an open shift) is Point of
   // sale, as the till is; a tanker delivery is purchasing; a dip is stock, as a stock count is; fuels, prices, tanks, pumps,
   // nozzles, the posting accounts and every reversal are an admin's
@@ -29,6 +33,8 @@ export const ACTIONS = {
   purchaseOrder: { needs: 'purchases', route: 'POST /api/purchase-orders' },
   // stock: items with their categories, brands, pictures and prices, stock documents, adjustments and counts
   item: { needs: 'stock', route: 'POST /api/items' },
+  // 2.0.3: an item's picture, and the window that goes through the items without one (packages/server/src/item-pictures.ts)
+  itemPicture: { needs: 'stock', route: 'PUT /api/items/:id/image' },
   // 2.0.0: an item that can't be deleted is removed (hidden from new work, kept in the books) and restored by an admin
   itemRemove: { needs: 'admin', route: 'POST /api/items/:id/remove' },
   itemRestore: { needs: 'admin', route: 'POST /api/items/:id/restore' },

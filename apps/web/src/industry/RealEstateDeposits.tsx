@@ -87,7 +87,7 @@ export function UnitDeposits({ unit, currency, onChanged }: { unit: ReUnitView; 
             <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
               {d.actions.includes('refund') && <button type="button" className="btn small" onClick={() => setDialog({ kind: 'refund', deposit: d })}><Icon name="undo" size={15} />{t('dep_refund')}</button>}
               {d.actions.includes('forfeit') && <button type="button" className="btn small" onClick={() => setDialog({ kind: 'forfeit', deposit: d })}><Icon name="x" size={15} />{t('dep_forfeit')}</button>}
-              {d.actions.includes('reopen') && <button type="button" className="btn small" disabled={busy} onClick={() => takeBack(d)}><Icon name="undo" size={15} />{t('dep_reopen')}</button>}
+              {d.actions.includes('reopen') && <button type="button" className="btn small" disabled={busy} onClick={() => takeBack(d)}><Icon name="undo" size={15} tone="grey" />{t('dep_reopen')}</button>}
             </div>
           )}
         </div>
@@ -235,7 +235,7 @@ function ForfeitModal({ unit: u, deposit: d, onClose, onDone }: { unit: ReUnitVi
         <div className="field"><span>{t('dep_forfeitAccount')}</span><AccountCombo value={account} onChange={setAccount} filter={(a) => a.code.startsWith('4')} ariaLabel={t('dep_forfeitAccount')} /></div>
         <ErrorBox error={error} />
         <div className="row">
-          <button type="button" className="btn primary" disabled={busy || !account} onClick={() => void submit()}><Icon name="x" size={16} />{t('dep_forfeit')}</button>
+          <button type="button" className="btn danger" disabled={busy || !account} onClick={() => void submit()}><Icon name="x" size={16} />{t('dep_forfeit')}</button>
           <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
         </div>
       </div>

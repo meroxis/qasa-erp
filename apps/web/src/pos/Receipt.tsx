@@ -143,9 +143,9 @@ function ReceiptPaper({ invoice, shift, rounding = 0 }: ReceiptProps) {
         <div className="pos-r-row small"><span>{t('pos_cashier')}</span><span>{shift.openedBy === invoice.createdBy ? shift.openedBy : invoice.createdBy}</span></div>
         {invoice.partyName && <div className="pos-r-row small"><span>{t('pos_customer')}</span><span>{invoice.partyName}</span></div>}
         <div className="pos-r-sep" />
-        {invoice.lines.map((l) => (
+        {invoice.lines.map((l, i) => (
           <div key={l.lineNo} className="pos-r-line">
-            <div>{i18n.name(l.itemName)}</div>
+            <div><span className="num pos-r-n">{i18n.int(i + 1)}.</span> {i18n.name(l.itemName)}</div>
             <div className="pos-r-row small">
               <span className="num">{i18n.qty(l.lineUnit && l.unitQtyMilli !== null ? l.unitQtyMilli : l.qtyMilli)}{l.lineUnit ? ` ${unitLabel(i18n, l.lineUnit)}` : ''} × {i18n.money(l.unitPrice, invoice.currency)}</span>
               <span className="num">{i18n.money(l.amount, invoice.currency)}</span>

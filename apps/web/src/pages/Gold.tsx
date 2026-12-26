@@ -13,6 +13,7 @@ import { printDocument } from '../industry/printing.ts';
 import { CompanyPrintFooter, PaperLetterhead, useLetterhead } from '../industry/PrintDocument.tsx';
 import { goldApi, type GoldBoard, type GoldDocInput, type GoldDocKind, type GoldDocView, type GoldItemView } from '../industry/gold-api.ts';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
+import { ShopPicture } from '../industry/ShopPicture.tsx';
 import { PlanNote } from '../plan-note.tsx';
 
 /** The gold shop's tabs, as App.tsx routes them (gold/<tab>). */
@@ -39,7 +40,7 @@ const weight = (i18n: I18n, mg: number) => `${i18n.qty(mg)} ${i18n.lang === 'en'
 /** 2.0.0: without the plan, what the page does and how to get it (LockedFeature), not its tabs over an empty page. */
 export function Gold(props: { tab?: GoldTab }) {
   const { plan } = useData();
-  if (plan && !plan.features.includes('goldShop')) return <LockedFeature feature="goldShop" icon="gem" />;
+  if (plan && !plan.features.includes('goldShop')) return <LockedFeature feature="goldShop" icon="gem" picture="goldShop" />;
   return <GoldPage {...props} />;
 }
 
@@ -216,7 +217,7 @@ function PiecesTab() {
               ))}
             </tbody>
           </table>
-        ) : <EmptyState compact icon="star" title={t('gd_noPieces')} text={t('gd_noPiecesText')} />)}
+        ) : <EmptyState compact picture={<ShopPicture name="goldShop" />} title={t('gd_noPieces')} text={t('gd_noPiecesText')} />)}
       </div>
       {editing && <PieceForm itemId={editing} current={list.data?.find((p) => p.itemId === editing) ?? null} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
     </div>
@@ -329,7 +330,7 @@ function DocList({ kinds, reloadKey, onChange }: { kinds: GoldDocKind[]; reloadK
                   {can && d.status === 'draft' && (
                     <span className="row" style={{ gap: 4 }}>
                       <button type="button" className="btn small primary" onClick={() => void act(() => goldApi.postDoc(d.id, lang))}>{t('gd_post')}</button>
-                      <button type="button" className="btn small ghost" aria-label={t('actDelete')} onClick={() => void act(() => goldApi.deleteDoc(d.id))}><Icon name="trash" size={14} /></button>
+                      <button type="button" className="btn small ghost" onClick={() => void act(() => goldApi.deleteDoc(d.id))}>{t('actDelete')}</button>
                     </span>
                   )}
                   {can && d.status === 'posted' && <button type="button" className="btn small ghost" onClick={() => void act(() => goldApi.cancelDoc(d.id))}>{t('gd_cancel')}</button>}
@@ -591,7 +592,7 @@ function ReceiptForm({ onClose, onDone }: { onClose(): void; onDone(): void }) {
                   <td className="amount">{p ? i18n.qty(p.fineMg) : '—'}</td>
                   <td className="amount">{i18n.money(goldOf(l.itemId), 'IQD')}</td>
                   <td className="amount" style={{ width: 160 }}><AmountInput value={l.making} placeholder={i18n.money(defaultMaking(l.itemId), 'IQD')} currency="IQD" onChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, making: v } : x)))} ariaLabel={t('gd_making')} /></td>
-                  <td><button type="button" className="btn icon ghost" aria-label={t('actDelete')} onClick={() => setLines(lines.filter((_, j) => j !== i))}><Icon name="trash" size={14} /></button></td>
+                  <td><button type="button" className="btn small ghost" onClick={() => setLines(lines.filter((_, j) => j !== i))}>{t('actDelete')}</button></td>
                 </tr>
               );
             })}

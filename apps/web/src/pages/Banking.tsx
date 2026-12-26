@@ -559,7 +559,7 @@ export function ChequeDetail({ id }: { id: string }) {
   return (
     <div className="stack">
       <div className="row no-print" style={{ flexWrap: 'wrap' }}>
-        <a className="btn" href={href('banking/cheques')}><Icon name="chevron" size={16} />{t('bk_backToCheques')}</a>
+        <a className="btn" href={href('banking/cheques')}><Icon name="chevron" size={16} className="flip-back" />{t('bk_backToCheques')}</a>
         <span className="spacer" />
         {mayBank && c.actions.includes('deposit') && <button type="button" className="btn" onClick={() => setStep('deposit')}><Icon name="building" size={16} />{t('bk_actDeposit')}</button>}
         {mayBank && c.actions.includes('clear') && <button type="button" className="btn primary" onClick={() => setStep('clear')}><Icon name="check" size={16} />{t(c.direction === 'received' ? 'bk_actClear' : 'bk_actClearIssued')}</button>}
@@ -588,8 +588,8 @@ export function ChequeDetail({ id }: { id: string }) {
           <tbody>
             <tr><th>{t('bk_chequeNumber')}</th><td className="ltr">{c.number}</td></tr>
             <tr><th>{t('bk_drawnBank')}</th><td>{c.bank}</td></tr>
-            <tr><th>{t(c.direction === 'received' ? 'bk_drawer' : 'bk_payee')}</th><td>{c.party.name}{c.party.phone ? <span className="ltr muted"> · {c.party.phone}</span> : null}</td></tr>
-            <tr><th>{t('amount')}</th><td className="num"><strong>{i18n.money(c.amount, c.currency)}</strong> {c.currency}</td></tr>
+            <tr><th>{t(c.direction === 'received' ? 'bk_drawer' : 'bk_payee')}</th><td>{c.party.name}{c.party.phone ? <span className="muted"> · <span className="ltr">{c.party.phone}</span></span> : null}</td></tr>
+            <tr><th>{t('amount')}</th><td className="num"><strong>{i18n.money(c.amount, c.currency)}</strong></td></tr>
             <tr><th>{t('bk_issueDate')}</th><td className="num">{i18n.date(c.issueDate)}</td></tr>
             <tr><th>{t('bk_dueDate')}</th><td className="num">{i18n.date(c.dueDate)}</td></tr>
             {c.bankAccount && <tr><th>{t('bk_ourBank')}</th><td>{i18n.name(c.bankAccount.name)}</td></tr>}
@@ -658,7 +658,7 @@ function ChequeStepModal({ cheque, step, onClose, onDone }: { cheque: ChequeView
   return (
     <Modal title={`${title} · ${cheque.number}`} onClose={onClose}>
       <div className="stack">
-        <p style={{ margin: 0 }}>{cheque.party.name} — <strong className="num">{i18n.money(cheque.amount, cheque.currency)} {cheque.currency}</strong></p>
+        <p style={{ margin: 0 }}>{cheque.party.name} — <strong className="num">{i18n.money(cheque.amount, cheque.currency)}</strong></p>
         {step === 'cancel' && <div className="alert warn">{t('bk_cancelConfirm')}</div>}
         {step === 'undo' && <div className="alert warn">{t(undoEntry?.status === 'approved' ? 'bk_undoApproved' : 'bk_undoDraft')}</div>}
         {(step !== 'undo' || undoEntry?.status === 'approved') && (
@@ -910,7 +910,7 @@ export function StatementDetail({ id }: { id: string }) {
   return (
     <div className="stack">
       <div className="row" style={{ flexWrap: 'wrap' }}>
-        <a className="btn" href={href('banking/reconcile')}><Icon name="chevron" size={16} />{t('bk_statements')}</a>
+        <a className="btn" href={href('banking/reconcile')}><Icon name="chevron" size={16} className="flip-back" />{t('bk_statements')}</a>
         <strong>{s.account.code} · {i18n.name(s.account.name)}</strong>
         <span className="muted num">{i18n.date(s.from)} – {i18n.date(s.to)} · {s.currency}</span>
         {s.status === 'reconciled' ? <span className="chip ok">{t('bk_reconciled')}</span> : <span className="chip warn">{t('bk_status_open')}</span>}

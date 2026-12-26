@@ -110,8 +110,9 @@
   --setting-pad-y: 6px;
 }
 
-/* ---------- colours: light (default, and always for print) ---------- */
-:root {
+/* ---------- colours: light (default, and always for print) ----------
+   The customer screen (.cd) is white on every PC, so it takes these whatever theme the till has */
+:root, .cd {
   color-scheme: light;
   --mica-base: #EDF0F5;
   --mica:
@@ -138,9 +139,6 @@
   --rule-strong: #0F1E3D;
 
   --accent: #1D5FD1;
-  --accent-hover: #2E6AD6;
-  --accent-press: #1A54B8;
-  --accent-edge: #154397;
   --on-accent: #FFFFFF;
   --accent-text: #1A51B5;
   --accent-soft: #E6EEFB;
@@ -151,10 +149,31 @@
   --highlight-soft: #FDF1DE;
   --highlight-ink: #7A4A00;
 
-  --nav-hover: rgba(15, 30, 61, 0.045);
-  --nav-press: rgba(15, 30, 61, 0.03);
-  --nav-selected: rgba(15, 30, 61, 0.07);
-  --nav-selected-hover: rgba(15, 30, 61, 0.09);
+  /* the calm look: a button is quiet grey; the one main action of a screen is green (--go); an icon has a soft tone by
+     what it means (tones.ts). Contrast is checked in calm-look.test.tsx: text 4.5:1, icons 3:1, at rest, hover and press */
+  --btn-bg: #EFF1F4;
+  --btn-stroke: #D3D9E2;
+  --badge: #3F6CC4;
+  --on-badge: #FFFFFF;
+  --go: #2F7D5B;
+  --go-hover: #2A7051;
+  --go-press: #246247;
+  --go-edge: #1F5A41;
+  --on-go: #FFFFFF;
+  /* the panel a dark product stands before on the till's dark tiles; on a light tile it needs none (pos.css) */
+  --stand-back: transparent;
+  --tone-green: #1E7A4C;
+  --tone-blue: #2B5FB8;
+  --tone-teal: #0F7480;
+  --tone-red: #B4382C;
+  --tone-amber: #8A6206;
+  --tone-orange: #AD5318;
+  --tone-violet: #6C55A8;
+  --tone-rose: #A83E6B;
+  --tone-grey: #5C6679;
+
+  --nav-selected: rgba(29, 95, 209, 0.1);
+  --nav-selected-hover: rgba(29, 95, 209, 0.14);
   --subtle-hover: rgba(15, 30, 61, 0.05);
   --subtle-press: rgba(15, 30, 61, 0.08);
 
@@ -228,9 +247,6 @@
     --rule-strong: #8C9BB8;
 
     --accent: #7AA7FF;
-    --accent-hover: #8BB3FF;
-    --accent-press: #6C98EC;
-    --accent-edge: #5A86D8;
     --on-accent: #0A1630;
     --accent-text: #8FB5FF;
     --accent-soft: #1E3156;
@@ -239,10 +255,28 @@
     --highlight-ink: #F6C47A;
     --indicator: #F2A33A;
 
-    --nav-hover: rgba(255, 255, 255, 0.05);
-    --nav-press: rgba(255, 255, 255, 0.035);
-    --nav-selected: rgba(255, 255, 255, 0.08);
-    --nav-selected-hover: rgba(255, 255, 255, 0.1);
+    --btn-bg: #2B313B;
+    --btn-stroke: #3A414E;
+    --badge: #3F6CC4;
+    --on-badge: #FFFFFF;
+    --go: #2F7D5B;
+    --go-hover: #338460;
+    --go-press: #2C7757;
+    --go-edge: #266B4D;
+    --on-go: #FFFFFF;
+    --stand-back: #7D8797;
+    --tone-green: #79C79D;
+    --tone-blue: #8DB0F2;
+    --tone-teal: #74BFCB;
+    --tone-red: #F0958A;
+    --tone-amber: #D9B366;
+    --tone-orange: #E5A47C;
+    --tone-violet: #B5A5E3;
+    --tone-rose: #E596B5;
+    --tone-grey: #A9B3C3;
+
+    --nav-selected: rgba(122, 167, 255, 0.15);
+    --nav-selected-hover: rgba(122, 167, 255, 0.2);
     --subtle-hover: rgba(255, 255, 255, 0.06);
     --subtle-press: rgba(255, 255, 255, 0.04);
 
@@ -311,9 +345,6 @@
     --rule-strong: #8C9BB8;
 
     --accent: #7AA7FF;
-    --accent-hover: #8BB3FF;
-    --accent-press: #6C98EC;
-    --accent-edge: #5A86D8;
     --on-accent: #0A1630;
     --accent-text: #8FB5FF;
     --accent-soft: #1E3156;
@@ -322,10 +353,28 @@
     --highlight-ink: #F6C47A;
     --indicator: #F2A33A;
 
-    --nav-hover: rgba(255, 255, 255, 0.05);
-    --nav-press: rgba(255, 255, 255, 0.035);
-    --nav-selected: rgba(255, 255, 255, 0.08);
-    --nav-selected-hover: rgba(255, 255, 255, 0.1);
+    --btn-bg: #2B313B;
+    --btn-stroke: #3A414E;
+    --badge: #3F6CC4;
+    --on-badge: #FFFFFF;
+    --go: #2F7D5B;
+    --go-hover: #338460;
+    --go-press: #2C7757;
+    --go-edge: #266B4D;
+    --on-go: #FFFFFF;
+    --stand-back: #7D8797;
+    --tone-green: #79C79D;
+    --tone-blue: #8DB0F2;
+    --tone-teal: #74BFCB;
+    --tone-red: #F0958A;
+    --tone-amber: #D9B366;
+    --tone-orange: #E5A47C;
+    --tone-violet: #B5A5E3;
+    --tone-rose: #E596B5;
+    --tone-grey: #A9B3C3;
+
+    --nav-selected: rgba(122, 167, 255, 0.15);
+    --nav-selected-hover: rgba(122, 167, 255, 0.2);
     --subtle-hover: rgba(255, 255, 255, 0.06);
     --subtle-press: rgba(255, 255, 255, 0.04);
 
@@ -400,6 +449,9 @@ html[dir='rtl'] .bidi { text-align: right; }
 .small { font-size: var(--fs-small); }
 .spacer { flex: 1; }
 html[dir='rtl'] .flip { transform: scaleX(-1); }
+/* the same chevron on a link or button that goes back: left in English, right in Arabic and Kurdish */
+.flip-back { transform: scaleX(-1); }
+html[dir='rtl'] .flip-back { transform: none; }
 
 /* keyboard focus: Fluent's high-contrast ring, kept off mouse clicks */
 :focus-visible { outline: 2px solid var(--focus-outer); outline-offset: 1px; }
@@ -447,11 +499,10 @@ html[dir='rtl'] .flip { transform: scaleX(-1); }
   transition: background-color var(--dur-fast) linear;
 }
 .nav-item svg { flex-shrink: 0; inline-size: var(--nav-icon); block-size: var(--nav-icon); color: var(--ink-2); stroke-width: 1.7; }
-.nav-item:hover:not(:disabled) { background: var(--nav-hover); }
-.nav-item:active:not(:disabled) { background: var(--nav-press); color: var(--ink-2); }
+.nav-item svg[data-tone] { color: var(--tone); }
+.nav-item:hover:not(:disabled) { background: color-mix(in srgb, var(--tone, var(--ink)) 11%, transparent); }
 .nav-item.active { background: var(--nav-selected); font-weight: 600; }
 .nav-item.active:hover { background: var(--nav-selected-hover); }
-.nav-item.active svg { color: var(--ink); }
 /* the selection pill — orange, the logo's colour */
 .nav-item.active::before {
   content: ''; position: absolute; inset-inline-start: 0; inset-block-start: 50%;
@@ -534,8 +585,9 @@ html[dir='rtl'] .flip { transform: scaleX(-1); }
   border: none; border-radius: var(--r-control); background: transparent; color: var(--ink); text-align: start; text-decoration: none; cursor: pointer;
 }
 .menu-item:hover { background: var(--subtle-hover); }
-.menu-item:active { background: var(--subtle-press); color: var(--ink-2); }
+.menu-item:active { background: var(--subtle-press); }
 .menu-item svg { inline-size: 16px; block-size: 16px; flex-shrink: 0; color: var(--ink-2); }
+.menu-item svg[data-tone] { color: var(--tone); }
 .menu-sep { block-size: 1px; margin: var(--sp-1) calc(-1 * var(--sp-1)); background: var(--line); }
 
 /* 1.5: the header's "From phones" (industry/PhoneActivity.tsx): the phone button with its count, and the list */
@@ -604,42 +656,48 @@ a.step:hover { background: var(--subtle-hover); }
 .action-list { display: flex; flex-direction: column; gap: 2px; }
 .action-list .btn { justify-content: flex-start; inline-size: 100%; }
 .action-list .btn:not(.primary) { background: transparent; border-color: transparent; font-weight: 500; }
-.action-list .btn:not(.primary):hover { background: var(--subtle-hover); }
-.action-list .btn:not(.primary) svg { color: var(--ink-2); }
+.action-list .btn:not(.primary):hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 12%, transparent); }
 .action-list .btn.primary { margin-block-end: var(--sp-1); }
 
 /* ---------- buttons ---------- */
+/* quiet by default: neutral grey with a softly tinted icon. The tone of a button is its icon's (see "tones" below) */
 .btn {
+  --tone: var(--tone-grey);
   display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); min-block-size: var(--control-h); padding-inline: var(--sp-3);
-  border: 1px solid var(--ctl-stroke); border-block-end-color: var(--ctl-stroke-bottom); border-radius: var(--r-control);
-  background: var(--ctl-bg); color: var(--ink); font-weight: 500; line-height: 1.2; cursor: pointer; text-decoration: none; white-space: nowrap;
+  border: 1px solid var(--btn-stroke); border-radius: var(--r-control);
+  background: var(--btn-bg); color: var(--ink); font-weight: 500; line-height: 1.2; cursor: pointer; text-decoration: none; white-space: nowrap;
   transition: background-color var(--dur-fast) linear, border-color var(--dur-fast) linear, color var(--dur-fast) linear;
 }
 .btn svg { inline-size: 16px; block-size: 16px; flex-shrink: 0; }
 /* a button that is a tile of a grid (the kinds of expense): its words wrap inside it instead of running under the next */
 .btn.wraps { white-space: normal; text-align: start; min-inline-size: 0; overflow-wrap: break-word; }
-.btn:hover:not(:disabled) { background: var(--ctl-bg-hover); }
-.btn:active:not(:disabled) { background: var(--ctl-bg-press); border-block-end-color: var(--ctl-stroke); color: var(--ink-2); }
-.btn.primary { background: var(--accent); border-color: transparent; border-block-end-color: var(--accent-edge); color: var(--on-accent); font-weight: 600; }
-.btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
-.btn.primary:active:not(:disabled) { background: var(--accent-press); border-block-end-color: transparent; color: var(--on-accent); }
+.btn:not(.primary) svg[data-tone] { color: var(--tone); }
+.btn .kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, currentColor 45%, transparent); }
+.btn:hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 12%, var(--btn-bg)); border-color: color-mix(in srgb, var(--tone) 40%, var(--btn-stroke)); }
+.btn:active:not(:disabled) { background: color-mix(in srgb, var(--tone) 20%, var(--btn-bg)); }
+/* the one main action of a screen */
+.btn.primary { --tone: var(--go); background: var(--go); border-color: transparent; border-block-end-color: var(--go-edge); color: var(--on-go); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: var(--go-hover); border-color: transparent; border-block-end-color: var(--go-edge); }
+.btn.primary:active:not(:disabled) { background: var(--go-press); border-block-end-color: transparent; }
+.btn.danger, .btn.danger svg[data-tone] { --tone: var(--tone-red); }
 .btn.danger { color: var(--bad); }
+/* one of a few, chosen: the accent, as every selection has it */
+.btn:is([aria-pressed='true'], [aria-checked='true'], [aria-selected='true']):not(.nav-toggle) {
+  --tone: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--accent-soft-ink); font-weight: 600;
+}
+.btn:is([aria-pressed='true'], [aria-checked='true'], [aria-selected='true']):not(.nav-toggle) svg[data-tone] { color: inherit; }
 .btn.small { min-block-size: var(--control-h-sm); padding-inline: 10px; font-size: 13px; }
 .btn.icon { inline-size: var(--control-h); padding: 0; }
 .btn.icon.small { inline-size: var(--control-h-sm); }
 .btn.ghost, .btn.subtle { border-color: transparent; background: transparent; }
 .btn.ghost { color: var(--accent-text); }
-.btn.ghost:hover:not(:disabled), .btn.subtle:hover:not(:disabled) { background: var(--subtle-hover); }
-.btn.ghost:active:not(:disabled), .btn.subtle:active:not(:disabled) { background: var(--subtle-press); }
+.btn.ghost:hover:not(:disabled), .btn.subtle:hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 12%, transparent); border-color: transparent; }
+.btn.ghost:active:not(:disabled), .btn.subtle:active:not(:disabled) { background: color-mix(in srgb, var(--tone) 20%, transparent); }
 .btn:disabled { opacity: 0.45; cursor: default; }
 
-/* command bar: page actions as subtle buttons, the main action in the accent colour */
-.cmdbar { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-block-size: var(--control-h); }
+/* command bar: the page's actions, the main one first */
+.cmdbar { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; min-block-size: var(--control-h); }
 .cmdbar .btn:not(.primary) { padding-inline: var(--sp-2); }
-.cmdbar .btn:not(.primary) { background: transparent; border-color: transparent; }
-.cmdbar .btn:not(.primary):hover:not(:disabled) { background: var(--subtle-hover); }
-.cmdbar .btn:not(.primary):active:not(:disabled) { background: var(--subtle-press); }
-.cmdbar .btn:not(.primary) svg { color: var(--ink-2); }
 .cmdbar .sep, .row > .sep { inline-size: 1px; block-size: 20px; margin-inline: var(--sp-1); background: var(--line-2); }
 
 /* segmented control (language, digits, filters, appearance) */
@@ -653,6 +711,8 @@ a.step:hover { background: var(--subtle-hover); }
 .track button:hover:not(:disabled):not([aria-pressed='true']) { background: var(--subtle-hover); color: var(--ink); }
 .track button[aria-pressed='true'] { background: var(--surface-raised); color: var(--accent-text); font-weight: 600; box-shadow: var(--shadow-thumb), inset 0 -2px 0 var(--accent); }
 .track button:disabled { cursor: default; opacity: 0.5; }
+/* (tabs written as .btn links) */
+.track > .btn:not([aria-pressed='true'], .primary) { background: transparent; border-color: transparent; }
 .count {
   display: inline-block; min-inline-size: 20px; margin-inline-start: 6px; padding: 0 6px; border-radius: var(--r-pill);
   background: var(--subtle-press); color: var(--ink-2); font-family: var(--font-num); font-size: 11.5px; font-weight: 600; line-height: 18px; text-align: center;
@@ -671,6 +731,39 @@ a.step:hover { background: var(--subtle-hover); }
 .chip.info { background: var(--info-bg); color: var(--info); }
 .chip.plan-starter, .chip.plan-pro, .chip.plan-business { background: var(--highlight); color: var(--on-highlight); }
 .chip.plan-starter::before, .chip.plan-pro::before, .chip.plan-business::before { display: none; }
+
+/* ---------- tones: what an icon means, in a soft colour ----------
+   Icon (components.tsx) says its tone, data-tone, by its name (tones.ts); a tile or a figure says its own. Here a tone
+   becomes --tone, on the icon and on what holds it, so a button's hover and press have its icon's colour */
+[data-tone='green'], :where(.btn, .menu-item, .nav-item, .nav-group-btn, .ico, .launch-ico, .palette-ico, .fs-dot, .empty-ico):has(> svg[data-tone='green']) { --tone: var(--tone-green); }
+[data-tone='blue'], :where(.btn, .menu-item, .nav-item, .nav-group-btn, .ico, .launch-ico, .palette-ico, .fs-dot, .empty-ico):has(> svg[data-tone='blue']) { --tone: var(--tone-blue); }
+[data-tone='teal'], :where(.btn, .menu-item, .nav-item, .nav-group-btn, .ico, .launch-ico, .palette-ico, .fs-dot, .empty-ico):has(> svg[data-tone='teal']) { --tone: var(--tone-teal); }
+[data-tone='red'], :where(.btn, .menu-item, .nav-item, .nav-group-btn, .ico, .launch-ico, .palette-ico, .fs-dot, .empty-ico):has(> svg[data-tone='red']) { --tone: var(--tone-red); }
+[data-tone='amber'], :where(.btn, .menu-item, .nav-item, .nav-group-btn, .ico, .launch-ico, .palette-ico, .fs-dot, .empty-ico):has(> svg[data-tone='amber']) { --tone: var(--tone-amber); }
+[data-tone='orange'], :where(.btn, .menu-item, .nav-item, .nav-group-btn, .ico, .launch-ico, .palette-ico, .fs-dot, .empty-ico):has(> svg[data-tone='orange']) { --tone: var(--tone-orange); }
+[data-tone='violet'], :where(.btn, .menu-item, .nav-item, .nav-group-btn, .ico, .launch-ico, .palette-ico, .fs-dot, .empty-ico):has(> svg[data-tone='violet']) { --tone: var(--tone-violet); }
+[data-tone='rose'], :where(.btn, .menu-item, .nav-item, .nav-group-btn, .ico, .launch-ico, .palette-ico, .fs-dot, .empty-ico):has(> svg[data-tone='rose']) { --tone: var(--tone-rose); }
+[data-tone='grey'], :where(.btn, .menu-item, .nav-item, .nav-group-btn, .ico, .launch-ico, .palette-ico, .fs-dot, .empty-ico):has(> svg[data-tone='grey']) { --tone: var(--tone-grey); }
+/* figures and headings, on the screen only: a printed report keeps its colours */
+@media screen {
+  :is(.ico, .palette-ico, .fs-dot, .empty-ico):has(> svg[data-tone]) { background: color-mix(in srgb, var(--tone) 14%, var(--surface)); color: var(--tone); }
+  .card-head h2 > svg[data-tone] { color: var(--tone); }
+}
+
+/* ---------- press feedback ----------
+   Whatever can be pressed answers at once: a soft ring in its tone, and (unless less motion was asked for) a slight
+   press-in. Enter on the keyboard too (press.ts: data-pressed; Space makes the browser's own :active). Nothing for what
+   is disabled */
+:is(.btn, .nav-item, .nav-group-btn, .menu-item, .launch-tile > a, .settings-tile, .choice-tile, .track button, .tabs button, .fs-steps a, .user-btn,
+  .search-trigger, .palette-item, .biz-card, .biz-mini, .combo-add, .tree-toggle, .pos-tile, button.pos-quick-btn, button.card, a.card, a.alert, .tile:has(> .label > a),
+  .pd-card, .launch-pin, .settings-back, a.fx-chip, a.step, .guide-link, .mp-row, .mp-card):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone, var(--accent)) 34%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.btn, .choice-tile, .track button, .tabs button, .launch-tile > a, .combo-add, .tree-toggle, .biz-mini, .pos-tile, button.pos-quick-btn, .pd-card, .launch-pin, a.fx-chip, .guide-link):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) { transform: scale(0.97); }
+  :is(.nav-item, .nav-group-btn, .menu-item, .settings-tile, .fs-steps a, .user-btn, .search-trigger, .palette-item, .biz-card, button.card, a.card, a.alert, .tile:has(> .label > a),
+    .settings-back, a.step, .mp-row, .mp-card):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) { transform: scale(0.985); }
+}
 
 /* ---------- forms ---------- */
 .field { display: flex; flex-direction: column; gap: 6px; min-inline-size: 0; }
@@ -755,7 +848,7 @@ input.input, select.input { block-size: var(--control-h); padding-block: 0; }
   background: transparent; color: var(--ink-2); font-weight: 500; cursor: pointer;
 }
 .tabs button:hover { background: var(--subtle-hover); color: var(--ink); }
-.tabs button[aria-pressed='true'] { color: var(--ink); font-weight: 600; }
+.tabs button[aria-pressed='true'] { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
 .tabs button[aria-pressed='true']::after { content: ''; position: absolute; inset-inline: var(--sp-3); inset-block-end: 0; block-size: 3px; border-radius: 3px 3px 0 0; background: var(--accent); }
 
 /* ---------- combobox ---------- */
@@ -804,11 +897,11 @@ input.input, select.input { block-size: var(--control-h); padding-block: 0; }
 .split-btn .split-main:only-child { border-radius: var(--r-control); }
 .split-btn .split-main kbd {
   margin-inline-start: var(--sp-1); padding: 0 5px; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: 4px;
-  font-family: var(--font-num); font-size: 11px; font-weight: 600; line-height: 1.5; opacity: 0.9;
+  font-family: var(--font-num); font-size: 11px; font-weight: 600; line-height: 1.5;
 }
 .split-btn .split-arrow {
   inline-size: 30px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0;
-  border-inline-start: 1px solid color-mix(in srgb, var(--on-accent) 35%, transparent);
+  border-inline-start: 1px solid color-mix(in srgb, var(--on-go) 35%, transparent);
 }
 .split-btn .menu { inline-size: min(360px, calc(100vw - 32px)); inset-inline: 0 auto; }
 .menu.up { inset-block-start: auto; inset-block-end: calc(100% + 6px); }
@@ -865,12 +958,19 @@ input.input, select.input { block-size: var(--control-h); padding-block: 0; }
 .settings-group > .setting:first-child { border-start-start-radius: var(--r-card); border-start-end-radius: var(--r-card); }
 .settings-group > .setting:last-child { border-end-start-radius: var(--r-card); border-end-end-radius: var(--r-card); }
 .setting-icon { inline-size: 20px; block-size: 20px; flex-shrink: 0; color: var(--ink); stroke-width: 1.6; }
+.setting-icon[data-tone] { color: var(--tone); }
 .setting-text { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; gap: 1px; }
 .setting-text > strong { font-weight: 500; line-height: 1.45; }
 .setting-text > span { font-size: var(--fs-small); color: var(--ink-2); line-height: 1.5; }
 .setting-ctl { flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-2); }
 .setting-ctl .input { inline-size: 300px; }
 .setting-ctl .input.amount { inline-size: 160px; }
+/* a setting that is a form of its own (the till rules and the screen pictures, with groups of fields and long lines of
+   help): the form takes the card's whole width under the title. A fieldset is never narrower than its content unless it
+   is told so. */
+.setting.with-form { flex-wrap: wrap; row-gap: var(--sp-3); }
+.setting.with-form > .setting-ctl { flex: 1 1 100%; min-inline-size: 0; align-items: stretch; }
+.setting.with-form fieldset { min-inline-size: 0; }
 .setting.disabled .setting-text > strong, .setting.disabled .setting-icon { color: var(--ink-3); }
 .setting.actions { min-block-size: 56px; justify-content: flex-end; }
 
@@ -880,19 +980,19 @@ input.input, select.input { block-size: var(--control-h); padding-block: 0; }
  */
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-3); max-inline-size: 1240px; }
 .settings-tile {
-  --sec: var(--accent);
   display: flex; align-items: flex-start; gap: 14px; min-block-size: 104px; padding: var(--sp-4);
   border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card);
   color: var(--ink); text-decoration: none; transition: border-color var(--dur-fast) linear, box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
 }
-.settings-tile:hover { border-color: color-mix(in srgb, var(--sec) 45%, var(--line)); box-shadow: var(--shadow-raised); transform: translateY(-1px); }
+.settings-tile:hover { border-color: color-mix(in srgb, var(--tone, var(--accent)) 45%, var(--line)); box-shadow: var(--shadow-raised); }
+@media (prefers-reduced-motion: no-preference) { .settings-tile:hover { transform: translateY(-1px); } }
 .settings-tile:focus-visible { outline: 2px solid var(--focus-outer); outline-offset: 1px; }
 .settings-tile > .launch-ico { flex-shrink: 0; }
 .settings-tile-text { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; gap: 4px; }
 .settings-tile-text > strong { font-size: 16px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .settings-tile-text > span { font-size: 13px; color: var(--ink-2); line-height: 1.45; }
 .settings-section { max-inline-size: 920px; }
-.settings-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-block-size: 32px; font-weight: 500; text-decoration: none; }
+.settings-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-block-size: 32px; padding-inline-end: 6px; border-radius: var(--r-control); font-weight: 500; text-decoration: none; }
 .settings-back-icon { transform: scaleX(-1); }
 html[dir='rtl'] .settings-back-icon { transform: none; }
 .settings-section-title { margin: 0; font-size: var(--fs-subtitle); font-weight: 600; line-height: 1.3; }
@@ -996,6 +1096,9 @@ a.plan-chip:hover { text-decoration: underline; }
 .outbox-banner > a { margin-inline-start: auto; }
 .outbox-table td { vertical-align: top; }
 .outbox-why { max-width: 340px; }
+.outbox-why p { margin: 0 0 4px; }
+.outbox-lines { list-style: none; margin: 6px 0 0; padding: 0; }
+.outbox-line-bad { color: var(--bad); font-weight: 600; }
 .toast {
   position: fixed; inset-block-end: calc(var(--statusbar-h) + 16px); left: 50%; transform: translateX(-50%); z-index: 200;
   padding: 10px 18px; border-radius: var(--r-overlay); background: var(--toast-bg); color: var(--toast-ink); box-shadow: var(--shadow-flyout);
@@ -1020,9 +1123,15 @@ a.plan-chip:hover { text-decoration: underline; }
   .card-head { padding-inline: 0; }
   .table th, .table td { padding-inline: 6px; }
   .table-wrap { overflow: visible; }
+  /* paper keeps the look it always had: the few buttons a page prints (the brief's links) stay white with a line */
+  :root { --btn-bg: var(--ctl-bg); --btn-stroke: var(--ctl-stroke); --go: var(--accent); --go-hover: #2E6AD6; --go-press: #1A54B8; --go-edge: #154397; --on-go: var(--on-accent); }
+  .btn { border-block-end-color: var(--ctl-stroke-bottom); }
+  .btn:not(.primary) svg[data-tone] { color: inherit; }
+  .tabs button[aria-pressed='true'] { background: none; }
 }
 
-/* Windows contrast themes: the selected segment, the current page and the selected tab keep a visible mark */
+/* Windows contrast themes: the selected segment, the current page, the selected tab and what is being pressed keep a visible
+   mark */
 @media (forced-colors: active) {
   .track { border: 1px solid CanvasText; }
   .track button[aria-pressed='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
@@ -1032,6 +1141,8 @@ a.plan-chip:hover { text-decoration: underline; }
   .settings-tile { border-color: ButtonText; }
   .nav-item.active::before { forced-color-adjust: none; background: Highlight; inline-size: 4px; }
   .tabs button[aria-pressed='true']::after { forced-color-adjust: none; background: Highlight; }
+  :is(.btn, .nav-item, .nav-group-btn, .menu-item, .launch-tile > a, .settings-tile, .choice-tile, .track button, .tabs button, .pos-tile, button.pos-quick-btn):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) { outline: 2px solid Highlight; outline-offset: 1px; }
+  .btn:is([aria-pressed='true'], [aria-checked='true'], [aria-selected='true']):not(.nav-toggle) { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
 }
 
 /* business type (1.7): "What does your company mainly do?", one choice; the first screen of a new company is full screen */
@@ -1138,10 +1249,10 @@ a.plan-chip:hover { text-decoration: underline; }
   font-size: var(--nav-group-fs); font-weight: 600; color: var(--ink); line-height: 1.4;
   transition: background-color var(--dur-fast) linear;
 }
-.nav-group-btn:hover { background: var(--nav-hover); }
-.nav-group-btn:active { background: var(--nav-press); }
+.nav-group-btn:hover { background: color-mix(in srgb, var(--tone, var(--ink)) 11%, transparent); }
 .nav-group-btn > span { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-group-btn > svg { flex-shrink: 0; inline-size: var(--nav-icon); block-size: var(--nav-icon); color: var(--ink); stroke-width: 1.7; }
+.nav-group-btn > svg[data-tone] { color: var(--tone); }
 .nav-group-btn > svg.nav-chevron { inline-size: 16px; block-size: 16px; color: var(--ink-3); transition: transform var(--dur) var(--ease); }
 .nav-group-btn[aria-expanded='false'] > svg.nav-chevron { transform: rotate(-90deg); }
 html[dir='rtl'] .nav-group-btn[aria-expanded='false'] > svg.nav-chevron { transform: rotate(90deg); }
@@ -1211,7 +1322,7 @@ html[dir='rtl'] .nav-group-btn[aria-expanded='false'] > svg.nav-chevron { transf
   border: none; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer;
 }
 .palette-item.active { background: var(--nav-selected); }
-.palette-item.active .palette-ico { background: var(--accent); color: var(--on-accent); }
+.palette-item.active > .palette-ico:has(> svg) { background: var(--accent); color: var(--on-accent); }
 .palette-ico { display: inline-grid; place-items: center; inline-size: 30px; block-size: 30px; flex-shrink: 0; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-soft-ink); }
 .palette-text { display: flex; flex-direction: column; min-inline-size: 0; flex: 1; }
 .palette-text strong { font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1225,6 +1336,7 @@ html[dir='rtl'] .nav-group-btn[aria-expanded='false'] > svg.nav-chevron { transf
 .empty-state.compact { padding: 28px 16px; }
 .empty-ico { display: grid; place-items: center; inline-size: 56px; block-size: 56px; margin-block-end: 6px; border-radius: 16px; background: var(--accent-soft); color: var(--accent-soft-ink); }
 .empty-state.compact .empty-ico { inline-size: 44px; block-size: 44px; border-radius: 12px; }
+.shop-picture { display: block; inline-size: 280px; max-inline-size: 100%; block-size: auto; margin-block-end: 6px; user-select: none; }
 .empty-state strong { font-size: var(--fs-subtitle, 16px); font-weight: 600; color: var(--ink); }
 .empty-state p { margin: 0; max-inline-size: 46ch; font-size: 13px; line-height: 1.6; color: var(--ink-3); }
 .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-block-start: 10px; }
@@ -1252,18 +1364,9 @@ html[dir='rtl'] .nav-group-btn[aria-expanded='false'] > svg.nav-chevron { transf
 
 /* home: the launcher */
 .launcher { display: flex; flex-direction: column; gap: 22px; }
-.launch-section { --sec: var(--accent); }
-.launch-section.g-gSales { --sec: #1D5FD1; }
-.launch-section.g-gPurchases { --sec: #7A4FD6; }
-.launch-section.g-gStock { --sec: #0E8A6B; }
-.launch-section.g-gIndustry { --sec: #F2A33A; }
-.launch-section.g-gAccounting { --sec: #0F1E3D; }
-.launch-section.g-gPeople { --sec: #C2416B; }
-.launch-section.g-gReports { --sec: #2B8BC9; }
-:root[data-theme='dark'] .launch-section.g-gAccounting { --sec: #8FA6D6; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .launch-section.g-gAccounting { --sec: #8FA6D6; } }
+/* (a section and its tiles have the tone of their group in the menu: data-tone, tones.ts GROUP_TONES) */
 .launch-head { display: flex; align-items: center; gap: 10px; margin-block-end: 10px; }
-.launch-bar { inline-size: 4px; block-size: 18px; border-radius: 2px; background: var(--sec); }
+.launch-bar { inline-size: 4px; block-size: 18px; border-radius: 2px; background: var(--tone, var(--accent)); }
 .launch-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
 .launch-note { font-size: 12px; color: var(--ink-3); }
 /* 144 px, not 150: beside the wider menu a row still holds as many tiles as before (seven at 1440 px, so Sales stays one row) */
@@ -1274,9 +1377,10 @@ html[dir='rtl'] .nav-group-btn[aria-expanded='false'] > svg.nav-chevron { transf
   padding: 16px 8px 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card);
   color: var(--ink); text-decoration: none; text-align: center; transition: border-color var(--dur-fast) linear, box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
 }
-.launch-tile > a:hover { border-color: color-mix(in srgb, var(--sec) 45%, var(--line)); box-shadow: var(--shadow-raised); transform: translateY(-1px); }
+.launch-tile > a:hover { border-color: color-mix(in srgb, var(--tone, var(--accent)) 45%, var(--line)); box-shadow: var(--shadow-raised); }
+@media (prefers-reduced-motion: no-preference) { .launch-tile > a:hover { transform: translateY(-1px); } }
 .launch-tile > a:focus-visible { outline: 2px solid var(--focus-outer); outline-offset: 1px; }
-.launch-ico { display: grid; place-items: center; inline-size: 44px; block-size: 44px; border-radius: 12px; background: color-mix(in srgb, var(--sec) 14%, transparent); color: var(--sec); }
+.launch-ico { display: grid; place-items: center; inline-size: 44px; block-size: 44px; border-radius: 12px; background: color-mix(in srgb, var(--tone, var(--accent)) 14%, transparent); color: var(--tone, var(--accent)); }
 .launch-label { font-size: 13px; font-weight: 500; line-height: 1.35; }
 .launch-lock { position: absolute; inset-block-start: 8px; inset-inline-start: 8px; padding: 0 6px; border-radius: var(--r-pill); background: var(--highlight-soft, var(--fill)); color: var(--highlight-ink, var(--ink-2)); font-size: 10.5px; font-weight: 600; line-height: 18px; }
 .launch-pin {
@@ -1451,7 +1555,6 @@ a.fx-chip:focus-visible { outline: 2px solid var(--focus-outer); outline-offset:
 /* Settings → Printers: this computer's printers as rectangles, and the suggestion under a kind with no printer */
 .printer-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .printer-tile {
-  --sec: var(--accent);
   display: flex; align-items: flex-start; gap: 12px; padding: var(--sp-3); min-inline-size: 0;
   border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
 }

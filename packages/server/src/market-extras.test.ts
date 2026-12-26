@@ -326,6 +326,14 @@ describe('price checkers', () => {
     const found = await call('GET', '/api/price-check?code=6260000000017', undefined, device);
     expect(found.statusCode).toBe(200);
     expect(found.json()).toEqual({ found: true, name: { ar: 'حليب', en: 'Milk', ku: 'شیر' }, unit: 'piece', price: 1_500, currency: 'IQD', image: null, offers: [] });
+    // typed on an Arabic or a Persian keyboard: the same item
+    for (const typed of ['٦٢٦٠٠٠٠٠٠٠٠١٧', '۶۲۶۰۰۰۰۰۰۰۰۱۷']) {
+      expect((await call('GET', `/api/price-check?code=${encodeURIComponent(typed)}`, undefined, device)).json()).toEqual(found.json());
+    }
+    // an item code kept in Arabic digits is found as it is typed
+    db.prepare('UPDATE items SET code = ? WHERE id = ?').run('خبز٢', breadId);
+    expect((await call('GET', `/api/price-check?code=${encodeURIComponent('خبز٢')}`, undefined, device)).json()).toMatchObject({ found: true, price: 250 });
+    db.prepare('UPDATE items SET code = ? WHERE id = ?').run('SAMOON', breadId);
     // by item code too; an unknown code is no item
     expect((await call('GET', '/api/price-check?code=SAMOON', undefined, device)).json()).toMatchObject({ found: true, price: 250 });
     expect((await call('GET', '/api/price-check?code=999', undefined, device)).json()).toEqual({ found: false });

@@ -11,9 +11,12 @@ import { audit } from './audit.ts';
 import { AppError, conflict } from './errors.ts';
 import { deleteSetting, readSetting, writeSetting } from './settings.ts';
 import {
-  activationStatus, deactivateOnline, licensingConfig, licensingToday, maybeCheckInBackground, noteFirstStart, sealTrial, trialUsedOnThisPc, trustedTrialStart,
+  ACTIVATION_GRACE_DAYS, activationStatus, deactivateOnline, licensingConfig, licensingToday, maybeCheckInBackground, noteFirstStart, noteTrialInBooks, sealTrial, trialStartInBooks, trialUsedOnThisPc,
+  trustedTrialStart,
   type ActivationStatus
 } from './activation.ts';
+import { FREE_REGISTRATION_USE_SLACK_DAYS, freeRegistrationStatus, type FreeRegistrationStatus } from './free-registration.ts';
+import { useDaysCounted } from './free-registration-days.ts';
 
 /**
  * The public keys Meroxis signs licenses with (Ed25519, base64url). Keys are signed with the private halves,
@@ -109,6 +112,8 @@ export interface PlanStatus extends PlanResolution {
   nudge: boolean;
   /** Online activation of the licence on this PC (needed in the official app before the licence counts). */
   activation: ActivationStatus;
+  /** The Free plan's registration of this PC (free-registration.ts): whether it is needed, by when, and whether it is done. */
+  freeRegistration: FreeRegistrationStatus;
 }
 
 function storedLicense(db: Db): LicenseInfo | null {
@@ -124,25 +129,48 @@ export function planStatus(db: Db, today: string = licensingToday()): PlanStatus
   // the first start in a version that asks for activation decides whether a stored key is a 0.1.8 one (strict mode)
   noteFirstStart(db);
   const license = storedLicense(db);
-  const activation = activationStatus(db, license, readSetting(db, LICENSE_SETTING) ?? null);
+  let activation = activationStatus(db, license, readSetting(db, LICENSE_SETTING) ?? null);
+  // The 0.1.8 grace is 30 days by the date, and no more days of use than that with 3 to spare (counted without
+  // trusting the date, free-registration-days.ts): a clock kept before the grace's last day does not stretch it. With
+  // a right clock the days of use never pass the days of the calendar, so nobody loses a day of the grace to this.
+  if (activation.inGrace && useDaysCounted(db) > ACTIVATION_GRACE_DAYS + FREE_REGISTRATION_USE_SLACK_DAYS) activation = { ...activation, inGrace: false };
   // in the official app a licence counts only once activated on this PC (and checked in now and then), or for its
   // first 30 days in this version when it came from 0.1.8 (before activation existed) while the app activates it
   const counts = !activation.required || activation.state === 'active' || activation.inGrace;
   const trialStarted = trustedTrialStart(db, readSetting(db, TRIAL_SETTING) ?? null);
   const resolved = resolvePlan({ license: counts ? license : null, trialStarted, today });
   if (licensingConfig().strict) maybeCheckInBackground(db, activation);
-  // the month as a range of days, which the invoices_date index answers (a "LIKE" read every invoice, at every request)
-  const salesThisMonth = count(db, "SELECT COUNT(*) AS n FROM invoices WHERE kind = 'sale' AND status = 'posted' AND date >= ? AND date <= ?",
-    `${today.slice(0, 7)}-01`, `${today.slice(0, 7)}-31`);
-  return {
+  // A known customer's PC is not asked for the Free plan's registration: one where the portal activated this key (its
+  // token names this PC and this key; the licence may have ended since, the last check-in may be long ago), or one
+  // whose 0.1.8 key still counts while the app activates it. A key that is only stored proves nothing about this PC:
+  // never activated here, activated on another PC, freed, revoked or passed around, it leaves the PC a Free one.
+  const licensedHere = !!license && (activation.inGrace || activation.state === 'active' || activation.state === 'stale' || activation.state === 'clock');
+  // What the company used this month is counted when it is read, once (the plan page, the usage note), not at every
+  // question about the plan: who is signed in, and every "does the plan have this" of a till sale, asked for the plan
+  // and never read the count, which reads the month's invoices (bench: 15 tills, a month of 8,000 sales).
+  let used: PlanStatus['usage'] | undefined;
+  const usage = (): PlanStatus['usage'] => used ??= {
+    warehouses: count(db, 'SELECT COUNT(*) AS n FROM warehouses'),
+    // the month as a range of days, which the invoices_date index answers (a "LIKE" read every invoice, at every request)
+    salesThisMonth: count(db, "SELECT COUNT(*) AS n FROM invoices WHERE kind = 'sale' AND status = 'posted' AND date >= ? AND date <= ?",
+      `${today.slice(0, 7)}-01`, `${today.slice(0, 7)}-31`)
+  };
+  const status = {
     ...resolved,
     license: license ? { ...license, state: licenseState(license, today) } : null,
     trialAvailable: !trialStarted && !license && !trialUsedOnThisPc(db),
-    trialStarted,
-    usage: { warehouses: count(db, 'SELECT COUNT(*) AS n FROM warehouses'), salesThisMonth },
-    nudge: resolved.plan === 'free' && salesThisMonth >= GROWTH_NUDGE_INVOICES,
-    activation
-  };
+    trialStarted
+  } as PlanStatus;
+  // (each in the place it always had in the answer: usage, nudge, activation, freeRegistration)
+  Object.defineProperty(status, 'usage', { enumerable: true, configurable: true, get: usage });
+  Object.defineProperty(status, 'nudge', { enumerable: true, configurable: true, get: () => resolved.plan === 'free' && usage().salesThisMonth >= GROWTH_NUDGE_INVOICES });
+  status.activation = activation;
+  status.freeRegistration = freeRegistrationStatus(db, {
+    source: resolved.source, hasLicenceKey: licensedHere, trialEnds: resolved.trialEnds, trialActive: resolved.trialActive,
+    // a 0.1.8 key that counts only by its grace, with no token the portal signed for this PC
+    graceOnly: licensedHere && activation.inGrace && activation.state === 'needs_activation'
+  });
+  return status;
 }
 
 /** Throws "plan_limit" when adding one more would go over the current plan. Existing records always keep working. */
@@ -191,11 +219,14 @@ export async function removeLicense(db: Db, user: string): Promise<PlanStatus> {
 /** Starts the free Pro trial: once per company, and not after a license was activated. */
 export function startTrial(db: Db, user: string, today: string = licensingToday()): PlanStatus {
   // once per company, and (in the official app) once per PC, also after the company file's settings were reset
-  if (readSetting(db, TRIAL_SETTING) || readSetting(db, LICENSE_SETTING) || trialUsedOnThisPc(db)) throw conflict('trial_unavailable');
+  // (and never again on books whose own log shows a free month: it takes no delete, so deleting the settings and this
+  // PC's records with them starts no second one)
+  if (readSetting(db, TRIAL_SETTING) || readSetting(db, LICENSE_SETTING) || trialUsedOnThisPc(db) || trialStartInBooks(db)) throw conflict('trial_unavailable');
   transaction(db, () => {
     writeSetting(db, TRIAL_SETTING, today);
     sealTrial(db, today);
-    audit(db, user, 'start', 'trial', null, { ends: trialEndsOn(today) });
+    audit(db, user, 'start', 'trial', null, { started: today, ends: trialEndsOn(today) });
   });
+  noteTrialInBooks(db, today);
   return planStatus(db, today);
 }

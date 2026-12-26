@@ -8,4 +8,5 @@ export { initDatabase, type Db } from './db.ts';
 export { seedDemo, seedPharmacyDemo, seedPhoneShopDemo } from './demo-data.ts';
 export { seedClothingDemo, seedGoldDemo, seedMarketDemo, seedRestaurantDemo, seedWholesaleDemo, startDemoMonth } from './demo-samples.ts';
 export { seedPetrolStationDemo } from './demo-petrol.ts';
+export { setSamplePictures, type SamplePictures } from './item-pictures.ts';
 export { ApiReply, apiRoutes, errorResponse, type ApiRequest, type HttpMethod, type Route } from './routes.ts';

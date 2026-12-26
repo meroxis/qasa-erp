@@ -6,14 +6,14 @@
  */
 import { appendFileSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { extname, join, normalize, sep } from 'node:path';
+import { extname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { buildApp, configureLicensing, configureVerifyKeyVault, configureViewOnly, openDatabase, planStatus, startUsagePings, type Db } from '@qasa/server';
-import { companyDirOf, isCompanyId, MAIN_COMPANY, readRegistry, viewOnlyCompany, writeRegistry } from './companies.ts';
+import { buildApp, configureLicensing, configureVerifyKeyVault, configureViewOnly, lastBookChange, openDatabase, planStatus, saveFreeRegistrationDays, startUsagePings, type Db, type ViewOnlyReason } from '@qasa/server';
+import { companyDirOf, isCompanyId, MAIN_COMPANY, readRegistry, rememberNo, viewOnlyReason, writeRegistry } from './companies.ts';
 import { companyApi, takeNewerLicence } from './company-api.ts';
 import { handleRecoverRequest, recoverableAdmins } from './recover.ts';
 import { startOver } from './start-over.ts';
-import { closeAskNeeded, lastBookChangeAt } from './close-backup.ts';
+import { closeAskNeeded } from './close-backup.ts';
 import { Bridge, type Carrier } from './bridge.ts';
 import { makeSecretBox, type SecretBox } from './secrets.ts';
 import type { DatabaseStartContext, ProContext, RestartOptions } from './pro-types.ts';
@@ -31,6 +31,11 @@ export interface ServerInit {
    * deleting one copy never gives a new free month (deleting every copy still does: both are the user's own files).
    */
   localDataDir?: string;
+  /**
+   * %PROGRAMDATA%\Qasa ERP: a third place for this PC's records, which every Windows user of the PC and a new data
+   * folder find (activation.ts sharedDirs). Only ever evidence, with the limits written there.
+   */
+  sharedDataDirs?: string[];
   appVersion: string;
   /** The key the window's cookie holds: only that window may use this server. */
   sessionKey: string;
@@ -54,7 +59,7 @@ const WEB_DIR = join(__dirname, 'web');
 const DEFAULT_PORT = 47417;
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.json': 'application/json',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.wasm': 'application/wasm'
 };
 /** Only plain file names of the data folder (the Pro module names them). */
@@ -242,6 +247,23 @@ function putBackParts(aside: string, live: string, rename: Rename): void {
   }
 }
 
+/**
+ * Before a restart on a database server: the company file is kept aside under `name` in the data folder. When it can't
+ * be moved (another program holds it open: Windows then refuses the rename), it stays where it is, whole
+ * (moveCompanyFile is all or nothing), and false is the answer: the app must still restart, on the server its
+ * settings already name, and never stay open with its own server stopped.
+ */
+export function setAsideCompanyFile(dir: string, name: string, say: (...args: unknown[]) => void, rename: Rename = renameSync): boolean {
+  if (!SAFE_NAME.test(name)) return false;
+  try {
+    moveCompanyFile(join(dir, 'qasa.sqlite'), join(dir, name), rename);
+    return true;
+  } catch (error) {
+    say('the company file could not be kept aside as', name, 'and stays as qasa.sqlite:', error);
+    return false;
+  }
+}
+
 /** Makes a file of the data folder the company file; a company file already there is kept aside, never deleted. */
 function placeCompanyFile(name: string): void {
   if (!SAFE_NAME.test(name)) throw new Error(`not a company file name: ${name}`);
@@ -349,12 +371,23 @@ export function trialMarkerDirs(given: Pick<ServerInit, 'userDataDir' | 'localDa
   return dirs;
 }
 
+/**
+ * The folders of the whole PC that keep a copy of its records (%PROGRAMDATA%\Qasa ERP), as the main process gave
+ * them: never one of the user's own two folders, and only full paths.
+ */
+export function sharedRecordDirs(given: Pick<ServerInit, 'userDataDir' | 'localDataDir' | 'sharedDataDirs'>): string[] {
+  const own = trialMarkerDirs(given).map((dir) => normalize(dir).toLowerCase());
+  return (given.sharedDataDirs ?? []).filter((dir) => typeof dir === 'string' && isAbsolute(dir) && !own.includes(normalize(dir).toLowerCase()));
+}
+
 /** Closes everything (the Pro module, the server, the database). Safe to call more than once. */
 export function stopServer(): Promise<void> {
   stopping ??= (async () => {
     pings?.stop();
     try { await proModule?.stop?.(); } catch { /* stopping anyway */ }
     try { await server?.close(); } catch { /* already closed */ }
+    // the running time counted since the last save (the Free plan's days of use) is written before the file closes
+    try { if (db) saveFreeRegistrationDays(db); } catch { /* the next start counts on from the last save */ }
     try { db?.close(); } catch { /* already closed */ }
     server = null;
     db = null;
@@ -382,7 +415,7 @@ async function startServer(bridge: Bridge, given: ServerInit): Promise<string> {
   db = await openCompanyDatabase(bridge);
   // paid plans need an activation for this PC (online once, then a check every few weeks); official builds (with the
   // Pro module) also check every licence in the Rust module shipped beside app.asar
-  configureLicensing({ strict: true, dataDir: given.userDataDir, markerDirs: trialMarkerDirs(given).slice(1), requireNative: !!proModule });
+  configureLicensing({ strict: true, dataDir: given.userDataDir, markerDirs: trialMarkerDirs(given).slice(1), sharedDirs: sharedRecordDirs(given), requireNative: !!proModule });
   // the licence is this PC's: a renewal or a fresh check-in made in another company counts here from the start, so this
   // company never comes up on Free (and past the company limit) only because it was not opened for weeks
   takeNewerLicence(db, given.userDataDir, companyId(), log);
@@ -390,17 +423,25 @@ async function startServer(bridge: Bridge, given: ServerInit): Promise<string> {
   // still opens, to be viewed: it refuses changes until the plan allows it again, and says so in a banner. It is never
   // swapped for another company at the start (people took that for lost records), and nothing is hidden or deleted.
   // Asked at each change: the check-in that brings the plan back lifts it without a restart (security review #10)
+  // The Free plan's registration of this PC (free-registration.ts) works the same way, for the first company too: past
+  // its deadline an unregistered PC's company is viewed, not changed, until the PC is registered (free, once). The
+  // refusal then carries its own error, so the app says what to do and never blames the number of companies. Both
+  // answers come from one reading of the plan, at each change.
   const open0 = db;
-  const viewOnly = (): boolean => {
+  // (while nothing is view only the answer is kept for a second: under load the plan is read once a second, not at
+  // every change; a company that is view only is asked every time, so it works again at once)
+  const viewOnly = rememberNo((): ViewOnlyReason => {
     try {
-      return viewOnlyCompany(readRegistry(given.userDataDir), companyId(), planStatus(open0).limits.companies);
+      return viewOnlyReason(readRegistry(given.userDataDir), companyId(), planStatus(open0));
     } catch {
-      // the list can't be read just now: never a reason to refuse work
+      // the list or the plan can't be read just now: never a reason to refuse work
       return false;
     }
-  };
+  }, 1000);
   configureViewOnly(viewOnly);
-  if (viewOnly()) log('the company', companyId(), 'is past the plan\'s company limit: it opens to be viewed');
+  const why = viewOnly();
+  if (why === true) log('the company', companyId(), 'is past the plan\'s company limit: it opens to be viewed');
+  else if (why) log('this PC is not registered for the Free plan and its time to register has passed: the company opens to be viewed');
   // the anonymous daily usage ping (Settings → Anonymous usage statistics; can be switched off)
   pings = startUsagePings(db, {
     dataDir: given.userDataDir, version: given.appVersion, os: process.platform === 'win32' ? 'windows' : process.platform,
@@ -410,7 +451,8 @@ async function startServer(bridge: Bridge, given: ServerInit): Promise<string> {
   const companies = companyApi({
     db: open, userDataDir: given.userDataDir, currentId: companyId(), log,
     limit: () => planStatus(open).limits.companies,
-    viewOnly,
+    // (the banner of a company past the limit: the registration has its own, read from the plan)
+    viewOnly: () => viewOnly() === true,
     makeCompanyFile: (file, prepare) => {
       const made = openDatabase(file);
       try { prepare(made); } finally { made.close(); }
@@ -437,8 +479,7 @@ async function startServer(bridge: Bridge, given: ServerInit): Promise<string> {
   /** Restarts the app, moving company files as the Pro module asks (moving to a database server and back). */
   const restart = async (options: RestartOptions = {}): Promise<void> => {
     await stopServer();
-    const live = join(dataDir(), 'qasa.sqlite');
-    if (options.setAsideCompanyFile && SAFE_NAME.test(options.setAsideCompanyFile)) moveCompanyFile(live, join(dataDir(), options.setAsideCompanyFile));
+    if (options.setAsideCompanyFile) setAsideCompanyFile(dataDir(), options.setAsideCompanyFile, log);
     if (options.useCompanyFile) placeCompanyFile(options.useCompanyFile);
     await bridge.call('relaunch', [], { timeoutMs: 0 });
   };
@@ -541,8 +582,8 @@ function lastCloseAskBackup(): string | null {
 /** The books changed, and no backup was made since (nor today): closing asks. Any doubt answers false (closing is never held up). */
 function closeAskIsNeeded(): boolean {
   if (!db) return false;
-  // a sign-in is not a change to the books (close-backup.ts)
-  const lastChangeAt = lastBookChangeAt(db);
+  // a sign-in, a backup and the app's own notes about the plan are no change to the books (the server's audit.ts)
+  const lastChangeAt = lastBookChange(db)?.at ?? null;
   let fromPro: string | null = null;
   try { fromPro = proModule?.lastBackupAt?.() ?? null; } catch { fromPro = null; }
   const times = [lastCloseAskBackup(), typeof fromPro === 'string' ? fromPro : null].filter((v): v is string => !!v && Number.isFinite(Date.parse(v)));

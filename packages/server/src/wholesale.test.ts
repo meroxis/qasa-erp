@@ -386,6 +386,8 @@ describe('wholesale and distribution', () => {
     expect((await call(razH, 'POST', '/api/wholesale/visits', { partyId: shopC, date: '2026-11-20', outcome: 'closed' })).statusCode).toBe(403);
     const day = await ok(razH, 'GET', `/api/wholesale/reps/${razId}/day?date=2026-11-20`);
     expect(day.stops.find((s: { partyId: string }) => s.partyId === shopA).visits).toEqual(['no_order']);
+    // it is in the log, as every change to the books is; the refused one is not
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE entity = 'ws_visit' AND action = 'create'").get()).toMatchObject({ n: 1 });
     const report = await ok(admin, 'GET', '/api/wholesale/reports?from=2026-11-20&to=2026-11-20');
     expect(report.visits.find((v: { repId: string }) => v.repId === razId)).toMatchObject({ planned: 2, done: 1, unplanned: 0 });
     // Raz sees only his own figures

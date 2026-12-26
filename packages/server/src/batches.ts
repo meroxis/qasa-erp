@@ -8,6 +8,7 @@ import type { Db } from './db.ts';
 import { transaction } from './db.ts';
 import { audit } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
+import { withItems } from './line-items.ts';
 import { readSetting, writeSetting } from './settings.ts';
 import { userBranchLists } from './branches.ts';
 import type { Actor } from './auth.ts';
@@ -98,7 +99,7 @@ export function batchStock(db: Db, itemId: string, warehouseId: string, withEmpt
 }
 
 export interface BatchPick { batchId: string; qtyMilli: number }
-export type BatchError = { code: 'batch_insufficient' | 'batch_expired' | 'batch_invalid'; line: number; available: number; batch?: string; expiry?: string };
+export type BatchError = { code: 'batch_insufficient' | 'batch_expired' | 'batch_invalid'; line: number; itemId?: string; available: number; batch?: string; expiry?: string };
 
 /**
  * Batches for `qtyMilli` going out of a warehouse: the pinned batch, else earliest expiry first. A sale under the
@@ -171,10 +172,10 @@ export function assertReversible(db: Db, sourceType: string, sourceId: string): 
     const have = batchStock(db, e.itemId, e.warehouseId).find((b) => b.id === batchId)?.qtyMilli ?? 0;
     if (have < e.qty) {
       const number = (db.prepare('SELECT number FROM item_batches WHERE id = ?').get(batchId) as { number: string } | undefined)?.number ?? '';
-      errors.push({ code: 'batch_insufficient', line: e.line, available: Math.max(0, have), batch: number });
+      errors.push({ code: 'batch_insufficient', line: e.line, itemId: e.itemId, available: Math.max(0, have), batch: number });
     }
   }
-  if (errors.length) throw invalid(errors);
+  if (errors.length) throw invalid(withItems(db, errors));
 }
 
 /** Cancelling a document: the negation of every batch move it made, as `<type>_cancel`. */

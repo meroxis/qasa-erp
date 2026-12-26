@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { Bridge, type Carrier } from './bridge.ts';
-import { companyFileProblem, keptAsideOf, putBackCompanyFile, serve, stopServer, swapInCompanyFile, trialMarkerDirs } from './server-process.ts';
+import { companyFileProblem, keptAsideOf, putBackCompanyFile, serve, setAsideCompanyFile, sharedRecordDirs, stopServer, swapInCompanyFile, trialMarkerDirs } from './server-process.ts';
 import { text } from './texts.ts';
 import { openDatabase } from '@qasa/server';
 import { companyVerifyKey } from '../../../packages/server/src/verify.ts';
@@ -94,6 +94,57 @@ describe('putting a backup in place of the company file', () => {
   });
 });
 
+describe('keeping the company file aside before a restart on a database server', () => {
+  const data = () => {
+    const d = join(dir, 'aside-' + Math.random().toString(16).slice(2));
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, 'qasa.sqlite'), 'the books');
+    writeFileSync(join(d, 'qasa.sqlite-wal'), 'the log');
+    return d;
+  };
+
+  it('moves it, with its log, under the given name', () => {
+    const d = data();
+    const said: unknown[][] = [];
+    expect(setAsideCompanyFile(d, 'qasa-before-server-2026-12-26-09-30.sqlite', (...a) => said.push(a))).toBe(true);
+    expect(existsSync(join(d, 'qasa.sqlite'))).toBe(false);
+    expect(readFileSync(join(d, 'qasa-before-server-2026-12-26-09-30.sqlite'), 'utf8')).toBe('the books');
+    expect(readFileSync(join(d, 'qasa-before-server-2026-12-26-09-30.sqlite-wal'), 'utf8')).toBe('the log');
+    expect(said).toEqual([]);
+  });
+
+  it('leaves it whole where it is, says so and does not throw when Windows refuses the move (a program holds it open): the app still restarts', () => {
+    const d = data();
+    const said: unknown[][] = [];
+    const busy = Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+    // the -wal file is refused after the main file went: that one comes back
+    const rename = (from: string, to: string) => {
+      if (from.endsWith('qasa.sqlite-wal')) throw busy;
+      renameSync(from, to);
+    };
+    expect(setAsideCompanyFile(d, 'qasa-before-server-x.sqlite', (...a) => said.push(a), rename)).toBe(false);
+    expect(readFileSync(join(d, 'qasa.sqlite'), 'utf8')).toBe('the books');
+    expect(readFileSync(join(d, 'qasa.sqlite-wal'), 'utf8')).toBe('the log');
+    expect(readdirSync(d).sort()).toEqual(['qasa.sqlite', 'qasa.sqlite-wal']);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain(busy);
+  });
+
+  it('never moves it to a name that is not a company file\'s in the data folder', () => {
+    const d = data();
+    for (const name of ['..\\qasa-x.sqlite', '../qasa-x.sqlite', 'qasa-x.txt', 'C:\\qasa-x.sqlite', '']) expect(setAsideCompanyFile(d, name, () => {})).toBe(false);
+    expect(readdirSync(d).sort()).toEqual(['qasa.sqlite', 'qasa.sqlite-wal']);
+  });
+
+  it('is how the restart keeps it aside, with the relaunch after it whatever happened', () => {
+    const src = readFileSync(new URL('./server-process.ts', import.meta.url), 'utf8');
+    const restart = src.slice(src.indexOf('const restart = async'), src.indexOf('const restoreDatabase = async'));
+    expect(restart).toContain('if (options.setAsideCompanyFile) setAsideCompanyFile(dataDir(), options.setAsideCompanyFile, log);');
+    expect(restart).not.toContain('moveCompanyFile(');
+    expect(restart.indexOf("bridge.call('relaunch'")).toBeGreaterThan(restart.indexOf('setAsideCompanyFile('));
+  });
+});
+
 describe('the server process', () => {
   it('starts the API server on 127.0.0.1 when the main process asks, only for the window holding the session key, and stops', async () => {
     process.env.QASA_NO_PING = '1';
@@ -127,6 +178,15 @@ describe('where this PC\'s trial record is kept', () => {
     expect(trialMarkerDirs({ userDataDir: roaming, localDataDir: local })).toEqual([roaming, local]);
     expect(trialMarkerDirs({ userDataDir: roaming })).toEqual([roaming]);
     expect(trialMarkerDirs({ userDataDir: roaming, localDataDir: roaming.toUpperCase() })).toEqual([roaming]);
+  });
+
+  it('and a third copy in the PC\'s shared folder, which another Windows user and a new data folder find: never one of the user\'s own', () => {
+    const roaming = join('C:', 'Users', 'Mer', 'AppData', 'Roaming', 'Qasa ERP');
+    const local = join('C:', 'Users', 'Mer', 'AppData', 'Local', 'Qasa ERP');
+    const shared = join(tmpdir(), 'ProgramData', 'Qasa ERP');
+    expect(sharedRecordDirs({ userDataDir: roaming, localDataDir: local, sharedDataDirs: [shared] })).toEqual([shared]);
+    expect(sharedRecordDirs({ userDataDir: roaming, localDataDir: local })).toEqual([]);
+    expect(sharedRecordDirs({ userDataDir: shared, localDataDir: local, sharedDataDirs: [shared.toUpperCase(), 'relative\\folder'] })).toEqual([]);
   });
 });
 

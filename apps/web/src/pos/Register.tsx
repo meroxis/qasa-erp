@@ -16,9 +16,9 @@ import { baseQtyOf, offlineReceipt, offlineRefusal, payTillSale, rememberTill, s
 import '../pos.css';
 import {
   addRefusal, cartShortNote, changeLineUnit, chosenMethod, creditNeedsCustomer, moveQuick, parseScan, pickAfterLink, posSaleLine, priceIn, priceRateFor, quickIdsFor, quickRowItems,
-  salePayments, tileOffer, tillMethods, toggleQuick, type TillMethod, cashPartOf, changeInDinars, splitPayments, type SplitMethod
+  salePayments, tillMethods, toggleQuick, type TillMethod, cashPartOf, changeInDinars, splitPayments, type SplitMethod
 } from '../pages/pos-logic.ts';
-import { inUnits, salePriceFor, unitChoices, unitLabel, type LineUnit } from '../industry/units.ts';
+import { salePriceFor, unitChoices, type LineUnit } from '../industry/units.ts';
 import { useExpiredConfirm } from '../industry/BatchFields.tsx';
 import { pharmacyApi, type MedicineView } from '../industry/pharmacy-api.ts';
 import { useControlledPrompt, usePharmacyOn, useRxItems } from '../industry/PharmacyPrompts.tsx';
@@ -28,8 +28,8 @@ import { addRowKind, anyItemMatches, mayAddItem, typedForForm, western } from '.
 import { findByScaleBarcode } from '../industry/scale-barcode.ts';
 import { offerName, offersApi, tillOfferPreview } from '../industry/offers-api.ts';
 import { may } from '../may.ts';
-import { fromServerOrTill, lineKey, lineTotal, tillWho, type CartLine } from './shared.ts';
-import { ItemPicture, PosCategories, QuickRow } from './Tiles.tsx';
+import { cartCounts, fromServerOrTill, lineKey, lineTotal, tillWho, type CartLine } from './shared.ts';
+import { medicineLine, PosCategories, PosTile, QuickRow } from './Tiles.tsx';
 import { Receipt, ReceiptWhatsApp, printReceipt } from './Receipt.tsx';
 import { CloseShift } from './CloseShift.tsx';
 import { CartLines } from './Cart.tsx';
@@ -44,6 +44,7 @@ import { readScaleSettings, readWeight, scaleProblem, serialHere } from './scale
 import { TillClothingButtons } from '../industry/ClothingTools.tsx';
 import { TillReturnDialog } from './TillReturn.tsx';
 import { DeliveryFromTill } from '../industry/DeliveryFromTill.tsx';
+import { setPictures3d, useLean, usePictures3d } from '../industry/till-pictures.ts';
 
 /**
  * The register: an open shift (2.0, made for supermarkets). Scan first: the search box keeps the focus, so a barcode
@@ -263,7 +264,10 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     const generic = pharmacy ? shown.filter((it) => !direct.includes(it) && normalizeForSearch(medicines.get(it.id)?.genericName ?? '').includes(n)) : [];
     return [...direct, ...generic].slice(0, 40);
   }, [qGrid, shown, cat, catList, searchable, pharmacy, medicines]);
-  const anyMatch = useMemo(() => anyItemMatches(q, searchable.map((s) => s.key)), [q, searchable]);
+  // the keys as one list, made when the items change: made again at every typed letter, a scanner's thirteen digits each
+  // built a list as long as the shop's items (100,000) before anything was looked up
+  const searchKeys = useMemo(() => searchable.map((s) => s.key), [searchable]);
+  const anyMatch = useMemo(() => anyItemMatches(q, searchKeys), [q, searchKeys]);
 
   const unitPriceOf = useCallback((item: ItemView, unit: LineUnit) => {
     const own = unit ? item.units.find((u) => u.unit === unit)?.salePrice ?? null : null;
@@ -822,11 +826,19 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     if (full) { toast(t('tq_full', { n: i18n.int(POS_QUICK_MAX) })); return; }
     saveQuick(next);
   };
+  // a tile's tap, the same function for the whole visit, so a sale's new line draws again only its own tile
+  const tapped = useRef<(item: ItemView) => void>(() => undefined);
+  tapped.current = (item) => { if (editingQuick) tapWhileEditing(item.id); else { add(item); focusSearch(); } };
+  const tapTile = useCallback((item: ItemView) => tapped.current(item), []);
+  const standing = usePictures3d();
+  const grid = useRef<HTMLDivElement>(null);
+  const leans = useLean(grid, standing);
+  const inSale = useMemo(() => cartCounts(cart, baseQtyOf), [cart]);
   const editQuick = () => {
     if (!editingQuick) { setQuickError(null); setEditingQuick(true); return; }
     void quickSaves.current.then(() => reloadSettings()).finally(() => { setEditingQuick(false); focusSearch(); });
   };
-  const customerOptions: PickOption[] = useMemo(() => customers.map((p) => ({ id: p.id, code: p.code, label: p.name, search: p.phone, hint: p.phone })), [customers]);
+  const customerOptions: PickOption[] = useMemo(() => customers.map((p) => ({ id: p.id, code: p.code, label: p.name, search: p.phone, ...(p.phone ? { hint: i18n.ltr(p.phone) } : {}) })), [customers, i18n]);
   const miscItem = rules.misc.itemId ? byId.get(rules.misc.itemId) ?? null : null;
 
   const sum: PaySummary = {
@@ -891,30 +903,11 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
           <QuickRow items={quickItems} currency={currency} priceRate={priceRate} editing={editingQuick} mayEdit={mayEditQuick} canEdit={!offline}
             error={quickError} onPick={(it) => { add(it); focusSearch(); }} onEdit={editQuick} onMove={(id, step) => saveQuick(moveQuick(quickIds, id, step))} />
           {catList.length > 0 && <PosCategories list={catList} value={cat} onChange={setCat} />}
-          <div className={'pos-grid' + (editingQuick ? ' pos-grid-editing' : '')}>
-            {matches.map((it) => {
-              const name = i18n.name(it.name);
-              const out = it.trackStock && it.qtyMilli <= 0;
-              const offer = tileOffer(it, currency, priceRate);
-              const isQuick = editingQuick && quickIds.includes(it.id);
-              return (
-                <button key={it.id} type="button" className={'pos-tile' + (out ? ' out' : '') + (isQuick ? ' quick-on' : '')}
-                  aria-pressed={editingQuick ? isQuick : undefined}
-                  onClick={() => { if (editingQuick) tapWhileEditing(it.id); else { add(it); focusSearch(); } }}>
-                  {editingQuick && <span className="pos-tile-star" aria-hidden="true">{isQuick ? '★' : '☆'}</span>}
-                  <ItemPicture item={it} name={name} />
-                  <span className="pos-tile-name">{name}</span>
-                  {medicines.get(it.id)?.genericName && (
-                    <span className="small muted">
-                      {medicines.get(it.id)!.genericName}{medicines.get(it.id)!.shelf ? ` · ${medicines.get(it.id)!.shelf}` : ''}
-                      {medicines.get(it.id)!.rxOnly ? ' · Rx' : ''}
-                    </span>
-                  )}
-                  <span className="pos-tile-price num">{offer.price === null ? '—' : i18n.money(offer.price, currency)}{offer.unit && offer.price !== null ? ` / ${unitLabel(i18n, offer.unit)}` : ''}</span>
-                  {it.trackStock && <span className={'pos-tile-stock small num' + (out ? ' bad' : '')}>{out ? t('pos_outOfStock') : `${t('pos_stock')}: ${inUnits(i18n, it, it.qtyMilli)}`}</span>}
-                </button>
-              );
-            })}
+          <div ref={grid} className={'pos-grid' + (editingQuick ? ' pos-grid-editing' : '') + (leans ? ' pos-lean' : '')}>
+            {matches.map((it) => (
+              <PosTile key={it.id} item={it} currency={currency} priceRate={priceRate} medicine={medicineLine(medicines.get(it.id))} inSale={inSale.get(it.id) ?? 0}
+                editing={editingQuick} quick={editingQuick && quickIds.includes(it.id)} big={bigTiles} onTap={tapTile} />
+            ))}
             {matches.length === 0 && (
               <div className="stack" style={{ gap: 8 }}>
                 <p className="muted" style={{ margin: 0 }}>{t('pos_noItems')}</p>
@@ -992,12 +985,12 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
             <>
               {unsure && (
                 <div className="alert warn" role="alert">
-                  {t('pos_unsure')}
+                  {t('pos_unsure', { b: t('tu_sale') })}
                   <div><button type="button" className="btn" disabled={busy} onClick={() => { saleKey.current = null; setUnsure(false); setError(null); }}>{t('ob_unsureNotThere')}</button></div>
                 </div>
               )}
               {shortNote && <div className="alert info small" role="status">{t('pos_offlineShort', { i: shortNote })}</div>}
-              {shortNow && <div className="alert warn small" role="status">{t('pos_cartShort', { i: shortNow })}</div>}
+              {shortNow && <div className="alert warn small" role="status">{t('pos_cartShort', { i: shortNow, b: t('tu_sale') })}</div>}
             </>
           )}
           error={error}
@@ -1071,6 +1064,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
             <label className="row"><input type="checkbox" checked={prefs.touch} onChange={(e) => setPrefs({ ...prefs, touch: e.target.checked })} /> <span>{t('tu_touch')}<div className="small muted">{t('tu_touchHelp')}</div></span></label>
             <label className="row"><input type="checkbox" checked={prefs.beep} onChange={(e) => setPrefs({ ...prefs, beep: e.target.checked })} /> {t('tu_beep')}</label>
             <label className="row"><input type="checkbox" checked={prefs.full} onChange={(e) => setPrefs({ ...prefs, full: e.target.checked })} /> <span style={{ flex: 1, minWidth: 0 }}>{t('tu_full')}<div className="small muted">{t('tu_fullHelp')}</div></span></label>
+            <label className="row"><input type="checkbox" checked={standing} onChange={(e) => setPictures3d(e.target.checked)} /> <span style={{ flex: 1, minWidth: 0 }}>{t('tq_3dTitle')}<div className="small muted">{t('tq_3dHelp')}</div></span></label>
             <hr />
             {/* the simple till keeps these here: each opens its field for this sale */}
             {simple && (

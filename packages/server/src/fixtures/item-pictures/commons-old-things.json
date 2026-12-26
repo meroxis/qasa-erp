@@ -1,0 +1,217 @@
+{
+ "batchcomplete": true,
+ "query": {
+  "pages": [
+   {
+    "pageid": 2000,
+    "ns": 6,
+    "title": "File:Old bottle with a snake.jpg",
+    "index": 1,
+    "imagerepository": "local",
+    "imageinfo": [
+     {
+      "size": 11432313,
+      "width": 4453,
+      "height": 4539,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Old_bottle_with_a_snake.jpg/500px-Old_bottle_with_a_snake.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "thumbwidth": 500,
+      "thumbheight": 510,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a0/Old_bottle_with_a_snake.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Old_bottle_with_a_snake.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/2000",
+      "extmetadata": {
+       "Artist": {
+        "value": "Mer",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "Public domain",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "Copyrighted": {
+        "value": "False",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "License": {
+        "value": "pd",
+        "source": "commons-templates",
+        "hidden": ""
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ],
+    "templates": [
+     {
+      "ns": 10,
+      "title": "Template:Art Photo"
+     },
+     {
+      "ns": 10,
+      "title": "Template:Cc-by-sa-layout"
+     }
+    ]
+   },
+   {
+    "pageid": 2001,
+    "ns": 6,
+    "title": "File:Soap advertisement, the name is asked for.jpg",
+    "index": 2,
+    "imagerepository": "local",
+    "imageinfo": [
+     {
+      "size": 17870080,
+      "width": 3892,
+      "height": 5814,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Soap_advertisement,_the_name_is_asked_for.jpg/500px-Soap_advertisement,_the_name_is_asked_for.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "thumbwidth": 353,
+      "thumbheight": 528,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a0/Soap_advertisement,_the_name_is_asked_for.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Soap_advertisement,_the_name_is_asked_for.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/2001",
+      "extmetadata": {
+       "Artist": {
+        "value": "Las",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "Public domain",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "Copyrighted": {
+        "value": "False",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "License": {
+        "value": "pd",
+        "source": "commons-templates",
+        "hidden": ""
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ],
+    "templates": [
+     {
+      "ns": 10,
+      "title": "Template:Attribution only license"
+     }
+    ]
+   },
+   {
+    "pageid": 2002,
+    "ns": 6,
+    "title": "File:Soap advertisement.jpg",
+    "index": 3,
+    "imagerepository": "local",
+    "imageinfo": [
+     {
+      "size": 202570,
+      "width": 960,
+      "height": 1405,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Soap_advertisement.jpg/500px-Soap_advertisement.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "thumbwidth": 361,
+      "thumbheight": 528,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a0/Soap_advertisement.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Soap_advertisement.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/2002",
+      "extmetadata": {
+       "Artist": {
+        "value": "Raz",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "Public domain",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "Copyrighted": {
+        "value": "False",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "License": {
+        "value": "pd",
+        "source": "commons-templates",
+        "hidden": ""
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ]
+   },
+   {
+    "pageid": 2003,
+    "ns": 6,
+    "title": "File:Tea glass, given away.jpg",
+    "index": 4,
+    "imagerepository": "local",
+    "imageinfo": [
+     {
+      "size": 4467444,
+      "width": 2736,
+      "height": 3648,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Tea_glass,_given_away.jpg/500px-Tea_glass,_given_away.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "thumbwidth": 396,
+      "thumbheight": 528,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a0/Tea_glass,_given_away.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Tea_glass,_given_away.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/2003",
+      "extmetadata": {
+       "Artist": {
+        "value": "Las",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "Public domain",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "Copyrighted": {
+        "value": "False",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "License": {
+        "value": "pd",
+        "source": "commons-templates",
+        "hidden": ""
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ],
+    "templates": [
+     {
+      "ns": 10,
+      "title": "Template:PD-self"
+     }
+    ]
+   }
+  ]
+ }
+}

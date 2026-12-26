@@ -73,7 +73,8 @@ Qasa ERP keeps the books of an Iraqi company the way its finance department alre
 
 </div>
 
-> **Status: Release 1 in progress.** See the [progress list](#release-1-progress). The [live demo](https://qasaerp.com/demo/)
+> **Status: released**, in the Microsoft Store and under [Releases](https://github.com/meroxis/qasa-erp/releases). What is
+> done and what is still to come is in the [list below](#release-1-progress). The [live demo](https://qasaerp.com/demo/)
 > runs entirely in your browser with a sample company: nothing is sent to a server, and a reload starts it afresh.
 
 ## Install
@@ -253,8 +254,12 @@ server: **Settings → Company database → Move the company to a database serve
 
 ## Plans
 
-Free is the complete accounting product for one company on one PC, with no time limit. Starter, Pro and Business add
-what a growing company needs, and the app shows the full comparison, with the price of a year of each plan, under
+Free is the complete accounting product for one company on one PC, with no time limit. After the free month the
+official Windows app asks a Free company to register its PC once on my.qasaerp.com (free, with a Google account or an
+email address, and never online again for it; a PC without internet is registered with a phone). A company that already
+had its books in Qasa when it updates to 2.0.3 has 30 days for it. Past that day, and until the PC is registered, the
+company can be viewed, printed, exported and backed up, but nothing new can be entered; nothing is deleted. Starter, Pro
+and Business add what a growing company needs, and the app shows the full comparison, with the price of a year of each plan, under
 **Plan & license**. Starter is Pro for a small office: 2 users and 1 company, with every Pro feature except Qasa Relay
 and the cloud backup.
 
@@ -298,9 +303,12 @@ Microsoft Store; a key from the portal works the same in the Store version and t
   GitHub Actions on every push (see the Tests badge).
 - **Your data stays with you:** the Windows app keeps the company file on your PC and works without internet (or, on
   Business, on your own MariaDB or MySQL server); the demo runs entirely in your browser. On its own the app goes
-  online only to check for updates, to activate and check a license, and for a daily usage ping (installation number,
-  version, plan and counts; never the license number, so it is never linked to a license) that can be switched off in
-  Settings. The
+  online only to check for updates, to activate and check a license, to register the PC for the Free plan (once: a
+  hashed id of the PC and the app's version, while its window waits), and for a daily usage ping (installation number,
+  version, plan and counts; never the license number, so it is never linked to a license or to that registration) that
+  can be switched off in Settings. Pictures for your items are looked up only once an admin switches it on: the
+  barcode number goes to Open Food Facts and its sister databases, and for a search by name the words in the search box
+  go to Wikimedia Commons and Openverse ([what is sent](docs/product-lookup.md)). The
   books leave the PC only when you choose it: an encrypted cloud backup, the office network, Qasa Relay or the website
   API (items, prices, stock, customers and orders shared with your own website).
 - **Books that can't be rewritten:** the database refuses edits to posted vouchers, invoices and stock moves, and

@@ -132,6 +132,24 @@ describe('the connect window', () => {
     expect(doc.focused).toBe(buttons(first!)[0]);
   });
 
+  it('has one main button at most, in the app’s green: the only office to go back to, none among several, the form’s own while it is open', async () => {
+    const main = () => rows().map((li) => buttons(li).map((b) => b.className));
+    await openPage('en', { offices: views });
+    expect(main()).toEqual([['', ''], ['', '']]);
+    await openPage('en', { offices: [views[0]!] });
+    expect(main()).toEqual([['primary', '']]);
+    // connected to one now: the other is the only one to go to
+    await openPage('en', { offices: [{ ...views[0]!, current: true }, views[1]!] });
+    expect(main()).toEqual([[''], ['primary', '']]);
+    // the same green as the app's main button, here and in the window for a forgotten password
+    const go = /--go: (#[0-9A-F]{6});/.exec(readFileSync(new URL('../../web/src/styles.css', import.meta.url), 'utf8'))![1]!;
+    for (const page of [html, readFileSync(new URL('./recover.html', import.meta.url), 'utf8')]) {
+      expect(page).toContain(`--go: ${go};`);
+      expect(page).toContain('button.primary { background: var(--go); border-color: var(--go); color: #fff; }');
+    }
+    expect(html).toContain('.saved:has(+ .pairing[open]) button.primary { background: #fff; border-color: var(--line); color: var(--ink); }');
+  });
+
   it('is right to left in Arabic and Kurdish, with the addresses and dates left to right', async () => {
     for (const lang of ['ar', 'ku']) {
       const { document } = await openPage(lang, { offices: views });

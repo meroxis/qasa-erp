@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { useI18n } from '../i18n.ts';
 import { href } from '../router.ts';
 import { Icon } from '../components.tsx';
-import { outboxClient, type OutboxState } from './outbox.ts';
+import { madeBy, outboxClient, outboxWho, type OutboxState } from './outbox.ts';
+import { refusalMessages } from './outbox-refusal.tsx';
 
 /**
  * The window's outbox as it is now (null: this PC keeps none: the office server PC itself, a browser, the demo).
@@ -53,6 +54,10 @@ export function OutboxBanner({ page }: { page: string }) {
   if (!state) return null;
   const notice = outboxNotice(state);
   const { refused } = outboxCounts(state);
+  // 2.0.3: which receipts, and why when it is one; only to those who see it on the list (its cashier, an admin)
+  const who = outboxWho();
+  const named = state.entries.filter((e) => e.state === 'refused' && e.reference && (who?.admin || madeBy(e, who)));
+  const one = refused === 1 ? named[0] : undefined;
   const onList = page === 'outbox';
   const link = onList ? null : <a href={href('outbox')}>{t('ob_open')}</a>;
   return (
@@ -74,7 +79,12 @@ export function OutboxBanner({ page }: { page: string }) {
       {refused > 0 && (
         <div className="alert bad outbox-banner no-print" role="alert">
           <Icon name="inbox" size={16} />
-          <span>{t('ob_bannerRefused', { n: i18n.int(refused) })}</span>
+          {one ? <span>{t('ob_bannerRefusedOne', { r: `\u2066${one.reference}\u2069`, w: refusalMessages(one, i18n).join(' ') })}</span> : (
+            <span>
+              {t('ob_bannerRefused', { n: i18n.int(refused) })}
+              {named.length > 0 && <> {t('ob_bannerRefusedList', { r: named.slice(0, 5).map((e) => `\u2066${e.reference}\u2069`).join(i18n.lang === 'en' ? ', ' : '، ') + (named.length > 5 ? '…' : '') })}</>}
+            </span>
+          )}
           {link}
         </div>
       )}

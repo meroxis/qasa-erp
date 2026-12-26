@@ -319,22 +319,42 @@ function salesOf(db: Db, shiftId: string): { sales: Money; cash: Money; count: n
 }
 
 /**
+ * A line's account (entry_lines `l`), written so that the lines are found by their entry (a few lines) and then kept
+ * to the safe's. Written as the bare column, the database could look the other way round: every line the safe ever
+ * had, to find one entry's. On a company with 100,000 sales that was 20 ms for each return a shift paid, and 40 ms
+ * once a shift had paid one supplier or expense, at every till sale after it (bench). The account is never empty
+ * (NOT NULL), so the lines and their sums are the same.
+ */
+const ON_SAFE = "COALESCE(l.account_code, '')";
+
+/**
  * Cash paid back from the shift's safe while it was open: posted cash sales returns from that safe, made between the
  * opening and the closing (or now). That money left the drawer, so it is not expected at closing. Two registers can
  * be open on the same safe at once; a refund then counts in one shift only, the newest one opened on that safe before
  * it and still open when it was paid, so the same money is never taken off two drawers.
  */
 function refundsOf(db: Db, row: ShiftRow): Money {
-  const [where, params] = shiftReturnsWhere(row);
   // what left the drawer: the returns' credits to its safe (points and gift vouchers given back never do, and a sale
-  // rounded down pays back the rounded cash)
-  const rows = db.prepare(`SELECT i.currency AS currency, COALESCE(SUM(l.credit - l.debit), 0) AS total
-                           FROM invoices i JOIN entry_lines l ON l.entry_id = i.entry_id AND l.account_code = i.cash_account
-                           WHERE ${where}
+  // rounded down pays back the rounded cash).
+  // The returns of shiftReturnsWhere, read as its two halves, which share no return: the ones kept for this shift
+  // (found by the shift), and the ones kept for no shift, by the safe and the time they were posted. Asked in one
+  // question ("this OR that"), the database read every invoice the company ever made, at every till sale (bench: 15
+  // tills on 100,000 sales).
+  const paid = "i.kind = 'sale_return' AND i.status = 'posted' AND i.payment = 'cash'";
+  const [window, params] = inShiftWindow(row, 'i.posted_at');
+  const kept = db.prepare(`SELECT i.currency AS currency, COALESCE(SUM(l.credit - l.debit), 0) AS total
+                           FROM pos_shift_refunds f CROSS JOIN invoices i ON i.id = f.invoice_id
+                             JOIN entry_lines l ON l.entry_id = i.entry_id AND ${ON_SAFE} = i.cash_account
+                           WHERE f.shift_id = ? AND ${paid}
                            GROUP BY i.currency`)
+    .all(row.id) as { currency: CurrencyCode; total: number }[];
+  const others = db.prepare(`SELECT i.currency AS currency, COALESCE(SUM(l.credit - l.debit), 0) AS total
+                             FROM invoices i JOIN entry_lines l ON l.entry_id = i.entry_id AND ${ON_SAFE} = i.cash_account
+                             WHERE ${paid} AND NOT EXISTS (SELECT 1 FROM pos_shift_refunds f WHERE f.invoice_id = i.id) AND ${window}
+                             GROUP BY i.currency`)
     .all(...params) as { currency: CurrencyCode; total: number }[];
   const refunds = zero();
-  for (const r of rows) refunds[r.currency] = Number(r.total);
+  for (const r of [...kept, ...others]) refunds[r.currency] = (refunds[r.currency] ?? 0) + Number(r.total);
   return refunds;
 }
 
@@ -407,7 +427,7 @@ function otherCashOf(db: Db, row: ShiftRow): Money {
 function giftPaidBackOf(db: Db, row: ShiftRow): number {
   const r = db.prepare(`SELECT COALESCE(SUM(l.credit - l.debit), 0) AS total
                         FROM gift_vouchers v JOIN gift_voucher_moves m ON m.voucher_id = v.id AND m.kind = 'cancelled'
-                          JOIN entry_lines l ON l.entry_id = v.cancel_entry_id AND l.account_code = ?
+                          JOIN entry_lines l ON l.entry_id = v.cancel_entry_id AND ${ON_SAFE} = ?
                         WHERE v.status = 'cancelled' AND m.created_at >= ? ${row.closed_at ? 'AND m.created_at <= ?' : ''}
                           AND NOT EXISTS (SELECT 1 FROM pos_shifts o WHERE o.cash_account = ? AND o.id <> ? AND o.opened_at > ? AND o.opened_at <= m.created_at
                                             AND (o.closed_at IS NULL OR o.closed_at >= m.created_at))
@@ -474,7 +494,8 @@ function cashMovesOf(db: Db, row: ShiftRow): CashMoves {
   const amounts = new Map<string, number>();
   for (let i = 0; i < kept.length; i += IN_CHUNK) {
     const chunk = kept.slice(i, i + IN_CHUNK).map((e) => e.id);
-    for (const l of db.prepare(`SELECT entry_id, debit, credit FROM entry_lines WHERE account_code = ? AND entry_id IN (${chunk.map(() => '?').join(', ')})`)
+    // (found by their entries, then kept to the safe: see ON_SAFE)
+    for (const l of db.prepare(`SELECT l.entry_id, l.debit, l.credit FROM entry_lines l WHERE ${ON_SAFE} = ? AND l.entry_id IN (${chunk.map(() => '?').join(', ')})`)
       .all(row.cash_account, ...chunk) as { entry_id: string; debit: number; credit: number }[]) {
       amounts.set(l.entry_id, (amounts.get(l.entry_id) ?? 0) + Number(l.debit) - Number(l.credit));
     }

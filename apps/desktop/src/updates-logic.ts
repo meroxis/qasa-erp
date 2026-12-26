@@ -1,7 +1,9 @@
 /**
- * The update rules, apart from Electron so they can be tested: which releases a copy may take (stable or beta), and the
- * release notes as plain text. main.ts applies them to electron-updater.
+ * The update rules, apart from Electron so they can be tested: which releases a copy may take (stable or beta), whether
+ * a release asks this copy to update (minimumVersion), and the release notes as plain text. main.ts applies them to
+ * electron-updater.
  */
+import { compareVersions, isVersion } from '@qasa/core';
 
 export type UpdateChannel = 'stable' | 'beta';
 
@@ -25,6 +27,21 @@ export interface UpdateState {
   lastChecked: string | null;
   /** the last check's error code, when status is 'error' */
   error: string | null;
+  /** the version found asks every copy as old as this one to update (requiredUpdate): the bar then has no "Later" */
+  required?: boolean;
+}
+
+/**
+ * The rule a release can carry (2.0.3): the line "minimumVersion: X.Y.Z" in its own latest.yml, which electron-updater
+ * hands over with the rest of the file. True only when this copy is older than it and the version offered is not: a rule
+ * never asks for something the same file doesn't bring. No line, a wrong one, no internet: no rule. It changes what the
+ * bar says and nothing else; the app sells and starts as before (docs/releasing.md, "Requiring an update").
+ */
+export function requiredUpdate(info: unknown, current: unknown): boolean {
+  if (!info || typeof info !== 'object') return false;
+  const { version, minimumVersion } = info as { version?: unknown; minimumVersion?: unknown };
+  return isVersion(version) && isVersion(minimumVersion) && isVersion(current)
+    && compareVersions(version, minimumVersion) >= 0 && compareVersions(current, minimumVersion) < 0;
 }
 
 /** A version with a pre-release part (1.0.0-beta.2) is a beta. */

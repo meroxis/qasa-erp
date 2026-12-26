@@ -4,6 +4,7 @@ import { api, request, type PlanStatus } from '../api.ts';
 import { ErrorBox, Icon, useBuildHas, useData, useToast } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { AgreeLine } from '../industry/LegalPanel.tsx';
+import { FreeRegistrationCard } from '../industry/FreeRegistration.tsx';
 
 const demo = import.meta.env.MODE === 'demo';
 const CONTACT = 'mailto:info@qasaerp.com?subject=' + encodeURIComponent('Qasa ERP Starter / Pro / Business');
@@ -203,6 +204,7 @@ export function Plans() {
   const license = plan.license;
   const planName = (id: string) => t(`plan_${id}` as Key);
 
+  const registerFirst = !demo && ['notice', 'due'].includes(plan.freeRegistration?.state ?? '');
   return (
     <div className="stack" style={{ maxWidth: 1000 }}>
       <div className="card pad stack">
@@ -248,7 +250,8 @@ export function Plans() {
 
         <div className="row">
           {plan.trialAvailable && (
-            <button type="button" className="btn primary" disabled={busy} onClick={() => void act(() => api.startTrial(), t('trialStarted'))}>
+            /* one green button: while this PC waits for its registration, that is it */
+            <button type="button" className={'btn' + (registerFirst ? '' : ' primary')} disabled={busy} onClick={() => void act(() => api.startTrial(), t('trialStarted'))}>
               <Icon name="star" size={16} />{t('startTrial', { n: TRIAL_DAYS })}
             </button>
           )}
@@ -266,6 +269,9 @@ export function Plans() {
         {plan.trialAvailable && <p className="muted small" style={{ margin: 0 }}>{t('trialHelp')}</p>}
         <ErrorBox error={error} />
       </div>
+
+      {/* the Free plan's registration of this PC (the official Windows app): any time, and needed after the free month */}
+      {!demo && <FreeRegistrationCard />}
 
       <div className="card pad stack">
         <h2>{t('activateTitle')}</h2>

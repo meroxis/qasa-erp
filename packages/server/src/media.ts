@@ -14,7 +14,7 @@ import { createParty } from './parties.ts';
 import { createStockDoc } from './stock-docs.ts';
 import { createJournalEntry } from './journal.ts';
 import { createAccount, loadAccounts } from './accounts.ts';
-import { isProductSource, PRODUCT_IMAGE_LICENCE, type Account, type ProductSource } from '@qasa/core';
+import { isPictureSource, isProductSource, pictureCredit, PRODUCT_IMAGE_LICENCE, type Account, type PictureOrigin, type ProductSource } from '@qasa/core';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 import type { Actor } from './auth.ts';
 
@@ -70,18 +70,45 @@ export function toBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Where a picture came from when it is not the shop's own (2.0): one of the open product databases, the licence it is
- * under and the product's page there. Kept with the picture so the credit the licence asks for can be shown wherever
- * the picture is shown to the public, and dropped as soon as the picture is replaced or removed.
+ * Where a picture came from when it is not the shop's own (2.0): one of the open product databases or (2.0.3) a free
+ * picture library, the licence it is under, its page there and, for a library, who made it. Kept with the picture so
+ * the credit the licence asks for can be shown wherever the picture is shown to the public, and dropped as soon as the
+ * picture is replaced or removed.
  */
-export interface ItemImageSource { source: ProductSource; licence: string; url: string }
+export type ItemImageSource = PictureOrigin;
+
+/**
+ * The author is kept in the picture's address, after a "#": "https://…/File:Tea.jpg#author=Mer". The table has no
+ * column of its own for it, and a new one would mean a new version of the company file that 2.0.2 could not open. The
+ * part after a "#" is never sent to a site, so the address still opens the same page, in 2.0.2 too; it is written in
+ * plain ASCII (percent-encoded), so it is the same in SQLite and in MariaDB's TEXT; and it goes wherever the row goes:
+ * a backup, a copy, the move to a database server. An older app that replaces or removes the picture drops the row,
+ * and the author with it.
+ */
+const AUTHOR_MARK = '#author=';
+export const withAuthor = (url: string, author: string | undefined): string => {
+  const page = url.split('#')[0]!;
+  return author ? `${page}${AUTHOR_MARK}${encodeURIComponent(author)}` : page;
+};
+export function splitAuthor(kept: string): { url: string; author?: string } {
+  const at = kept.indexOf(AUTHOR_MARK);
+  if (at < 0) return { url: kept };
+  let author = '';
+  try { author = decodeURIComponent(kept.slice(at + AUTHOR_MARK.length)).trim(); } catch { /* not written by the app: no author */ }
+  return { url: kept.slice(0, at), ...(author ? { author } : {}) };
+}
 
 export interface ItemImageView { itemId: string; mime: ImageMime; data: string; updatedAt: string; source?: ItemImageSource }
 
-/** The picture's source, or null when it is the shop's own (or the row says something this app does not know). */
+interface SourceRow { source: string; licence: string; url: string }
+/** A row of item_image_sources as the app uses it; null when it says something this app does not know. */
+export const originOf = (row: SourceRow): ItemImageSource | null =>
+  (isPictureSource(row.source) ? { source: row.source, licence: row.licence, ...splitAuthor(row.url) } : null);
+
+/** The picture's source, or null when it is the shop's own. */
 export function itemImageSource(db: Db, itemId: string): ItemImageSource | null {
-  const row = db.prepare('SELECT source, licence, url FROM item_image_sources WHERE item_id = ?').get(itemId) as { source: string; licence: string; url: string } | undefined;
-  return row && isProductSource(row.source) ? { source: row.source, licence: row.licence, url: row.url } : null;
+  const row = db.prepare('SELECT source, licence, url FROM item_image_sources WHERE item_id = ?').get(itemId) as unknown as SourceRow | undefined;
+  return row ? originOf(row) : null;
 }
 
 /**
@@ -93,6 +120,14 @@ export function lookedUpSource(db: Db, barcode: string): ItemImageSource | null 
   const row = db.prepare('SELECT source, page_url FROM product_lookups WHERE barcode = ? AND found = 1 AND image_url IS NOT NULL').get(barcode.trim()) as
     { source: string | null; page_url: string | null } | undefined;
   return row && isProductSource(row.source) && row.page_url ? { source: row.source, licence: PRODUCT_IMAGE_LICENCE, url: row.page_url } : null;
+}
+
+/** What a list of pictures says of where one came from: the product database's name, or the library picture's credit. */
+export function creditOf(origin: ItemImageSource | null): { source?: ProductSource; credit?: string } {
+  if (!origin) return {};
+  if (isProductSource(origin.source)) return { source: origin.source };
+  const credit = pictureCredit(origin);
+  return credit ? { credit } : {};
 }
 
 function itemExists(db: Db, id: string): boolean {
@@ -107,21 +142,25 @@ export function getItemImage(db: Db, itemId: string): ItemImageView {
   return { itemId, mime: row.mime, data: toBase64(new Uint8Array(row.data)), updatedAt: row.updated_at, ...(source ? { source } : {}) };
 }
 
-/** Which items have a picture, and since when (the page asks for a picture only when there is one). */
-export function listItemImages(db: Db): { itemId: string; updatedAt: string; source?: ProductSource }[] {
-  const sources = new Map((db.prepare('SELECT item_id, source FROM item_image_sources').all() as { item_id: string; source: string }[]).map((r) => [r.item_id, r.source]));
+/**
+ * Which items have a picture, and since when (the page asks for a picture only when there is one). Not the shop's own:
+ * `source` names the open product database it came from, `credit` is the author and licence of a library's picture.
+ */
+export function listItemImages(db: Db): { itemId: string; updatedAt: string; source?: ProductSource; credit?: string }[] {
+  const sources = new Map((db.prepare('SELECT item_id, source, licence, url FROM item_image_sources').all() as unknown as (SourceRow & { item_id: string })[]).map((r) => [r.item_id, r]));
   return (db.prepare('SELECT item_id, updated_at FROM item_images ORDER BY item_id').all() as { item_id: string; updated_at: string }[])
     .map((r) => {
-      const source = sources.get(r.item_id);
-      return { itemId: r.item_id, updatedAt: r.updated_at, ...(isProductSource(source) ? { source } : {}) };
+      const from = sources.get(r.item_id);
+      return { itemId: r.item_id, updatedAt: r.updated_at, ...(from ? creditOf(originOf(from)) : {}) };
     });
 }
 
 /**
  * Saves an item's picture in place of the one it has. `source`: where it came from when it is not the shop's own; a
- * picture saved without one (a photo, a file) drops the source of the picture before it.
+ * picture saved without one (a photo, a file) drops the source of the picture before it. `onlyIfNone`: refused when the
+ * item has a picture by now (someone else gave it one meanwhile), so nobody's picture is replaced without being asked.
  */
-export function setItemImage(db: Db, itemId: string, base64: string, user: string, source: ItemImageSource | null = null): { itemId: string; mime: ImageMime; bytes: number; updatedAt: string; source?: ItemImageSource } {
+export function setItemImage(db: Db, itemId: string, base64: string, user: string, source: ItemImageSource | null = null, onlyIfNone = false): { itemId: string; mime: ImageMime; bytes: number; updatedAt: string; source?: ItemImageSource } {
   if (!itemExists(db, itemId)) throw notFound('item');
   const bytes = fromBase64(base64);
   if (!bytes || bytes.length === 0) throw invalid([{ code: 'md_image_invalid' }]);
@@ -130,12 +169,13 @@ export function setItemImage(db: Db, itemId: string, base64: string, user: strin
   if (!mime) throw invalid([{ code: 'md_image_invalid' }]);
   const now = new Date().toISOString();
   transaction(db, () => {
+    if (onlyIfNone && db.prepare('SELECT 1 FROM item_images WHERE item_id = ?').get(itemId)) throw conflict('picture_there');
     // delete + insert works the same on SQLite and MariaDB/MySQL (no upsert syntax to tell apart)
     db.prepare('DELETE FROM item_images WHERE item_id = ?').run(itemId);
     // the picture's hash tells an online shop when it changed (no need to download it to compare)
     db.prepare('INSERT INTO item_images (item_id, mime, data, updated_at, sha256) VALUES (?, ?, ?, ?, ?)').run(itemId, mime, bytes, now, imageSha256(bytes));
     db.prepare('DELETE FROM item_image_sources WHERE item_id = ?').run(itemId);
-    if (source) db.prepare('INSERT INTO item_image_sources (item_id, source, licence, url, created_at) VALUES (?, ?, ?, ?, ?)').run(itemId, source.source, source.licence, source.url, now);
+    if (source) db.prepare('INSERT INTO item_image_sources (item_id, source, licence, url, created_at) VALUES (?, ?, ?, ?, ?)').run(itemId, source.source, source.licence, withAuthor(source.url, source.author), now);
     db.prepare('UPDATE items SET updated_at = ? WHERE id = ?').run(now, itemId);
     audit(db, user, 'update', 'item_image', itemId, { mime, bytes: bytes.length, ...(source ? { source: source.source } : {}) });
   });
@@ -865,8 +905,11 @@ export const mediaApi: ApiExtension = {
         handler: async (req) => {
           // lookupBarcode (2.0, optional: older apps send none): the picture is the one the open product databases
           // have for that barcode, as this server looked it up; its credit is what the lookup kept, never the client's
-          const body = parse(z.object({ data: z.string().min(1).max(Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 200), lookupBarcode: z.string().min(8).max(14).regex(/^\d+$/).optional() }), req.body);
-          return setItemImage(db, parse(idParam, req.params).id, body.data, actor(req).name, body.lookupBarcode ? lookedUpSource(db, body.lookupBarcode) : null);
+          // onlyIfNone (2.0.3): the photo or file is for an item without a picture, never in place of one
+          const body = parse(z.object({
+            data: z.string().min(1).max(Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 200), lookupBarcode: z.string().min(8).max(14).regex(/^\d+$/).optional(), onlyIfNone: z.boolean().optional()
+          }), req.body);
+          return setItemImage(db, parse(idParam, req.params).id, body.data, actor(req).name, body.lookupBarcode ? lookedUpSource(db, body.lookupBarcode) : null, body.onlyIfNone === true);
         }
       },
       {

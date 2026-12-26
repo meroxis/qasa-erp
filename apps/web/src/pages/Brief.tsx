@@ -3,6 +3,7 @@ import { addDays, todayIso } from '@qasa/core';
 import { briefApi, type AgingRowView, type BriefView, type Money2 } from '../industry/brief-api.ts';
 import { Amount, amountTextOf, DINAR_ONLY, DualNote, DualRateHint, OwedTotal, useAmountText, type AmountText } from '../Amount.tsx';
 import { ErrorBox, Icon, Modal, useLoad, useMay, usePageNav, useToast } from '../components.tsx';
+import type { Tone } from '../tones.ts';
 import { useI18n, type I18n } from '../i18n.ts';
 import { href } from '../router.ts';
 import { copyText, openWhatsApp, whatsappNumber, whatsappUrl } from '../share.ts';
@@ -75,22 +76,22 @@ export function briefText(i18n: I18n, b: BriefView, text: AmountText = amountTex
   return lines.join('\n');
 }
 
-export function Stat({ label, value, sub, color, icon }: { label: string; value: ReactNode; sub?: ReactNode; color?: string; icon: string }) {
+export function Stat({ label, value, sub, color, icon, tone }: { label: string; value: ReactNode; sub?: ReactNode; color?: string; icon: string; tone?: Tone }) {
   return (
     <div className="card pad tile">
-      <div className="label"><span className="ico"><Icon name={icon} size={18} /></span>{label}</div>
+      <div className="label"><span className="ico"><Icon name={icon} size={18} tone={tone} /></span>{label}</div>
       <div className="value num" style={color ? { color } : undefined}>{value}</div>
       {sub && <div className="small muted" style={{ marginTop: 4 }}>{sub}</div>}
     </div>
   );
 }
 
-export function Section({ title, icon, children, empty, action }: { title: string; icon: string; children: ReactNode; empty?: boolean; action?: ReactNode }) {
+export function Section({ title, icon, tone, children, empty, action }: { title: string; icon: string; tone?: Tone; children: ReactNode; empty?: boolean; action?: ReactNode }) {
   const { t } = useI18n();
   return (
     <section className="card" style={{ breakInside: 'avoid' }}>
       <div className="card-head">
-        <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name={icon} size={18} />{title}</h2>
+        <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name={icon} size={18} tone={tone} />{title}</h2>
         <span className="spacer" />
         {action}
       </div>
@@ -139,8 +140,8 @@ export function Brief() {
           <span>{t('date')}</span>
           <input className="input" type="date" value={date} max={todayIso()} onChange={(e) => e.target.value && setDate(e.target.value)} />
         </label>
-        <button type="button" className="btn ghost" onClick={() => setDate(addDays(date, -1))} aria-label={t('br_prevDay')}><Icon name="chevron" size={16} className="flip" /></button>
-        <button type="button" className="btn ghost" onClick={() => setDate(addDays(date, 1))} disabled={date >= todayIso()} aria-label={t('br_nextDay')}><Icon name="chevron" size={16} /></button>
+        <button type="button" className="btn ghost" onClick={() => setDate(addDays(date, -1))} aria-label={t('br_prevDay')}><Icon name="chevron" size={16} className="flip-back" /></button>
+        <button type="button" className="btn ghost" onClick={() => setDate(addDays(date, 1))} disabled={date >= todayIso()} aria-label={t('br_nextDay')}><Icon name="chevron" size={16} className="flip" /></button>
         <span className="spacer" />
         <a className="btn" href={href('day-close')} title={t('dc_open')}><Icon name="check" size={16} />{t('dc_title')}</a>
         {(canSetPhone || hasPhone) && <button type="button" className="btn primary" onClick={send} disabled={!b}><Icon name="mail" size={16} />{t('br_sendWhatsApp')}</button>}
@@ -164,15 +165,15 @@ export function Brief() {
                 {t('br_invoicesCount', { n: i18n.int(b.sales.invoices) })}
                 {pct !== null && <> · <span style={{ color: pct >= 0 ? good : bad, fontWeight: 600 }}>{pct >= 0 ? '▲' : '▼'} {i18n.int(Math.abs(pct))}%</span> {t('br_vsLastWeek')}</>}
               </>} />
-            {b.cash && <Stat icon="wallet" label={t('br_cashNow')} value={<Amount value={b.cash.total} date={b.date} />} sub={t('br_cashAccounts', { n: i18n.int(b.cash.accounts.length) })} />}
+            {b.cash && <Stat icon="wallet" tone="violet" label={t('br_cashNow')} value={<Amount value={b.cash.total} date={b.date} />} sub={t('br_cashAccounts', { n: i18n.int(b.cash.accounts.length) })} />}
             {b.flow && <Stat icon="plus" label={t('br_moneyIn')} value={<Amount value={b.flow.in} date={b.date} />} color={good} sub={<>{t('br_moneyOut')}: <Amount value={b.flow.out} date={b.date} inline /></>} />}
-            <Stat icon="chart" label={t('br_salesMonth')} value={<Amount value={b.sales.month} date={b.date} />} sub={<>{t('br_receivables')}: <OwedTotal owed={b.receivablesOwed} book={b.receivables} date={b.date} inline /></>} />
+            <Stat icon="chart" tone="green" label={t('br_salesMonth')} value={<Amount value={b.sales.month} date={b.date} />} sub={<>{t('br_receivables')}: <OwedTotal owed={b.receivablesOwed} book={b.receivables} date={b.date} inline /></>} />
           </div>
           <DualRateHint date={b.date} />
 
           <div className="grid-2" style={{ alignItems: 'start' }}>
             {b.cash && (
-              <Section title={t('br_cashByAccount')} icon="wallet" empty={!b.cash.accounts.length}>
+              <Section title={t('br_cashByAccount')} icon="wallet" tone="violet" empty={!b.cash.accounts.length}>
                 <ul style={listStyle}>
                   {b.cash.accounts.map((a) => (
                     <li key={a.code} style={itemStyle}>

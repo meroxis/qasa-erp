@@ -3,15 +3,19 @@ export {
   SCHEMA_VERSION, initDatabase, transaction, type Db, type DbStatement, type SqlParam, type SqlValue
 } from './db.ts';
 export { copyCompany, CopyError, type CopySummary } from './db-copy.ts';
+// a backup made beside the server, so the tills go on selling while it copies and checks (snapshot.ts)
+export { fileFactsBeside, snapshotCompanyFile, type FileFacts } from './snapshot.ts';
 export { MYSQL_TRIGGERS } from './schema-mysql.ts';
-export { answeredActor, buildApp, changesRecords, configureViewOnly, registeredRoutes, VIEW_ONLY_ALLOWED } from './app.ts';
+export { answeredActor, buildApp, changesRecords, configureViewOnly, registeredRoutes, VIEW_ONLY_ALLOWED, type ViewOnlyReason } from './app.ts';
+export { freeRegistrationViewOnly, readFreeRegistration, type FreeRegistrationStatus } from './free-registration.ts';
+export { FREE_REGISTRATION_CLOCK_GRACE_DAYS, notePortalTime, saveFreeRegistrationDays, USE_DAY_RUN_MS } from './free-registration-days.ts';
 // for the Pro module: who is asking, the plan, settings, the audit log, and routes of its own (ApiExtension)
 export { ApiReply, requestActor, type ApiExtension, type ApiRequest, type HttpMethod, type Route } from './routes.ts';
 export { adminUsernames, auditUnconfirmedReset, recoverAdminWithCode, resetAdminOnThisPc, SESSION_COOKIE, signInRequired, type Actor, type Permission } from './auth.ts';
 export { planStatus, readLicenseKey } from './license.ts';
 export { configureLicensing, keyHash, licensingToday, machineId, noteFirstStart, noteFirstStartBeforeCarry, readActivationToken } from './activation.ts';
 export { getSettings, readSetting, writeSetting } from './settings.ts';
-export { audit } from './audit.ts';
+export { audit, lastBookChange } from './audit.ts';
 export { onceOnly } from './idempotency.ts';
 export { allowCardPaymentsForTests } from './pos.ts';
 export { bulkFinished, configureProductLookup, lookupProduct, lookupSettings, resetProductLookup, type ProductLookupResult } from './product-lookup.ts';
@@ -39,3 +43,5 @@ export { configureVerifyKeyVault, type SecretVault } from './verify.ts';
 export { checkStartOver, companyNames, confirmsCompany, parseStartOverRequest, type StartOverRequest } from './start-over.ts';
 // 2.0.2, for the Pro module: text search inside SQL that folds letters as every other search does
 export { foldedLike, foldedSql, likeFolded } from './search-sql.ts';
+// 2.0.3, for the Pro module: where an item's picture came from, for the website API's credit
+export { originOf, setItemImage, type ItemImageSource } from './media.ts';

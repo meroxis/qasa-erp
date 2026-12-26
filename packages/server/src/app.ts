@@ -75,14 +75,18 @@ export const MODULE_ROUTES: Readonly<Record<string, string>> = {
  * clientSource: names where a request really comes from when the address alone can't tell (Qasa Relay: every PC
  * arrives from 127.0.0.1, the relay knows each one's own address). Sign-in failures are counted per source.
  */
-let viewOnly: (() => boolean) | null = null;
+/** Why a company can only be viewed: `true` is the plan's company limit; a text is the error the refusal carries. */
+export type ViewOnlyReason = boolean | 'free_registration_required';
+let viewOnly: (() => ViewOnlyReason) | null = null;
 /**
- * The Windows app with several companies: a company past the plan's company limit opens to be viewed, not changed.
- * Asked at each change, so it follows the licence (a check-in that brings the plan back lifts it at once). Every server
- * built here refuses changes then (this PC's, the office network's, the phones'), with 409 company_view_only. Only the
- * requests listed in VIEW_ONLY_ALLOWED still pass.
+ * The Windows app: a company that opens to be viewed, not changed. Either it is past the plan's company limit
+ * (several companies on one PC), or the Free plan's registration of this PC is due (free-registration.ts; the first
+ * company too). Asked at each change, so it follows the licence and the registration (a check-in that brings the plan
+ * back, or the PC registered, lifts it at once). Every server built here refuses changes then (this PC's, the office
+ * network's, the phones'), with 409 company_view_only, or 409 free_registration_required when the check names that.
+ * Only the requests listed in VIEW_ONLY_ALLOWED still pass.
  */
-export function configureViewOnly(check: (() => boolean) | null): void {
+export function configureViewOnly(check: (() => ViewOnlyReason) | null): void {
   viewOnly = check;
 }
 /**
@@ -96,6 +100,10 @@ export const VIEW_ONLY_ALLOWED: ReadonlySet<string> = new Set([
   'POST /api/auth/login', 'POST /api/auth/logout', 'POST /api/auth/password',
   // the licence and the plan: how a company stops being view-only
   'POST /api/plan/license', 'DELETE /api/plan/license', 'POST /api/plan/trial', 'POST /api/plan/activate', 'POST /api/plan/check', 'POST /api/plan/deactivate',
+  // the Free plan's registration of this PC: started, asked for, stopped, or its document entered by hand
+  'POST /api/plan/free-registration/start', 'POST /api/plan/free-registration/claim', 'POST /api/plan/free-registration/cancel', 'POST /api/plan/free-registration/document',
+  // a till shift that was open when the company became view only is closed (counted, nothing sold): never left open
+  'POST /api/pos/shifts/:id/close',
   // the companies of this PC (the Windows app): another one made, renamed, opened, backed up
   'POST /api/companies', 'PUT /api/companies/:id', 'POST /api/companies/:id/open', 'POST /api/companies/:id/backup',
   // the usage setting (kept on this PC, not in the company)
@@ -151,7 +159,10 @@ export function buildApp(db: Db, options: {
     // judged by the route the request was matched to (what will really run), not by how its address was written:
     // an escaped or oddly written address reaches the same route (review of the fixes, finding 9)
     const route = (req as { routeOptions?: { url?: string } }).routeOptions?.url;
-    if (viewOnly && changesRecords(req.method, route ?? req.url) && viewOnly()) return reply.status(409).send({ error: 'company_view_only', details: null });
+    if (viewOnly && changesRecords(req.method, route ?? req.url)) {
+      const why = viewOnly();
+      if (why) return reply.status(409).send({ error: why === true ? 'company_view_only' : why, details: null });
+    }
   });
 
   /** Where a request comes from: this PC's own server only on plain http from this PC's own address. */

@@ -1,8 +1,14 @@
 // What the release ships and says: the build and workflow settings, the Store listing and the notices.
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { compareVersions } from '@qasa/core';
+// @ts-expect-error a plain .mjs module the release run starts
+import { minimumOf, withRule } from '../update-rule.mjs';
+import { requiredUpdate } from './updates-logic.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const read = (path: string) => readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
@@ -144,6 +150,79 @@ describe('the release workflow', () => {
       expect(uses.length, file).toBeGreaterThan(0);
       for (const [, action, ref] of uses) if (!action!.startsWith('actions/')) expect(ref, `${file}: ${action}`).toMatch(/^[0-9a-f]{40}$/);
     }
+  });
+});
+
+describe('the rule that asks older copies to update (update-rule.json)', () => {
+  const { version } = JSON.parse(read('apps/desktop/package.json')) as { version: string };
+  const rule = JSON.parse(read('apps/desktop/update-rule.json')) as Record<string, unknown>;
+  // as electron-builder writes it
+  const file = (v: string) => `version: ${v}\nfiles:\n  - url: Qasa-ERP-Setup-${v}.exe\n    sha512: AA==\n    size: 1\npath: Qasa-ERP-Setup-${v}.exe\nsha512: AA==\nreleaseDate: '2026-12-26T12:47:18.086Z'\n`;
+
+  it('is null or a version, never one newer than this release', () => {
+    expect(Object.keys(rule)).toEqual(['minimumVersion']);
+    if (rule.minimumVersion !== null) {
+      expect(rule.minimumVersion).toMatch(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
+      expect(compareVersions(rule.minimumVersion as string, version)).toBeLessThanOrEqual(0);
+    }
+  });
+
+  it('adds one line at the end of latest.yml, which the app reads back as the rule; null leaves the file alone', () => {
+    expect(withRule(file('2.0.5'), { minimumVersion: null }, '2.0.5')).toBe(file('2.0.5'));
+    const ruled = withRule(file('2.0.5'), { minimumVersion: '2.0.4' }, '2.0.5') as string;
+    expect(ruled).toBe(`${file('2.0.5')}minimumVersion: 2.0.4\n`);
+    expect(withRule(file('2.0.5').trimEnd(), { minimumVersion: '2.0.5' }, '2.0.5')).toMatch(/Z'\nminimumVersion: 2\.0\.5\n$/);
+    const line = /^minimumVersion: (.+)$/m.exec(ruled)![1];
+    expect(requiredUpdate({ version: '2.0.5', minimumVersion: line }, '2.0.3')).toBe(true);
+    expect(requiredUpdate({ version: '2.0.5', minimumVersion: line }, '2.0.4')).toBe(false);
+  });
+
+  it('stops the release for a wrong value, a version it doesn\'t bring, or a file that is not this release\'s', () => {
+    for (const minimumVersion of ['', '2.0', 'v2.0.4', '2.0.4-beta.1', '2.0.4\nfiles: []', '$(rm -rf .)', '2.0.4"; exit', 2, true, ['2.0.4'], { a: 1 }, undefined]) {
+      expect(() => minimumOf({ minimumVersion }, '2.0.5'), JSON.stringify(minimumVersion)).toThrow(/update rule/);
+    }
+    expect(() => minimumOf({ minimumVersion: '2.0.6' }, '2.0.5')).toThrow(/newer than this release/);
+    expect(() => minimumOf({ minimumVersion: '2.0.10' }, '2.0.9')).toThrow(/newer than this release/);
+    expect(minimumOf({ minimumVersion: '2.0.9' }, '2.0.10')).toBe('2.0.9');
+    for (const bad of [null, [], {}, { minimumVersion: null, force: true }]) expect(() => minimumOf(bad, '2.0.5'), JSON.stringify(bad)).toThrow(/update rule/);
+    // a beta carries no rule
+    expect(() => minimumOf({ minimumVersion: null }, '2.1.0-beta.1')).toThrow(/not a stable version/);
+    expect(() => withRule(file('2.0.4'), { minimumVersion: '2.0.4' }, '2.0.5')).toThrow(/not for 2\.0\.5/);
+    expect(() => withRule(`${file('2.0.5')}minimumVersion: 2.0.1\n`, { minimumVersion: '2.0.4' }, '2.0.5')).toThrow(/already has/);
+  });
+
+  it('runs as the release runs it, with its own files beside it, and fails the step when the rule is wrong', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qasa-rule-'));
+    try {
+      cpSync(join(root, 'apps/desktop/update-rule.mjs'), join(dir, 'update-rule.mjs'));
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: '2.0.5' }));
+      const latest = join(dir, 'latest.yml');
+      const run = (minimumVersion: unknown) => {
+        writeFileSync(join(dir, 'update-rule.json'), JSON.stringify({ minimumVersion }));
+        writeFileSync(latest, file('2.0.5'));
+        const { status } = spawnSync(process.execPath, [join(dir, 'update-rule.mjs'), latest], { stdio: 'ignore' });
+        return { status, text: readFileSync(latest, 'utf8') };
+      };
+      expect(run('2.0.4')).toEqual({ status: 0, text: `${file('2.0.5')}minimumVersion: 2.0.4\n` });
+      expect(run(null)).toEqual({ status: 0, text: file('2.0.5') });
+      expect(run('9.9.9')).toEqual({ status: 1, text: file('2.0.5') });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('goes into a stable release\'s update file only, in the build job, before the checksums are made', () => {
+    const workflow = read('.github/workflows/release.yml');
+    const [build, publish] = workflow.split('\n  publish:\n') as [string, string];
+    const step = build.slice(build.indexOf('- name: Release files'), build.indexOf('name: release-files'));
+    const line = 'if [ "$BETA" != "true" ]; then node apps/desktop/update-rule.mjs "$update"; fi';
+    expect(step).toContain(line);
+    expect(step.indexOf('grep -q "Qasa-ERP-Setup-$VERSION.exe" "$update"')).toBeLessThan(step.indexOf(line));
+    expect(step.indexOf(line)).toBeLessThan(step.indexOf('sha256sum * > SHA256SUMS'));
+    expect(publish).not.toContain('update-rule');
+    // the value stays out of the workflow's shell
+    expect(workflow).not.toContain('minimumVersion');
+    expect(read('docs/releasing.md')).toContain('## Requiring an update');
   });
 });
 
@@ -731,7 +810,7 @@ describe('the release notes of 1.4.0 (kept as shipped)', () => {
   it('never says the automatic daily backups came to Free: they stay with Pro and Business', () => {
     const all = [notes, ...Object.values(store).flatMap((l) => [l.releaseNotes, ...l.features])].join('\n');
     expect(all).not.toMatch(/automatic (daily )?backups? on every plan|daily backups? on (every plan|Free)/i);
-    expect(all).not.toMatch(/النسخ (الاحتياطي )?(اليومي|التلقائي) في كل الخطط|باکئەپی (ڕۆژانە|خۆکار)[^.]*هەموو پلانەکان/);
+    expect(all).not.toMatch(/النسخ (الاحتياطي )?(اليومي|التلقائي) في كل الخطط|باکئەپی (ڕۆژانە|خۆکار)[^.\n]*هەموو پلانەکان/);
   });
 
   it('writes the English notes with one apostrophe, names the Arabic filter as the button it is, and the lists say "Nothing owed" as the notes promise', () => {
@@ -761,15 +840,15 @@ describe('the release notes of 1.4.0 (kept as shipped)', () => {
     // 'it keeps working meanwhile', never 'it works until then'
   });
 
-  it('the Store text says a paid licence (Starter, Pro or Business) is activated online, next to "works without internet"', () => {
+  it('the Store text says a paid licence (Starter, Pro or Business) is activated online, next to "works without internet" and the Free plan\'s registration', () => {
     const l = listing.listings as unknown as Record<string, { description: string; features: string[] }>;
-    expect(l['en-us']!.description).toMatch(/works without internet; a Starter, Pro or Business licence is activated online once/);
-    expect(l.ar!.description).toMatch(/يعمل دون إنترنت؛ أما ترخيص Starter أو Pro أو Business فيُفعَّل عبر الإنترنت/);
-    expect(l['ku-arab']!.description).toMatch(/بەبێ ئینتەرنێت کار دەکات؛ مۆڵەتی Starter، Pro یان Business یەک جار بە ئینتەرنێت چالاک دەکرێت/);
+    expect(l['en-us']!.description).toMatch(/works without internet\. For the Free plan the PC is registered online once, after the first month; a Starter, Pro or Business licence is activated online once and checked online now and then\./);
+    expect(l.ar!.description).toMatch(/يعمل دون إنترنت\. الخطة المجانية يُسجَّل لها الحاسوب عبر الإنترنت مرة واحدة بعد الشهر الأول؛ أما ترخيص Starter أو Pro أو Business فيُفعَّل عبر الإنترنت/);
+    expect(l['ku-arab']!.description).toMatch(/بەبێ ئینتەرنێت کار دەکات\. بۆ پلانی بەخۆڕایی کۆمپیوتەرەکە یەک جار بە ئینتەرنێت تۆمار دەکرێت، دوای مانگی یەکەم؛ مۆڵەتی Starter، Pro یان Business یەک جار بە ئینتەرنێت چالاک دەکرێت/);
     for (const lang of ['en-us', 'ar', 'ku-arab']) {
       const offline = l[lang]!.features.at(-1)!;
       expect(offline.length).toBeLessThanOrEqual(200);
-      expect(offline).toMatch(/activated online|يُفعَّل عبر الإنترنت|بە ئینتەرنێت چالاک/);
+      expect(offline).toMatch(/activated online once|عبر الإنترنت.*والترخيص المدفوع يُفعَّل مرة|بە ئینتەرنێت، و مۆڵەتی بە پارە یەک جار چالاک/);
     }
   });
 
@@ -2017,6 +2096,218 @@ describe('the release notes of 2.0.2 (kept as shipped: the till, papers in the c
 
   it('has a release day in docs/releasing.md', () => {
     expect(read('docs/releasing.md')).toContain('## Release day for 2.0.2 ');
+  });
+});
+
+describe('the release notes of 2.0.3 (kept as shipped: the Free plan\'s registration, the calm look, 3D and item pictures, many items and tills; no change to the company file)', () => {
+  const notes = read('apps/desktop/release-notes/2.0.3.md');
+  const section = (lang: 'ar' | 'en' | 'ku') => new RegExp(`^::: ${lang}\\n([\\s\\S]*?)^:::$`, 'm').exec(notes)?.[1] ?? '';
+  type Listing = Record<'en-us' | 'ar' | 'ku-arab', { description: string; features: string[]; releaseNotes: string }>;
+  const listing = JSON.parse(read('apps/desktop/release-notes/store-2.0.3.json')) as { certificationNotes: string; listings: Listing };
+  const store = listing.listings;
+  const LANGS = ['en-us', 'ar', 'ku-arab'] as const;
+  /** the sections of the notes: first what a company coming from before 2.0.0 has to do, then what a person on the Free plan has to know */
+  const parts = (lang: 'ar' | 'en' | 'ku') => section(lang).split(/^(?=### )/m);
+  const before2 = (lang: 'ar' | 'en' | 'ku') => parts(lang)[0]!;
+  const first = (lang: 'ar' | 'en' | 'ku') => parts(lang)[1]!;
+
+  it('has the same sections and bullets in each language: coming from an old version first, then the Free plan', () => {
+    expect(section('en').split('\n').filter((l) => l.startsWith('### '))).toEqual(['### If you come from a version before 2.0.0', '### If you use the Free plan', '### Licences from 0.1.8', '### New', '### Changed', '### Fixed']);
+    const shape = (lang: 'ar' | 'en' | 'ku') => section(lang).split('\n').filter((l) => /^(### |- )/.test(l)).map((l) => l.slice(0, 2)).join('');
+    expect(shape('ar')).toBe(shape('en'));
+    expect(shape('ku')).toBe(shape('en'));
+    // the website's changelog reads headings and items only: any other line between the fences stops it
+    for (const lang of ['ar', 'en', 'ku'] as const) for (const line of section(lang).split('\n')) expect(line, lang).toMatch(/^(### \S.*|- \S.*|)$/);
+    // the small window of the app: a third of what 2.0.0 had to say
+    for (const lang of ['ar', 'en', 'ku'] as const) expect(section(lang).length, lang).toBeLessThan(4_000);
+  });
+
+  it('tells a company from before 2.0.0 first what the update does and in which order to update, in the words of the screens', () => {
+    for (const lang of ['ar', 'en', 'ku'] as const) {
+      expect(before2(lang).split('\n').filter((l) => l.startsWith('- ')), lang).toHaveLength(4);
+      for (const word of ['2.0.0', '1.5.1', 'MariaDB', 'MySQL']) expect(before2(lang), `${lang} ${word}`).toContain(word);
+    }
+    // before the first section, for the readers on GitHub: the file is the same only from 2.0.0 on
+    expect(notes).toContain('From 2.0.0 on the company file stays as it is: 2.0.0, 2.0.1, 2.0.2 and 2.0.3 open the same file. The file of an older version is upgraded');
+    // waiting sales go before the backup, so that the backup has them too; the office server PC goes before the others
+    expect(before2('en')).toMatch(/Waiting to send\*\*\), then make a backup \(\*\*Settings → Backups\*\*/);
+    expect(before2('en')).toContain('update the office server PC first, then every other PC the same day, in a quiet hour.');
+    const words: [string, string, string[]][] = [
+      ['apps/web/src/i18n/outbox.ts', 'ob_title', ['ما ينتظر الإرسال', 'Waiting to send', 'چاوەڕێی ناردن']],
+      ['apps/web/src/i18n.ts', 'role_pos', ['نقطة البيع (الكاشير)', 'Point of sale', 'خاڵی فرۆشتن (کاشێر)']],
+      ['apps/web/src/i18n.ts', 'users', ['المستخدمون', 'Users', 'بەکارهێنەران']]
+    ];
+    for (const [file, key, said] of words) {
+      expect(read(file)).toContain(`${key}: ['${said.join("', '")}']`);
+      (['ar', 'en', 'ku'] as const).forEach((lang, i) => expect(before2(lang), `${lang} ${key}`).toContain(said[i]!));
+    }
+    // nobody gets the till role by an update (1.5.2), so the notes promise only that an admin is shown who lacks it
+    expect(before2('en')).toContain('shows an admin which users sold at the till lately and don’t have the role yet.');
+    expect(before2('en')).not.toMatch(/gets the role|automatically|by itself/);
+    // an office PC on an old version has its own line under New
+    expect(parts('en')[3]).toContain('- **A PC on the office network with a version before 2.0.0** shows a bar until it is updated.');
+    for (const lang of ['ar', 'en', 'ku'] as const) expect(parts(lang)[3]!.match(/2\.0\.0/g), lang).toHaveLength(1);
+  });
+
+  it('tells a Free company next what the app does: one free registration, 30 days for books that were there, view only after them, no licence asked', () => {
+    const code = read('packages/server/src/free-registration.ts');
+    expect(read('packages/server/src/activation.ts')).toContain('export const FREE_REGISTRATION_EXISTING_DAYS = 30;');
+    expect(code).toContain("if (plan.hasLicenceKey && !plan.graceOnly) {");
+    expect(first('en')).toContain('one free registration when its free first month is over');
+    expect(first('en')).toContain('You have 30 days** from the first time this version opens on this PC');
+    expect(first('en')).toContain('your books open to view, print, export and back up, but nothing new can be entered until you register. Nothing is deleted.');
+    expect(first('en')).toContain('a PC with an activated Starter, Pro or Business licence is never asked');
+    expect(first('ar')).toContain('أمامك 30 يوماً** من أول مرة');
+    expect(first('ku')).toContain('30 ڕۆژت هەیە** لە یەکەم کردنەوەی ئەم وەشانەوە');
+    for (const lang of ['ar', 'en', 'ku'] as const) for (const word of ['Google', 'my.qasaerp.com', 'Starter', 'Business']) expect(first(lang), `${lang} ${word}`).toContain(word);
+    // in the words of the screens
+    const plan = ['الخطة والترخيص', 'Plan & license', 'پلان و مۆڵەت'];
+    const google = ['سجّل بحساب Google', 'Register with Google', 'بە هەژماری Google تۆمار بکە'];
+    expect(read('apps/web/src/i18n.ts')).toContain(`planLicense: ['${plan.join("', '")}']`);
+    expect(read('apps/web/src/i18n/free-registration.ts')).toContain(`fr_google: ['${google.join("', '")}']`);
+    (['ar', 'en', 'ku'] as const).forEach((lang, i) => { for (const word of [plan[i], google[i]]) expect(first(lang), lang).toContain(`**${word}**`); });
+  });
+
+  it('names the pictures and their switches as the app has them: 3D on each PC, both online searches off at first', () => {
+    const words: [string, string, string[]][] = [
+      ['apps/web/src/i18n/settings-sections.ts', 'ss_sales', ['المبيعات ونقطة البيع', 'Sales and point of sale', 'فرۆشتن و خاڵی فرۆشتن']],
+      ['apps/web/src/i18n/item-pictures.ts', 'mp_title', ['مواد بلا صورة', 'Items without a picture', 'کاڵای بێ وێنە']],
+      ['apps/web/src/i18n/outbox.ts', 'ob_title', ['ما ينتظر الإرسال', 'Waiting to send', 'چاوەڕێی ناردن']]
+    ];
+    for (const [file, key, said] of words) {
+      expect(read(file)).toContain(`${key}: ['${said.join("', '")}']`);
+      (['ar', 'en', 'ku'] as const).forEach((lang, i) => expect(section(lang), `${lang} ${key}`).toContain(said[i]!));
+    }
+    // which pictures the search by name shows (packages/server/src/picture-library.ts)
+    expect(read('packages/server/src/picture-library.ts')).toContain('CC0, the public domain, or CC BY of any version');
+    for (const lang of ['ar', 'en', 'ku'] as const) for (const library of ['Wikimedia Commons', 'Openverse']) expect(section(lang), lang).toContain(library);
+    expect(section('en')).toContain('Both searches are off until an admin turns them on in Settings.');
+    expect(section('en')).toContain('Printed papers look as they did.');
+  });
+
+  it('names the reorder suggestions and their page as the app does, and counts what is on order, as the code does', () => {
+    const texts = read('apps/web/src/i18n/purchasing.ts');
+    const page = ['أوامر الشراء', 'Purchase orders', 'داواکارییەکانی کڕین'];
+    const tab = ['اقتراحات إعادة الطلب', 'Reorder suggestions', 'پێشنیارەکانی داواکردنەوە'];
+    for (const words of [page, tab]) expect(texts).toContain(`['${words.join("', '")}']`);
+    (['ar', 'en', 'ku'] as const).forEach((lang, i) => {
+      expect(section(lang), lang).toContain(`**${tab[i]}**`);
+      expect(section(lang), lang).toContain(page[i]!);
+      expect(store[LANGS[lang === 'en' ? 0 : lang === 'ar' ? 1 : 2]!].releaseNotes.toLowerCase(), lang).toContain(tab[i]!.toLowerCase());
+    });
+    expect(read('packages/server/src/purchasing.ts')).toContain('const suggest = target - onHand - coming;');
+  });
+
+  it('promises no single click in the notes: the registration is done with Google or an email account on the website', () => {
+    for (const lang of ['ar', 'en', 'ku'] as const) expect(first(lang), lang).not.toMatch(/one click|بضغطة|یەک کلیک/i);
+    // what the website keeps, and that the registration belongs to one PC
+    expect(first('en')).toContain('a free one is made, which keeps your name and email address. A new PC needs a registration of its own.');
+    expect(first('ar')).toContain('يحفظ اسمك وبريدك الإلكتروني. والحاسوب الجديد يحتاج إلى تسجيل خاص به.');
+    expect(first('ku')).toContain('یەکێکی بەخۆڕایی بە ناو و ئیمەیڵەکەت دروست دەکرێت. کۆمپیوتەری نوێ تۆمارکردنی خۆی دەوێت.');
+  });
+
+  it('marks what Free does not have in the Store features and description, as PLANS does, and what waits for the registration', () => {
+    const plans = read('packages/core/src/plans.ts');
+    expect(plans).toContain("free: { id: 'free', limits: { companies: 1, users: 1, warehouses: 1 }, features: [] }");
+    const paid = { 'en-us': '(paid plans)', ar: '(الخطط المدفوعة)', 'ku-arab': '(پلانەکانی بە پارە)' } as const;
+    const about = { 'en-us': [/several warehouses/i, /installment sales/i, /office network/i], ar: [/عدة مخازن/, /البيع بالتقسيط مع الكفيل/, /شبكة المكتب لعدة حواسيب/], 'ku-arab': [/چەند کۆگایەک/, /فرۆشتن بە قیست لەگەڵ/, /تۆڕی نووسینگە/] } as const;
+    for (const lang of LANGS) {
+      const { features, description } = store[lang];
+      for (const re of about[lang]) {
+        const said = features.filter((f) => re.test(f));
+        expect(said.length, `${lang} ${re}`).toBeGreaterThan(0);
+        for (const f of said) if (!f.includes('(Pro)')) expect(f, lang).toContain(paid[lang]);
+        // in the description each line on it, before the part on the plans themselves
+        for (const line of description.split('\n').slice(0, description.split('\n').findIndex((l) => l.startsWith('• Free:') || l.startsWith('• المجانية:') || l.startsWith('• بەخۆڕایی:'))).filter((l) => re.test(l))) expect(line, lang).toMatch(/\((?:paid plans|الخطط المدفوعة|پلانەکانی بە پارە|Starter|Pro)/);
+      }
+    }
+    // collecting an installment is a change like any other: refused while the company is view only
+    expect(read('packages/server/src/app.ts').split('VIEW_ONLY_ALLOWED: ReadonlySet<string> = new Set([')[1]!.split(']);')[0]).not.toMatch(/installment/i);
+    expect(store['en-us'].description).toContain('once the PC is registered, payments on existing installment contracts can still be collected.');
+    expect(store.ar.description).toContain('وبعد تسجيل الحاسوب يمكن الاستمرار في استلام أقساط العقود الموجودة.');
+    expect(store['ku-arab'].description).toContain('دوای تۆمارکردنی کۆمپیوتەرەکە قیستی گرێبەستە هەبووەکان هێشتا وەردەگیرێن.');
+  });
+
+  it('keeps the 0.1.8 licence bullet word for word, so What\'s new shows it once', () => {
+    const bullet = (text: string, lang: string) => new RegExp(`^::: ${lang}\\n[\\s\\S]*?^### [^\\n]*0\\.1\\.8\\n(- [^\\n]*)$`, 'm').exec(text)?.[1];
+    for (const lang of ['ar', 'en', 'ku']) {
+      expect(bullet(notes, lang), lang).toBeTruthy();
+      expect(bullet(notes, lang), lang).toBe(bullet(read('apps/desktop/release-notes/2.0.2.md'), lang));
+    }
+  });
+
+  it('opens the same company file as 2.0.0 to 2.0.2, as the notes say: the schema stays 22', () => {
+    expect(notes).toContain('2.0.0, 2.0.1, 2.0.2 and 2.0.3 open the same file');
+  });
+
+  it('names 2.0.3 first in the Store "What\'s new", then the registration, with what to know when coming from 1.6.0, within 1500 characters', () => {
+    expect(LANGS.map((l) => store[l].releaseNotes.split('\n')[0])).toEqual(['Qasa ERP 2.0.3.', 'قاصة ERP 2.0.3.', 'قاسە ERP 2.0.3.']);
+    for (const lang of LANGS) {
+      const text = store[lang].releaseNotes;
+      expect(text.length, lang).toBeLessThanOrEqual(1500);
+      for (const word of ['1.6.0', '22', 'MariaDB', 'Starter', '165,000', 'Wikimedia Commons', 'Openverse']) expect(text, `${lang} ${word}`).toContain(word);
+      expect(text.split('\n'), lang).toHaveLength(5);
+      expect(text.split('\n')[1], lang).toMatch(/Google.*30/);
+    }
+    // from before 2.0.0: no way back, waiting sales and a backup first, a database server's own backup (the sentences of 2.0.1, shorter)
+    expect(store['en-us'].releaseNotes).toContain('the company file is upgraded to version 22 the first time it opens, and must not be used with an older version afterwards. First send any sales a till kept while offline and take a backup, then update every PC of the company together.');
+    expect(store['en-us'].releaseNotes).toContain('are upgraded in place: back up that database first.');
+    expect(store.ar.releaseNotes).toContain('يُرقّى ملف الشركة إلى الإصدار 22 أول مرة يُفتح فيها، ولا يجوز فتحه بعد ذلك بإصدار أقدم.');
+    expect(store['ku-arab'].releaseNotes).toContain('فایلی کۆمپانیا یەکەم جار کە دەکرێتەوە بۆ وەشانی 22 بەرز دەبێتەوە، و دواتر نابێت بە وەشانی کۆنتر بکرێتەوە.');
+    // the approved sentence, word for word
+    expect(store['en-us'].releaseNotes.split('\n')[1]).toBe('New: after the free first month, the Free plan needs one free registration of the PC, with Google or with your email. If you were already on the Free plan, you have 30 days from the first time you open this version. If that time passes first, your books open to view, print and back up, but nothing new can be entered until you register. Nothing is deleted.');
+  });
+
+  it('says in the Store description, from its second line on, that the Free plan needs the registration, and every limit of that plan (policies 10.1.1, 10.2.4 and 10.8.4)', () => {
+    const second = (lang: (typeof LANGS)[number]) => store[lang].description.split('\n\n')[1];
+    expect(second('en-us')).toBe('After the free first month, the Free plan needs one free online registration of the PC at my.qasaerp.com, with your Google account or your email. Until you register, your books open to be viewed only.');
+    expect(second('ar')).toBe('بعد الشهر الأول المجاني تحتاج الخطة المجانية إلى تسجيل الحاسوب مرة واحدة مجاناً عبر الإنترنت في my.qasaerp.com، بحساب Google أو ببريدك الإلكتروني. وإلى أن تسجّله تُفتح دفاترك للعرض فقط.');
+    expect(second('ku-arab')).toBe('دوای مانگی یەکەمی بەخۆڕایی، پلانی بەخۆڕایی پێویستی بە یەک جار تۆمارکردنی بەخۆڕایی کۆمپیوتەرەکە هەیە بە ئینتەرنێت لە my.qasaerp.com، بە هەژماری Google یان بە ئیمەیڵ. تا تۆماری دەکەیت، دەفتەرەکانت تەنها بۆ بینین دەکرێنەوە.');
+    // the Free plan: one company, user and warehouse (PLANS.free), one till ('multiTill' is a paid feature)
+    expect(store['en-us'].description).toContain('• Free: one company, one user and one warehouse, with no time limit, after one free registration of the PC when the first month ends.');
+    expect(store['en-us'].description).toContain('It has one till, and the features marked “paid plans” or named with Starter, Pro or Business are not in it.');
+    expect(store.ar.description).toContain('وفيها صندوق واحد، ولا تشمل الميزات المذكور معها «الخطط المدفوعة» أو Starter أو Pro أو Business.');
+    expect(store['ku-arab'].description).toContain('یەک سندووقی هەیە، و ئەو تایبەتمەندییانەی تێدا نییە کە «پلانەکانی بە پارە» یان Starter، Pro یان Business یان لەگەڵ نووسراوە.');
+    expect(store['en-us'].description).toContain('until then the company opens to be viewed only: you can read, print and back up your books, but not enter anything new.');
+    expect(store['en-us'].description).toContain('The registration keeps your name, your email and a code made from the PC, and we delete it when you ask: qasaerp.com/en/privacy');
+    expect(store.ar.description).toContain('ونحذفه عند طلبك: qasaerp.com/privacy');
+    expect(store['ku-arab'].description).toContain('qasaerp.com/ku/privacy');
+    for (const lang of LANGS) {
+      const l = store[lang];
+      expect(l.description.length, lang).toBeLessThanOrEqual(10_000);
+      expect(l.features.length, lang).toBeLessThanOrEqual(20);
+      for (const f of l.features) expect(f.length, `${lang}: ${f}`).toBeLessThanOrEqual(200);
+      // nothing left that says the app needs nothing from the internet on the Free plan
+      expect(l.features.at(-1), lang).toMatch(/registration|يُسجَّل|تۆمارکردن/);
+    }
+    // the testers are told how to see it; their account is written in Partner Center only
+    expect(listing.certificationNotes).toContain('No sign-in is needed for the first 30 days');
+    expect(listing.certificationNotes).not.toContain('No sign-in is needed to test');
+    expect(listing.certificationNotes).not.toMatch(/[\w.]+@[\w.]+|password:/i);
+  });
+
+  it('writes Kurdish with no tatweel and no Arabic letters, and English with one apostrophe', () => {
+    const ku = section('ku') + store['ku-arab'].releaseNotes + store['ku-arab'].description.split('\n\n')[1];
+    expect(ku).not.toMatch(/[ـىيك]/);
+    expect(notes + store['en-us'].releaseNotes).not.toMatch(/\w'[\w\s]/);
+  });
+
+  it('has a release day in docs/releasing.md, in the order the registration needs, and with how to stop it', () => {
+    const day = read('docs/releasing.md').split(/^(?=## )/m).find((d) => d.startsWith('## Release day for 2.0.3 ')) ?? '';
+    const steps = [...day.matchAll(/^\d\. \*\*(.*?)\*\*/gm)].map((m) => m[1]);
+    expect(steps).toEqual(['The website and its legal texts.', 'The portal', 'The Pro tag.', 'The app tag.', 'The Store', 'Into `main`.']);
+    expect(day.replace(/\s+/g, ' ')).toContain('**The order: the website with the legal texts, the portal within the same hour, the Pro tag, the app tag, the Store, then `main`.**');
+    expect(day).toContain('**Stopping an update that goes wrong.**');
+    expect(day).toContain('gh release edit v2.0.3 --draft');
+    // Qasa never goes back by itself (updates-logic.ts), which is what makes a 2.0.4 the only way for updated copies
+    expect(read('apps/desktop/src/updates-logic.ts')).toMatch(/allowDowngrade: false/);
+  });
+
+  it('asks nobody before the day the registration is dated, and the notes name no day of their own', () => {
+    // a date later than the release would tell every updated PC that its clock is wrong
+    const since = /export const FREE_REGISTRATION_SINCE = '(\d{4}-\d{2}-\d{2})';/.exec(read('packages/server/src/activation.ts'))?.[1] ?? '';
+    expect(since >= '2026-12-26' && since <= '2026-12-31', since).toBe(true);
+    expect(read('docs/releasing.md')).toContain('2026-12-26 is right for a release on that day or on any day after it');
   });
 });
 

@@ -66,7 +66,7 @@ export function Keypad({ value, onChange, onDone, label }: { value: string; onCh
     <div className="pos-keypad" role="group" aria-label={label}>
       <div className="pos-keypad-show num ltr" aria-live="polite">{digitsOf(value || '0')}</div>
       {KEYPAD.map((k: PadKey) => (
-        <button key={k} type="button" className="btn pos-key" aria-label={k === '⌫' ? 'Backspace' : k} onClick={() => onChange(padPress(value, k))}>{k === '⌫' ? <Icon name="undo" size={18} /> : digitsOf(k)}</button>
+        <button key={k} type="button" className="btn pos-key" aria-label={k === '⌫' ? 'Backspace' : k} onClick={() => onChange(padPress(value, k))}>{k === '⌫' ? <Icon name="undo" size={18} tone="grey" /> : digitsOf(k)}</button>
       ))}
       <button type="button" className="btn primary pos-key pos-key-ok" onClick={onDone}><Icon name="check" size={18} />{t('tu_padOk')}</button>
     </div>

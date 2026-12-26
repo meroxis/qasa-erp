@@ -162,8 +162,8 @@ export function DayClose() {
           <span>{t('date')}</span>
           <input className="input" type="date" value={date} max={todayIso()} onChange={(e) => e.target.value && setDate(e.target.value)} />
         </label>
-        <button type="button" className="btn ghost" onClick={() => setDate(addDays(date, -1))} aria-label={t('br_prevDay')}><Icon name="chevron" size={16} className="flip" /></button>
-        <button type="button" className="btn ghost" onClick={() => setDate(addDays(date, 1))} disabled={date >= todayIso()} aria-label={t('br_nextDay')}><Icon name="chevron" size={16} /></button>
+        <button type="button" className="btn ghost" onClick={() => setDate(addDays(date, -1))} aria-label={t('br_prevDay')}><Icon name="chevron" size={16} className="flip-back" /></button>
+        <button type="button" className="btn ghost" onClick={() => setDate(addDays(date, 1))} disabled={date >= todayIso()} aria-label={t('br_nextDay')}><Icon name="chevron" size={16} className="flip" /></button>
         <span className="spacer" />
         <WhatsAppSendButton kind="dayclose" docRef={date} phone={c?.ownerPhone} message={message} label="br_sendWhatsApp" primary disabled={!c} />
         <button type="button" className="btn" onClick={() => void copy()} disabled={!c}><Icon name="doc" size={16} />{t('br_copy')}</button>
@@ -183,16 +183,16 @@ export function DayClose() {
           <div className="grid-4">
             <Stat icon="trend" label={t('dc_netSales')} value={<Amount value={c.sales.net} date={c.date} />} color="var(--accent, #1D5FD1)"
               sub={<>{t('br_invoicesCount', { n: i18n.int(c.sales.invoices) })}{c.sales.returns ? <> · {t('dc_returns')}: <span className="num"><Amount value={c.sales.returns} date={c.date} inline /></span></> : null}</>} />
-            <Stat icon="wallet" label={t('pos_expected')} value={c.drawers ? <Amount value={c.drawers.expected} date={c.date} /> : '—'}
+            <Stat icon="wallet" tone="violet" label={t('pos_expected')} value={c.drawers ? <Amount value={c.drawers.expected} date={c.date} /> : '—'}
               sub={c.drawers ? <>{t('pos_counted')}: <span className="num"><Amount value={c.drawers.counted} date={c.date} inline /></span></> : t(drawersNote(c))} />
-            <Stat icon="scale" label={t('pos_difference')} value={c.drawers ? <Amount value={c.drawers.difference} date={c.date} /> : '—'} color={drawerDiff?.color}
+            <Stat icon="scale" tone="violet" label={t('pos_difference')} value={c.drawers ? <Amount value={c.drawers.difference} date={c.date} /> : '—'} color={drawerDiff?.color}
               sub={drawerDiff ? t(drawerDiff.key) : undefined} />
             {c.flow && <Stat icon="plus" label={t('dc_moneyIn')} value={<Amount value={c.flow.in} date={c.date} />} color={good} sub={<>{t('dc_moneyOut')}: <Amount value={c.flow.out} date={c.date} inline /></>} />}
           </div>
           <DualRateHint date={c.date} />
 
           <div className="grid-2" style={{ alignItems: 'start' }}>
-            <Section title={t('dc_byMethod')} icon="wallet" empty={!c.methods.length && !c.refunds.length}>
+            <Section title={t('dc_byMethod')} icon="wallet" tone="violet" empty={!c.methods.length && !c.refunds.length}>
               <div className="table-wrap">
                 <table className="table">
                   <thead><tr><th>{t('dc_method')}</th><th className="num">{t('dc_invoices')}</th><th className="num">{t('dc_amount')}</th></tr></thead>

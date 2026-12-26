@@ -15,8 +15,9 @@ import { TrialEndBanner } from '../industry/TrialEndBanner.tsx';
 import type { I18n, Key } from '../i18n.ts';
 import { QuickVoucherButton } from '../industry/QuickVoucher.tsx';
 import { mayQuickVoucher } from '../industry/quick-voucher.ts';
-import { NAV, navLabel, pageOpen, toggleFavourite, visibleItems, type NavItem, type NavViewer } from '../nav.ts';
+import { NAV, navLabel, pageOpen, pageTone, toggleFavourite, visibleItems, type NavItem, type NavViewer } from '../nav.ts';
 import { may } from '../may.ts';
+import { groupTone, type Tone } from '../tones.ts';
 import { planShort } from '../plan-needed.ts';
 
 export function Home({ viewer, user, favourites }: { viewer: NavViewer; user: string; favourites: string[] }) {
@@ -58,20 +59,20 @@ export function Home({ viewer, user, favourites }: { viewer: NavViewer; user: st
   const d = dash.data;
   // (the dashboard's figures are as of the server's day, d.date: their ≈ at that day's rate, not the browser's today)
   const tiles = (d ? [
-    { label: t('salesThisMonth'), value: <Amount value={d.salesMonth} date={d.date} />, link: 'sales', icon: 'trend', sub: trendText(i18n, d.salesMonth, d.salesLastMonth) },
+    { label: t('salesThisMonth'), value: <Amount value={d.salesMonth} date={d.date} />, link: 'sales', icon: 'trend', tone: pageTone('invoices'), sub: trendText(i18n, d.salesMonth, d.salesLastMonth) },
     // (the safes and banks hold real dollars too: shown as they are, and the whole in the other currency)
-    ...(d.cash ? [{ label: t('cashAndBanks'), value: <Amount value={d.cash.total} date={d.date} />, icon: 'wallet', link: 'brief' }] : []),
-    ...(d.profitMonth ? [{ label: t('br_profitMonth'), value: <Amount value={d.profitMonth.profit} date={d.date} />, icon: 'chart', ...(books ? { link: 'final-accounts' } : {}), tone: d.profitMonth.profit < 0 ? 'bad' : 'ok' }] : []),
+    ...(d.cash ? [{ label: t('cashAndBanks'), value: <Amount value={d.cash.total} date={d.date} />, icon: 'wallet', tone: pageTone('bk_title'), link: 'brief' }] : []),
+    ...(d.profitMonth ? [{ label: t('br_profitMonth'), value: <Amount value={d.profitMonth.profit} date={d.date} />, icon: 'chart', tone: pageTone('finalAccounts'), ...(books ? { link: 'final-accounts' } : {}), loss: d.profitMonth.profit < 0 }] : []),
     // (what is owed: the real dinars and dollars, the book-rate total with dinar only, as before)
-    { label: t('receivables'), value: <OwedTotal owed={d.receivablesOwed} book={d.receivables} date={d.date} />, link: 'reports-more/aging', icon: 'contact' },
+    { label: t('receivables'), value: <OwedTotal owed={d.receivablesOwed} book={d.receivables} date={d.date} />, link: 'reports-more/aging', icon: 'contact', tone: pageTone('customers') },
     // (the ageing of what the company owes is a report of its books: without them the tile opens the suppliers list)
-    ...(suppliers ? [{ label: t('payables'), value: <OwedTotal owed={d.payablesOwed} book={d.payables} date={d.date} />, link: journal ? 'reports-more/supplier-aging' : 'suppliers', icon: 'truck' }] : [])
+    ...(suppliers ? [{ label: t('payables'), value: <OwedTotal owed={d.payablesOwed} book={d.payables} date={d.date} />, link: journal ? 'reports-more/supplier-aging' : 'suppliers', icon: 'truck', tone: pageTone('suppliers') }] : [])
   ] : [
-    ...(journal ? [{ label: t('cashAndBanks'), value: <Amount value={cash} />, icon: 'wallet' }] : []),
-    { label: t('salesThisMonth'), value: <Amount value={salesTotal} />, link: 'sales', icon: 'trend' },
-    { label: t('receivables'), value: <OwedTotal owed={owedMoney('customer')} book={owed('customer')} />, link: 'customers', icon: 'contact' },
-    ...(suppliers ? [{ label: t('payables'), value: <OwedTotal owed={owedMoney('supplier')} book={owed('supplier')} />, link: 'suppliers', icon: 'truck' }] : [])
-  ]) as { label: string; value: ReactNode; link?: string; icon: string; sub?: string; tone?: 'ok' | 'bad' }[];
+    ...(journal ? [{ label: t('cashAndBanks'), value: <Amount value={cash} />, icon: 'wallet', tone: pageTone('bk_title') }] : []),
+    { label: t('salesThisMonth'), value: <Amount value={salesTotal} />, link: 'sales', icon: 'trend', tone: pageTone('invoices') },
+    { label: t('receivables'), value: <OwedTotal owed={owedMoney('customer')} book={owed('customer')} />, link: 'customers', icon: 'contact', tone: pageTone('customers') },
+    ...(suppliers ? [{ label: t('payables'), value: <OwedTotal owed={owedMoney('supplier')} book={owed('supplier')} />, link: 'suppliers', icon: 'truck', tone: pageTone('suppliers') }] : [])
+  ]) as { label: string; value: ReactNode; link?: string; icon: string; tone: Tone; sub?: string; loss?: boolean }[];
   // the Iraqi approval chain at a glance: prepared → checked → approved
   const flow = [
     { status: 'draft', label: t('waitingCheck'), value: count((e) => e.status === 'draft') },
@@ -107,8 +108,8 @@ export function Home({ viewer, user, favourites }: { viewer: NavViewer; user: st
         {can('voucher') ? (
           <>
             <a className="btn" href={href('new/receipt')}><Icon name="plus" size={16} />{t('newReceipt')}</a>
-            <a className="btn" href={href('new/payment')}><Icon name="plus" size={16} />{t('newPayment')}</a>
-            <a className="btn" href={href('new/journal')}><Icon name="plus" size={16} />{t('newJournal')}</a>
+            <a className="btn" href={href('new/payment')}><Icon name="plus" size={16} tone="amber" />{t('newPayment')}</a>
+            <a className="btn" href={href('new/journal')}><Icon name="plus" size={16} tone="violet" />{t('newJournal')}</a>
           </>
         ) : (
           // (each shows only to someone who may: sales people receive, purchasing pays)
@@ -136,8 +137,8 @@ export function Home({ viewer, user, favourites }: { viewer: NavViewer; user: st
       <div className={(d ? 'grid-3' : 'grid-4') + ' kpi-grid'} style={d ? { gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' } : undefined}>
         {tiles.map((tile) => (
           <div key={tile.label} className="card pad tile">
-            <div className="label"><span className="ico"><Icon name={tile.icon} size={18} /></span>{tile.link ? <a href={href(tile.link)}>{tile.label}</a> : tile.label}</div>
-            <div className="value num" style={tile.tone === 'bad' ? { color: 'var(--bad, #A4271A)' } : undefined}>{tile.value}</div>
+            <div className="label"><span className="ico" data-tone={tile.tone}><Icon name={tile.icon} size={18} tone={tile.tone} /></span>{tile.link ? <a href={href(tile.link)}>{tile.label}</a> : tile.label}</div>
+            <div className="value num" style={tile.loss ? { color: 'var(--bad, #A4271A)' } : undefined}>{tile.value}</div>
             {tile.sub && <div className="small muted" style={{ marginTop: 4 }}>{tile.sub}</div>}
           </div>
         ))}
@@ -270,7 +271,7 @@ function Launcher({ viewer, user, favourites }: { viewer: NavViewer; user: strin
   return (
     <section className="launcher no-print" aria-label={t('launchTitle')} data-tour="launcher">
       {sections.map((s) => (
-        <div key={s.group} className={'launch-section g-' + s.group}>
+        <div key={s.group} className={'launch-section g-' + s.group} data-tone={groupTone(s.group)}>
           <div className="launch-head">
             <span className="launch-bar" aria-hidden="true" />
             <h2>{t(s.group)}</h2>
@@ -294,10 +295,11 @@ function lockOf(item: NavItem, features: readonly string[] | null): string | nul
 
 function LaunchTile({ item, pinned, user, pos, label, locked }: { item: NavItem; pinned: boolean; user: string; pos: boolean; label: string; locked: string | null }) {
   const { t } = useI18n();
+  const tone = pageTone(item.key);
   return (
-    <div className="launch-tile" data-tour={item.key === 'br_title' ? 'brief' : undefined}>
+    <div className="launch-tile" data-tone={tone} data-tour={item.key === 'br_title' ? 'brief' : undefined}>
       <a href={href(item.path ?? '')}>
-        <span className="launch-ico"><Icon name={item.icon} size={22} /></span>
+        <span className="launch-ico"><Icon name={item.icon} size={22} tone={tone} /></span>
         <span className="launch-label">{label}</span>
         {locked && <span className="launch-lock">{t(`plan_${locked}` as Key)}</span>}
       </a>

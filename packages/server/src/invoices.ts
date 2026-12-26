@@ -27,6 +27,7 @@ import type { Db } from './db.ts';
 import { transaction } from './db.ts';
 import { audit } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
+import { withItems } from './line-items.ts';
 import type { Actor } from './auth.ts';
 import { loadAccounts } from './accounts.ts';
 import { assertValid, insertEntry, nextNumber, reverseEntryInternal } from './journal.ts';
@@ -601,7 +602,7 @@ function assertInvoice(db: Db, input: InvoiceInput, gone?: ReadonlySet<string>):
     }
   }
   if (!errors.some((e) => e.code === 'date_invalid') && isPeriodLocked(db, input.date)) errors.push({ code: 'period_locked', period: input.date.slice(0, 7) });
-  if (errors.length) throw invalid(errors);
+  if (errors.length) throw invalid(withItems(db, errors, (line) => { const id = input.lines[line - 1]?.itemId; return typeof id === 'string' ? id : null; }));
 }
 
 /**
@@ -819,7 +820,8 @@ export function postInvoice(
       lineCosts[i] = cost;
       moves.push({ itemId: l.itemId, qtyMilli: -l.qtyMilli, value: -cost });
     });
-    if (errors.length) throw invalid(errors);
+    const itemOf = (line: number) => view.lines[line - 1]?.itemId;
+    if (errors.length) throw invalid(withItems(db, errors, itemOf));
     view.lines.forEach((l, i) => {
       if (l.trackStock) return;
       const parts = recipes.get(l.itemId);
@@ -841,7 +843,7 @@ export function postInvoice(
       if (r.usedExpired) usedExpired = true;
       for (const p of r.picks) batchMoves.push({ batchId: p.batchId, itemId: l.itemId, warehouseId: view.warehouseId, qtyMilli: -p.qtyMilli, lineNo: i + 1 });
     });
-    if (batchErrors.length) throw invalid(batchErrors);
+    if (batchErrors.length) throw invalid(withItems(db, batchErrors, itemOf));
     const totalCost = lineCosts.reduce<number>((s, c) => s + (c ?? 0), 0);
     if (split?.length) {
       // one debit line per part: the safe for cash, a card or wallet account, or the customer for what goes on account
@@ -997,7 +999,7 @@ export function cancelInvoice(db: Db, id: string, user: string, date?: string, a
       else if (after.value < 0 || (after.qtyMilli === 0 && after.value !== 0)) errors.push({ code: 'stock_already_used', line: m.lineNo });
       remaining.set(m.itemId, after);
     }
-    if (errors.length) throw invalid(errors);
+    if (errors.length) throw invalid(withItems(db, errors, (line) => moves.find((m) => m.lineNo === line)?.itemId));
     // the batches it brought in must still hold what comes out again
     assertReversible(db, view.kind, id);
   }

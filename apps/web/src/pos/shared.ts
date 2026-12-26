@@ -22,6 +22,19 @@ export const remember = (v: string) => { try { localStorage.setItem(REGISTER_KEY
 export interface CartLine { item: ItemView; qtyMilli: number; unitPrice: number; unit: LineUnit; batchId?: string; rxSeen?: boolean }
 export const lineKey = (l: Pick<CartLine, 'item' | 'unit'>) => `${l.item.id}|${l.unit ?? ''}`;
 
+/** How much of each item the basket has, by item: in the unit it is sold in when every line of it has the same one, else in its base unit. */
+export function cartCounts(cart: readonly CartLine[], base: (l: CartLine) => number): Map<string, number> {
+  const units = new Map<string, { unit: LineUnit; mixed: boolean }>();
+  for (const l of cart) {
+    const u = units.get(l.item.id);
+    if (!u) units.set(l.item.id, { unit: l.unit, mixed: false });
+    else if (u.unit !== l.unit) u.mixed = true;
+  }
+  const counts = new Map<string, number>();
+  for (const l of cart) counts.set(l.item.id, (counts.get(l.item.id) ?? 0) + (units.get(l.item.id)!.mixed ? base(l) : l.qtyMilli));
+  return counts;
+}
+
 export const lineTotal = (l: CartLine) => Math.round((l.qtyMilli * l.unitPrice) / 1000);
 
 export function money2(i18n: I18n, m: Money2): string {

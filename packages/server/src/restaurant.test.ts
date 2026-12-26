@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { rsEvenShares, rsLineAmount } from '@qasa/core';
 import { buildApp } from './app.ts';
+import { audit, lastBookChange } from './audit.ts';
 import { openDatabase, type Db } from './db.ts';
 import { resetLoginThrottle } from './auth.ts';
 
@@ -444,5 +445,46 @@ describe('recipes', () => {
     expect(back.statusCode, back.body).toBe(201);
     expect(stockOf(lamb)).toEqual({ q: 9_500, v: 190_000 });
     expect((db.prepare('SELECT cost FROM invoice_lines WHERE invoice_id = ?').get(back.json().id) as { cost: number | null }).cost).toBeNull();
+  });
+});
+
+describe('an open order, as the rest of the books', () => {
+  it('names the dish it refuses, not only the number of its line', async () => {
+    await trial();
+    const { tea, cola } = await menu();
+    const r = await room();
+    const o = await openAt(r.tables[0]!.id);
+    db.prepare('UPDATE items SET active = 0 WHERE id = ?').run(cola.id);
+    const refused = await call('POST', `/api/restaurant/orders/${o.id}/lines`, { lines: [{ itemId: tea.id, qtyMilli: 1000 }, { itemId: cola.id, qtyMilli: 1000 }] });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().details).toEqual([{ code: 'item_invalid', line: 2, itemId: cola.id, item: n('COLA') }]);
+  });
+
+  it('tells the log when dishes or its details change, so closing the app backs it up', async () => {
+    await trial();
+    const { tea } = await menu();
+    const r = await room();
+    const o = await openAt(r.tables[0]!.id);
+    const saves = () => Number((db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE entity = 'rs_order' AND action = 'save' AND entity_id = ?").get(o.id) as { n: number }).n);
+    const last = () => lastBookChange(db)?.id;
+    const url = `/api/restaurant/orders/${o.id}`;
+    // each change after a backup counts as one
+    const backedUp = () => audit(db, 'Mer', 'backup', 'settings', null, { file: 'x' });
+    const changes = async (what: () => Promise<{ statusCode: number; body: string }>) => {
+      backedUp();
+      const before = last();
+      const res = await what();
+      expect(res.statusCode, res.body).toBeLessThan(300);
+      expect(last()).not.toBe(before);
+    };
+    await changes(() => call('POST', `${url}/lines`, { lines: [{ itemId: tea.id, qtyMilli: 1000 }] }));
+    const line = (await call('GET', url)).json().lines[0].id as string;
+    await changes(() => call('PUT', `${url}/lines/${line}`, { qtyMilli: 2000 }));
+    await changes(() => call('PUT', url, { guests: 5 }));
+    await changes(() => call('DELETE', `${url}/lines/${line}`));
+    // changes that follow one another are one entry, so a busy evening does not fill the log
+    const now = saves();
+    for (let i = 0; i < 3; i++) expect((await call('POST', `${url}/lines`, { lines: [{ itemId: tea.id, qtyMilli: 1000 }] })).statusCode).toBeLessThan(300);
+    expect(saves()).toBe(now);
   });
 });

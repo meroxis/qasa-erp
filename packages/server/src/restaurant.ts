@@ -7,9 +7,10 @@ import {
 } from '@qasa/core';
 import type { Db } from './db.ts';
 import { nextSequence, transaction } from './db.ts';
-import { audit } from './audit.ts';
+import { audit, auditWork } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
 import { planStatus } from './license.ts';
+import { withItems } from './line-items.ts';
 import { readSetting, writeSetting } from './settings.ts';
 import { listRecipes, RECIPE_MAX_PARTS, saveRecipe } from './recipes.ts';
 import { userBranchLists } from './branches.ts';
@@ -401,6 +402,7 @@ export function updateOrder(db: Db, id: string, patch: OrderPatch, actor: Actor)
       patch.guests === undefined ? row.guests : patch.guests, patch.partyId === undefined ? row.party_id : patch.partyId,
       text(patch.phone, row.phone), text(patch.address, row.address), text(patch.notes, row.notes), now(), id
     );
+    auditWork(db, actor.name, 'rs_order', id);
   });
   return getOrder(db, id, actor);
 }
@@ -426,7 +428,7 @@ export function addLines(db: Db, id: string, lines: { itemId: string; qtyMilli: 
     if ((l.note ?? '').length > RS_MAX_NOTE) errors.push({ code: 'rs_note_too_long', line: i + 1 });
     return { ...l, unitPrice: it ? dinarPrice(db, Number(it.sale_price ?? 0), it.sale_currency) : 0 };
   });
-  if (errors.length) throw invalid(errors);
+  if (errors.length) throw invalid(withItems(db, errors, (line) => lines[line - 1]?.itemId));
   transaction(db, () => {
     openRow(db, id, actor);
     const count = Number((db.prepare('SELECT COUNT(*) AS n FROM rs_order_lines WHERE order_id = ?').get(id) as { n: number }).n);
@@ -437,6 +439,7 @@ export function addLines(db: Db, id: string, lines: { itemId: string; qtyMilli: 
                                VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?)`);
     for (const l of priced) insert.run(randomUUID(), id, ++lineNo, l.itemId, l.qtyMilli, l.unitPrice, l.note?.trim() || null, actor.name, at);
     db.prepare('UPDATE rs_orders SET updated_at = ? WHERE id = ?').run(at, id);
+    auditWork(db, actor.name, 'rs_order', id);
   });
   return getOrder(db, id, actor);
 }
@@ -461,6 +464,7 @@ export function changeLine(db: Db, id: string, lineId: string, patch: { qtyMilli
     if (patch.qtyMilli !== undefined) db.prepare('UPDATE rs_order_lines SET qty_milli = ? WHERE id = ?').run(patch.qtyMilli, lineId);
     if (patch.note !== undefined) db.prepare('UPDATE rs_order_lines SET note = ? WHERE id = ?').run(patch.note?.trim() || null, lineId);
     db.prepare('UPDATE rs_orders SET updated_at = ? WHERE id = ?').run(now(), id);
+    auditWork(db, actor.name, 'rs_order', id);
   });
   return getOrder(db, id, actor);
 }
@@ -475,6 +479,7 @@ export function removeLine(db: Db, id: string, lineId: string, actor: Actor): Or
     if (line.ticket !== null) throw conflict('rs_line_sent');
     db.prepare('DELETE FROM rs_order_lines WHERE id = ?').run(lineId);
     db.prepare('UPDATE rs_orders SET updated_at = ? WHERE id = ?').run(now(), id);
+    auditWork(db, actor.name, 'rs_order', id);
   });
   return getOrder(db, id, actor);
 }

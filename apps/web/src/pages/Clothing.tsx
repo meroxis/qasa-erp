@@ -162,7 +162,7 @@ function ColorsField({ colors, value, onChange }: { colors: ColorView[]; value: 
       {colors.filter((c) => c.active).map((c) => {
         const on = value.includes(c.id);
         return (
-          <button key={c.id} type="button" className={`btn small${on ? ' primary' : ''}`} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== c.id) : [...value, c.id])}>
+          <button key={c.id} type="button" className="btn small" aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== c.id) : [...value, c.id])}>
             <ColorName color={c} />
           </button>
         );
@@ -284,7 +284,7 @@ export function ClothingModel({ id, canEdit }: { id: string; canEdit: boolean })
   return (
     <div className="stack">
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <a href={href('clothing')} className="btn small"><Icon name="chevron" size={14} />{t('cw_tabModels')}</a>
+        <a href={href('clothing')} className="btn small"><Icon name="chevron" size={14} className="flip-back" />{t('cw_tabModels')}</a>
         <h2 style={{ margin: 0 }}>{m.code} · {i18n.name(m.name)}</h2>
         {m.season && <span className="chip">{m.season}</span>}
         {!m.active && <span className="chip">{t('inactive')}</span>}

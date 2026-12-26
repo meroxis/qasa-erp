@@ -605,7 +605,7 @@ function ReleaseModal({ unit: u, onClose, onDone }: { unit: ReUnitView; onClose(
         <label className="field"><span>{t('re_releaseReason')}</span><input className="input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
         <ErrorBox error={error} />
         <div className="row">
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void submit()}><Icon name="undo" size={16} />{u.status === 'sold' ? t('re_releaseSold') : t('re_release')}</button>
+          <button type="button" className={'btn ' + (u.status === 'sold' ? 'danger' : 'primary')} disabled={busy} onClick={() => void submit()}><Icon name="undo" size={16} />{u.status === 'sold' ? t('re_releaseSold') : t('re_release')}</button>
           <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
         </div>
       </div>
