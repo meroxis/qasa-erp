@@ -29,7 +29,7 @@ import { batchesApi, type BatchSettingsView } from '../industry/batches-api.ts';
 import { ProductLookupSettingCard } from '../industry/ProductLookup.tsx';
 import { LoyaltySettingsCard } from '../industry/Loyalty.tsx';
 import { PosUseSetting } from '../industry/PosUseSetting.tsx';
-import { PosBigPicturesSetting } from '../industry/PosBigPicturesSetting.tsx';
+import { Pictures3dSetting, PosBigPicturesSetting } from '../industry/PosBigPicturesSetting.tsx';
 import { TillSettings } from '../industry/TillSettings.tsx';
 import { TillRulesSettings } from '../pos/TillRulesSettings.tsx';
 import { CloseAskSetting } from '../industry/CloseAsk.tsx';
@@ -239,7 +239,7 @@ function SettingsSectionContent({ id, admin }: { id: string; admin: boolean }) {
     case 'periods':
       return <PeriodsSettings />;
     case 'sales':
-      return <><PosUseSetting /><PosBigPicturesSetting /><ExpirySettingsCard /><ProductLookupSettingCard /></>;
+      return <><PosUseSetting /><PosBigPicturesSetting /><Pictures3dSetting /><ExpirySettingsCard /><ProductLookupSettingCard /></>;
     case 'tills':
       return <><TillSettings admin={admin} /><TillRulesSettings admin={admin} /></>;
     case 'loyalty':

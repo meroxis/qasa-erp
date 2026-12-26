@@ -44,6 +44,7 @@ import { readScaleSettings, readWeight, scaleProblem, serialHere } from './scale
 import { TillClothingButtons } from '../industry/ClothingTools.tsx';
 import { TillReturnDialog } from './TillReturn.tsx';
 import { DeliveryFromTill } from '../industry/DeliveryFromTill.tsx';
+import { setPictures3d, useLean, usePictures3d } from '../industry/till-pictures.ts';
 
 /**
  * The register: an open shift (2.0, made for supermarkets). Scan first: the search box keeps the focus, so a barcode
@@ -829,6 +830,9 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
   const tapped = useRef<(item: ItemView) => void>(() => undefined);
   tapped.current = (item) => { if (editingQuick) tapWhileEditing(item.id); else { add(item); focusSearch(); } };
   const tapTile = useCallback((item: ItemView) => tapped.current(item), []);
+  const standing = usePictures3d();
+  const grid = useRef<HTMLDivElement>(null);
+  const leans = useLean(grid, standing);
   const inSale = useMemo(() => cartCounts(cart, baseQtyOf), [cart]);
   const editQuick = () => {
     if (!editingQuick) { setQuickError(null); setEditingQuick(true); return; }
@@ -899,10 +903,10 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
           <QuickRow items={quickItems} currency={currency} priceRate={priceRate} editing={editingQuick} mayEdit={mayEditQuick} canEdit={!offline}
             error={quickError} onPick={(it) => { add(it); focusSearch(); }} onEdit={editQuick} onMove={(id, step) => saveQuick(moveQuick(quickIds, id, step))} />
           {catList.length > 0 && <PosCategories list={catList} value={cat} onChange={setCat} />}
-          <div className={'pos-grid' + (editingQuick ? ' pos-grid-editing' : '')}>
+          <div ref={grid} className={'pos-grid' + (editingQuick ? ' pos-grid-editing' : '') + (leans ? ' pos-lean' : '')}>
             {matches.map((it) => (
               <PosTile key={it.id} item={it} currency={currency} priceRate={priceRate} medicine={medicineLine(medicines.get(it.id))} inSale={inSale.get(it.id) ?? 0}
-                editing={editingQuick} quick={editingQuick && quickIds.includes(it.id)} onTap={tapTile} />
+                editing={editingQuick} quick={editingQuick && quickIds.includes(it.id)} big={bigTiles} onTap={tapTile} />
             ))}
             {matches.length === 0 && (
               <div className="stack" style={{ gap: 8 }}>
@@ -1060,6 +1064,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
             <label className="row"><input type="checkbox" checked={prefs.touch} onChange={(e) => setPrefs({ ...prefs, touch: e.target.checked })} /> <span>{t('tu_touch')}<div className="small muted">{t('tu_touchHelp')}</div></span></label>
             <label className="row"><input type="checkbox" checked={prefs.beep} onChange={(e) => setPrefs({ ...prefs, beep: e.target.checked })} /> {t('tu_beep')}</label>
             <label className="row"><input type="checkbox" checked={prefs.full} onChange={(e) => setPrefs({ ...prefs, full: e.target.checked })} /> <span style={{ flex: 1, minWidth: 0 }}>{t('tu_full')}<div className="small muted">{t('tu_fullHelp')}</div></span></label>
+            <label className="row"><input type="checkbox" checked={standing} onChange={(e) => setPictures3d(e.target.checked)} /> <span style={{ flex: 1, minWidth: 0 }}>{t('tq_3dTitle')}<div className="small muted">{t('tq_3dHelp')}</div></span></label>
             <hr />
             {/* the simple till keeps these here: each opens its field for this sale */}
             {simple && (

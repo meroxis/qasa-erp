@@ -49,6 +49,15 @@ export const TILL_QUICK_TEXT = {
     'قاسە ERP لەسەر کۆمپیوتەری سێرڤەری نووسینگە نوێ بکەرەوە بۆ گۆڕینی ئەمە.'
   ],
 
+  tq_3dTitle: ['صور ثلاثية الأبعاد', '3D pictures', 'وێنەی سێ ڕەهەندی'],
+  tq_3dHelp: [
+    'على هذا الحاسوب فقط. تقف المادة أمام مربعها في نقطة البيع بلا البياض الذي حولها، وتميل قليلاً نحو الفأرة. الصورة المحفوظة لا تتغيّر. أوقفها إن كان هذا الحاسوب بطيئاً.',
+    'On this PC only. On the till an item stands in front of its tile, without the white around it, and leans a little towards the mouse. The saved picture does not change. Turn it off if this PC is slow.',
+    'تەنها لەسەر ئەم کۆمپیوتەرە. لە خاڵی فرۆشتن کاڵاکە لەبەردەم چوارگۆشەکەی دەوەستێت، بەبێ سپییەکەی دەوروبەری، و کەمێک بەرەو ماوسەکە لار دەبێتەوە. وێنە پاشەکەوتکراوەکە ناگۆڕێت. ئەگەر ئەم کۆمپیوتەرە خاوە، بیکوژێنەرەوە.'
+  ],
+  tq_3dOn: ['ثلاثية الأبعاد', '3D', 'سێ ڕەهەندی'],
+  tq_3dOff: ['صور عادية', 'Flat pictures', 'وێنەی ئاسایی'],
+
   // what the server answers to a list it refuses
   err_pos_quick_items_invalid: [
     'قائمة الأزرار السريعة غير صالحة (حتى 24 مادة، كل مادة مرة واحدة).',

@@ -158,6 +158,28 @@ html[dir='rtl'] .pos-quick-move-back svg { transform: none; }
 .pos-big .pos-tile-name { font-size: .98rem; }
 .pos-big .pos-tile-price { font-size: 1.2rem; margin-top: auto; }
 
+/* 3D pictures (this PC's choice; industry/till-pictures.ts): the product stands on a line above the tile's name, a little
+   over its top. --ratio: its width for a height of 1. Its soft shadow is drawn into the picture; here only the mark
+   where it touches the ground, so nothing on a tile at rest costs the browser an effect */
+.pos-stand { position: relative; display: grid; place-items: end center; inline-size: 100%; max-inline-size: 136px; block-size: 84px; margin-block-end: 4px; --tall: 94px; --wide: min(100%, calc(var(--tall) * var(--ratio, 1))); }
+.pos-stand > .pos-initials { align-self: center; }
+.pos-stand-img { position: relative; display: block; inline-size: var(--wide); block-size: auto; aspect-ratio: var(--ratio, 1); }
+.pos-stand.cut::before {
+  content: ''; position: absolute; inset-block-end: -2px; inset-inline: 0; margin-inline: auto; inline-size: calc(var(--wide) * .8); block-size: 10px;
+  border-radius: 50%; background: radial-gradient(closest-side, rgba(0, 0, 0, .42), transparent);
+}
+.pos-stand.card-picture { --tall: 84px; }
+.pos-stand.card-picture > .pos-stand-img { border-radius: 10px; box-shadow: 0 6px 10px -5px rgba(0, 0, 0, .5), 0 0 0 1px var(--line); background: #fff; }
+.pos-big .pos-stand { max-inline-size: none; block-size: 132px; --tall: 140px; }
+.pos-big .pos-stand.card-picture { --tall: 132px; }
+/* with a mouse and a graphics card (pos-lean: useLean): the product lifts, comes nearer and leans towards the mouse */
+@media (prefers-reduced-motion: no-preference) {
+  .pos-lean .pos-stand-img { transition: transform .18s ease-out; }
+  .pos-lean .pos-tile:is(:hover, :focus-visible) .pos-stand-img { transform: perspective(700px) translateY(-8px) scale(1.14) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); }
+  .pos-lean .pos-stand.cut::before { transition: transform .18s ease-out, opacity .18s ease-out; }
+  .pos-lean .pos-tile:is(:hover, :focus-visible) .pos-stand.cut::before { transform: scale(.8); opacity: .6; }
+}
+
 /* ---------- 2.0: the till for supermarkets (src/pos/Register.tsx) ----------
    Three columns on a till screen: the items, the cart, the payment. At 1366×768 and 1920×1080 the cart and the
    payment keep their width and the items take the rest; narrower, the items go under. Nothing moves when a line is

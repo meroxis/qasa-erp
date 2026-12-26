@@ -3,6 +3,7 @@ import { creditedSources, type ProductSource } from '@qasa/core';
 import { ErrorBox, Icon, useToast } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { mediaApi } from './media-api.ts';
+import { makeStanding, StandingPictures, type StandingPicture } from './standing-pictures.ts';
 
 /**
  * Item pictures. The page first learns which items have one (one small request), then loads each picture only when it
@@ -121,6 +122,47 @@ export function useItemPicture(itemId: string): { box: RefObject<HTMLSpanElement
     return () => { live = false; };
   }, [itemId, version, visible]);
   return { box, url };
+}
+
+const standing = new StandingPictures(makeStanding);
+
+/** An item's stored picture: the one the page has already (a quick button's), else from the server, not kept twice. */
+async function storedPicture(itemId: string, version: string): Promise<string | null> {
+  const has = await cache.get(`${itemId}@${version}`);
+  if (has) return has;
+  const img = await mediaApi.image(itemId);
+  return `data:${img.mime};base64,${img.data}`;
+}
+
+/**
+ * An item's picture standing by itself, for a till tile (standing-pictures.ts), at most `side` points on its long
+ * side; null until it is made. Asked for while its box is on screen, and let go of when the tile goes. `has`: the item
+ * has a picture, so its place can be kept before it comes.
+ */
+export function useStandingPicture(itemId: string, side: number): { box: RefObject<HTMLSpanElement | null>; has: boolean; picture: StandingPicture | null } {
+  const version = useImageVersion(itemId);
+  const key = version ? `${itemId}@${version}@${side}` : null;
+  const [made, setMade] = useState<{ key: string; picture: StandingPicture } | null>(null);
+  const [visible, setVisible] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  const picture = made && made.key === key ? made.picture : null;
+  // one that is made stays, on screen or not: scrolling back shows it at once
+  const wanted = visible || picture !== null;
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !key) return;
+    if (typeof IntersectionObserver === 'undefined') { setVisible(true); return; }
+    const seen = new IntersectionObserver((entries) => setVisible(entries.at(-1)!.isIntersecting));
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [key]);
+
+  useEffect(() => {
+    if (!key || !version || !wanted) return;
+    return standing.want(key, side, () => storedPicture(itemId, version), (p) => setMade({ key, picture: p }));
+  }, [key, version, side, itemId, wanted]);
+  return { box, has: !!version, picture };
 }
 
 /** An item's picture, or its initials when it has none. */
