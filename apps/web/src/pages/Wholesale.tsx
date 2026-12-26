@@ -150,7 +150,7 @@ function Day({ reps }: { reps: RepView[] }) {
                   <td className="num">{i18n.int(i + 1)}</td>
                   <td>
                     <div>{s.partyName}</div>
-                    <div className="muted small">{[s.address, s.phone].filter(Boolean).join(' · ')}</div>
+                    <div className="muted small">{s.address}{s.address && s.phone ? ' · ' : ''}{s.phone && <span className="ltr">{s.phone}</span>}</div>
                     {s.overLimit && <span className="chip bad">{t('ws_overLimit')}</span>} {s.overdue && <span className="chip warn">{t('ws_overdue', { n: s.oldestDays })}</span>}
                   </td>
                   <td className="num">{i18n.money(s.balance, 'IQD')}</td>
@@ -183,7 +183,7 @@ function Day({ reps }: { reps: RepView[] }) {
                 {day.data.stops.map((s, i) => (
                   <tr key={s.id}>
                     <td>{i18n.int(i + 1)}</td>
-                    <td>{s.partyName}<div className="small">{[s.address, s.phone].filter(Boolean).join(' · ')}</div></td>
+                    <td>{s.partyName}<div className="small">{s.address}{s.address && s.phone ? ' · ' : ''}{s.phone && <span className="ltr">{s.phone}</span>}</div></td>
                     <td className="num">{i18n.money(s.balance, 'IQD')}</td><td style={{ minWidth: 140 }} /><td style={{ minWidth: 110 }} />
                   </tr>
                 ))}

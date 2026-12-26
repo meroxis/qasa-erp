@@ -838,7 +838,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     if (!editingQuick) { setQuickError(null); setEditingQuick(true); return; }
     void quickSaves.current.then(() => reloadSettings()).finally(() => { setEditingQuick(false); focusSearch(); });
   };
-  const customerOptions: PickOption[] = useMemo(() => customers.map((p) => ({ id: p.id, code: p.code, label: p.name, search: p.phone, hint: p.phone })), [customers]);
+  const customerOptions: PickOption[] = useMemo(() => customers.map((p) => ({ id: p.id, code: p.code, label: p.name, search: p.phone, ...(p.phone ? { hint: i18n.ltr(p.phone) } : {}) })), [customers, i18n]);
   const miscItem = rules.misc.itemId ? byId.get(rules.misc.itemId) ?? null : null;
 
   const sum: PaySummary = {

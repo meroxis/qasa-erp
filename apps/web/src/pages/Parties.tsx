@@ -300,7 +300,7 @@ export function PartyDetail({ id, admin = false }: { id: string; admin?: boolean
         <div className="card pad tile" style={{ gridColumn: 'span 2' }}>
           <div className="label">{isCustomer ? t('customer') : t('supplier')} · <span className="ltr">{p.code}</span></div>
           <div className="value" style={{ fontSize: 20 }}>{p.name}</div>
-          <div className="muted small">{[p.phone && i18n.digitsOf(p.phone), p.address].filter(Boolean).join(' · ')}</div>
+          <div className="muted small">{p.phone && <span className="ltr">{i18n.digitsOf(p.phone)}</span>}{p.phone && p.address ? ' · ' : ''}{p.address}</div>
         </div>
         <div className="card pad tile">
           <div className="label">{t('balance')}</div>

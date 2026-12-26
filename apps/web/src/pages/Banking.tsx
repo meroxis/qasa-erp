@@ -588,7 +588,7 @@ export function ChequeDetail({ id }: { id: string }) {
           <tbody>
             <tr><th>{t('bk_chequeNumber')}</th><td className="ltr">{c.number}</td></tr>
             <tr><th>{t('bk_drawnBank')}</th><td>{c.bank}</td></tr>
-            <tr><th>{t(c.direction === 'received' ? 'bk_drawer' : 'bk_payee')}</th><td>{c.party.name}{c.party.phone ? <span className="ltr muted"> · {c.party.phone}</span> : null}</td></tr>
+            <tr><th>{t(c.direction === 'received' ? 'bk_drawer' : 'bk_payee')}</th><td>{c.party.name}{c.party.phone ? <span className="muted"> · <span className="ltr">{c.party.phone}</span></span> : null}</td></tr>
             <tr><th>{t('amount')}</th><td className="num"><strong>{i18n.money(c.amount, c.currency)}</strong></td></tr>
             <tr><th>{t('bk_issueDate')}</th><td className="num">{i18n.date(c.issueDate)}</td></tr>
             <tr><th>{t('bk_dueDate')}</th><td className="num">{i18n.date(c.dueDate)}</td></tr>

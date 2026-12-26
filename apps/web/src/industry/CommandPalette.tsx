@@ -58,7 +58,7 @@ export function CommandPalette({ viewer, onClose }: { viewer: NavViewer; onClose
         if (!live) return;
         const hits: Hit[] = [
           ...parties.slice(0, 5).map((p): Hit => ({
-            kind: 'party', label: p.name, sub: [p.code, p.phone, t(p.type === 'customer' ? 'customers' : 'suppliers')].filter(Boolean).join(' · '),
+            kind: 'party', label: p.name, sub: [p.code, p.phone && i18n.ltr(p.phone), t(p.type === 'customer' ? 'customers' : 'suppliers')].filter(Boolean).join(' · '),
             path: `party/${p.id}`, icon: p.type === 'customer' ? 'contact' : 'truck', section: 'searchParties'
           })),
           ...items.slice(0, 5).map((it): Hit => ({

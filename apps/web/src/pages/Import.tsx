@@ -423,7 +423,7 @@ export function Import() {
               <thead><tr><th style={{ width: 60 }}>{t('md_row')}</th>{fields.map((f) => <th key={f.key}>{t(f.label)}</th>)}</tr></thead>
               <tbody>
                 {rows.slice(0, 5).map((r, i) => (
-                  <tr key={i}><td className="muted">{i18n.int(i + 2)}</td>{fields.map((f) => <td key={f.key}>{r[f.key] ?? ''}</td>)}</tr>
+                  <tr key={i}><td className="muted">{i18n.int(i + 2)}</td>{fields.map((f) => <td key={f.key}>{f.key === 'phone' ? <span className="ltr">{r[f.key] ?? ''}</span> : r[f.key] ?? ''}</td>)}</tr>
                 ))}
               </tbody>
             </table>
