@@ -25,6 +25,11 @@
   sale to 250, 500 or 1,000 dinars, to the nearest, up or down. Only the cash part; the difference is booked to the
   company's rounding account with the sale (`pos_sales.rounding`) and printed on the receipt. The server works it out;
   the till only previews it.
+- **Cashiers without the role after an update (2.0.3)** (`packages/server/src/till-role.ts`): since 1.5.2 the till needs the
+  Point of sale role, which no update gives. An admin is shown, once, the active users who sell without it and worked at
+  the till within the 30 days before the newest shift, and gives it with one press (`GET`/`POST /api/users/till-role`,
+  the same change and log line as in Users). Not asked about: anyone an admin saved in Users since they last sold, or left
+  without it here (setting `till_role_left`, so it holds on every PC).
 - **Supervisor approvals** (`packages/server/src/till-rules.ts`, `till-settings.ts`): the rules say which actions need a
   supervisor (deleting a line, voiding the basket, a changed price, a discount beyond the limit, opening the drawer
   with no sale, a refund, a credit sale over the customer's limit, seeing a blind shift's figures). A supervisor has a PIN of their own, 6 to 8

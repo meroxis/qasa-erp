@@ -19,10 +19,11 @@ There are two channels:
 
 - **Download.** Updates download in the background. A calm bar at the top of the window shows "Qasa ERP X.Y is available — downloading…" with a progress bar.
 - **Ready to install.** The bar offers three buttons:
-  - **Restart to update.** Qasa closes the company file cleanly, installs and reopens.
+  - **Restart to update.** Qasa closes the company file cleanly, installs and reopens. On an office server PC it first asks when other PCs are still at work on the company file, as closing the app does.
   - **What's new.** Shows the release notes in the user's language.
   - **Later.** Hides the bar until the next start. The update still installs when the app is closed.
 - **No forced restarts.** Qasa never restarts by itself.
+- **A copy that has to be updated** has a bar without **Later**: see "Requiring an update" below.
 - **Settings → Updates.** Shows:
   - the version;
   - the last check;
@@ -108,6 +109,35 @@ Do not edit a beta release into a stable one on GitHub. Its files only carry the
   - To go back sooner, take a backup and reinstall the stable installer from the website.
 - **Store copies.** These can't join the beta, because the Store has its own updates.
 - **Beta builds.** A copy installed from a beta installer starts on the beta channel.
+
+## Requiring an update
+
+A stable release can ask every copy older than a version to update. Use it when staying on an old version harms the shop: a mistake in the books, a security hole, a service that stops working with it. Not for new features, and not for every release.
+
+**What it does.** The release's `latest.yml` has one more line, `minimumVersion: X.Y.Z`. A copy older than that shows:
+
+- a bar without **Later**, on every page, with the version it has and what to do now (on the till only the words, no button);
+- a window once a day, once the update is downloaded, as a page opens: **Restart to update** or **Later**. Never on the till, never while sales wait on the PC to be sent.
+
+**What it never does.** It locks nothing: the PC sells, prints and starts as before, no licence is refused, and nothing restarts without a click. Without internet, or when the line is missing or wrong, there is no rule. The line asks only for what the same file brings: a version newer than the release is ignored by the app, and stops the release run before that.
+
+**Who it reaches.** Copies from the installer from 2.0.3 on. Older copies do not know the line, and copies from the Microsoft Store never read `latest.yml`.
+
+**Setting it.** Before tagging, write the version in `apps/desktop/update-rule.json`, as `X.Y.Z` and not above the version being released:
+
+```
+{
+  "minimumVersion": "2.0.4"
+}
+```
+
+The release run (`apps/desktop/update-rule.mjs`) checks it and adds the line before the checksums are made. A beta gets no line, whatever the file says.
+
+- **Check:** the `latest.yml` on the release ends with `minimumVersion: 2.0.4`.
+
+**Clearing it.** Put `null` back. The value stays in the file from one release to the next, and only the newest release's line counts. The app keeps nothing of it on the PC: it reads the line again after each start.
+
+**Office PCs with an app from before 2.0.0** get the same bar and window without any rule. Their pages come from the office server, so an office server on 2.0.3 or later shows them there (`OLDEST_SUPPORTED_SHELL` in `apps/web/src/industry/updates.ts`). A Store copy of that age gets a button to its Store page, so never raise that version above what the Store has. The apps 0.1.5 to 0.1.8 have no way to start the update from a page: their bar says to close Qasa ERP, wait two minutes and open it again.
 
 ## Release day for 1.0 (the first release with online activation and the relay behind Cloudflare)
 

@@ -18,6 +18,8 @@ import { groupTone } from './tones.ts';
 import { CommandPalette } from './industry/CommandPalette.tsx';
 import { Tour, TOUR_EVENT, tourDone } from './industry/Tour.tsx';
 import { UpdateBanner } from './industry/UpdateBanner.tsx';
+import { RequiredUpdatePopup } from './industry/RequiredUpdate.tsx';
+import { TillRoleNotice } from './industry/TillRole.tsx';
 import { CompanyViewOnlyBanner, FirstBusinessQuestion } from './industry/CompanyViewOnly.tsx';
 import { FreeRegistrationBar, FreeRegistrationPopup } from './industry/FreeRegistration.tsx';
 import { WhatsNewAfterUpdate } from './industry/WhatsNew.tsx';
@@ -242,6 +244,7 @@ export function App() {
   }, [tourReady, favUser]);
   // one window at a time as the app starts: What's new after an update, the first question, the tour, and only then another
   const [newsSettled, setNewsSettled] = useState(false);
+  const [tillRoleOpen, setTillRoleOpen] = useState(false);
   const startWindowsDone = tourReady && newsSettled && !touring && !((routePage === '' || routePage === 'home') && !tourDone(favUser));
   // the page reloads its data when the branch picked in the topbar changes
   const [branchKey, setBranchKey] = useState(0);
@@ -328,19 +331,29 @@ export function App() {
     window.addEventListener(SIGNED_OUT_EVENT, signedOut);
     return () => window.removeEventListener(SIGNED_OUT_EVENT, signedOut);
   }, [reloadMe]);
+  // Someone who sells but has no till is asked for again as each page opens: an admin may be giving it to them right now
+  // (TillRole.tsx, or Users), and it must reach the screen they already have open.
+  const mine = me?.user?.permissions;
+  const noTillYet = !!mine && mine.includes('sales') && !mine.includes('pos') && !mine.includes('admin');
+  const openRoute = route.join('/');
+  useEffect(() => {
+    if (noTillYet) void reloadMe();
+  }, [noTillYet, openRoute, reloadMe]);
 
   // 1.2: on a PC connected to an office server, what the till and the receipts kept while the server could not be
   // reached is sent again, as the person who made it (industry/outbox.ts); elsewhere there is no outbox
   const meRef = useRef(me);
   meRef.current = me;
   const [outboxOn, setOutboxOn] = useState(false);
+  // whether it is known by now what waits here (a window that offers to restart the app opens only then)
+  const [outboxRead, setOutboxRead] = useState(false);
   useEffect(() => {
     setOutboxUser(() => {
       const m = meRef.current;
       return m?.user ? { id: m.user.id, name: m.user.name, admin: m.user.permissions.includes('admin') } : null;
     });
     if (import.meta.env.MODE === 'demo') return;
-    void startOutbox().then((box) => setOutboxOn(!!box), () => {});
+    void startOutbox().then((box) => { setOutboxOn(!!box); return box?.refresh(); }).catch(() => {}).finally(() => setOutboxRead(true));
   }, []);
 
   // the books load once someone is in (the owner, without sign-in)
@@ -999,13 +1012,24 @@ export function App() {
                   <div className="biz-screen" role="dialog" aria-modal="true" aria-labelledby="biz-title"><Suspense fallback={<PageLoading />}><BusinessTypeChooser first /></Suspense></div>
                 </FirstBusinessQuestion>
               )}
-              <UpdateBanner />
+              <UpdateBanner page={page ?? ''} />
               <CompanyViewOnlyBanner plan={plan?.plan} />
               {/* the Free plan's registration of this PC: one bar at most, and none where the company limit's bar shows */}
               {import.meta.env.MODE !== 'demo' && <FreeRegistrationBar admin={isAdmin} page={page ?? ''} />}
               <WhatsNewAfterUpdate onSettled={() => setNewsSettled(true)} />
-              {/* the same note as a window: once at first and on the last 3 days, never over the till */}
-              {import.meta.env.MODE !== 'demo' && <FreeRegistrationPopup admin={isAdmin} page={page ?? ''} route={route.join('/')} ready={startWindowsDone} />}
+              {/* a copy that has to be updated: a window too, once a day. The same registration note as a window: once at
+                  first and on the last 3 days. Between them, after an update from 1.5.1 or older: who still needs the till. None
+                  over the till, and never two on one page, in this order */}
+              {import.meta.env.MODE !== 'demo' && (
+                <RequiredUpdatePopup page={page ?? ''} route={route.join('/')} ready={startWindowsDone && outboxRead}>
+                  {(free) => (
+                    <>
+                      <TillRoleNotice admin={isAdmin} page={page ?? ''} route={route.join('/')} ready={free} onOpenChange={setTillRoleOpen} />
+                      <FreeRegistrationPopup admin={isAdmin} page={page ?? ''} route={route.join('/')} ready={free && !tillRoleOpen} />
+                    </>
+                  )}
+                </RequiredUpdatePopup>
+              )}
               <RemoteSupportFromMenu />
               <PrintNotices />
               <main className="content">

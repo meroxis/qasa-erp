@@ -2842,7 +2842,12 @@ export function openDatabase(file: string, options: { now?: () => Date } = {}): 
       db.exec(`PRAGMA cache_size = -${PAGE_CACHE_KB}`);
       copy = copyBeforeUpdate(db, file, options.now?.() ?? new Date());
     }
-    initDatabase(db);
+    migrate(db);
+    try {
+      fillDatabase(db);
+    } catch (error) {
+      throw fillFailed(error);
+    }
     // from here on (the file is at this version's schema): statements are compiled once, changes are followed (db-track.ts)
     trackConnection(db);
   } catch (error) {
@@ -2893,7 +2898,8 @@ function updateCopyStamp(name: string, pattern: RegExp): string {
  * VACUUM INTO, so work still in the write-ahead log is in it) goes beside it, and once the update has worked only the
  * newest UPDATE_COPIES_KEPT are kept (a try that fails removes nothing but its own copy: openDatabase). A new file (no schema yet) and a file already up to date are left alone. When the copy
  * can't be made (a full disk) the schema is not changed: the file opens on a later try, never updated without a copy.
- * That failure is its own error (update_copy_failed), so the app never takes the file for a damaged one.
+ * That failure is its own error (update_copy_failed), so the app never takes the file for a damaged one. A file SQLite
+ * can't read through while copying it is a damaged one, and stays that: more room on the disk would not help it.
  */
 function copyBeforeUpdate(db: Db, file: string, now: Date): { target: string; version: number } | null {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'").get()) return null;
@@ -2912,8 +2918,10 @@ function copyBeforeUpdate(db: Db, file: string, now: Date): { target: string; ve
   } catch (error) {
     // a part left in the way (even a folder) must not hide why the copy failed
     try { rmSync(part, { force: true }); } catch { /* left for next time */ }
+    const reason = reasonOf(error);
+    if (DAMAGE.test(reason)) throw error;
     // the file itself is fine: it is not damaged, there was only no room (or no access) for its copy
-    throw new AppError(507, 'update_copy_failed', { reason: (error instanceof Error ? error.message : String(error)).slice(0, 300) });
+    throw new AppError(507, 'update_copy_failed', { reason: reason.slice(0, 300) });
   }
   return { target, version };
 }
@@ -2930,6 +2938,11 @@ function pruneUpdateCopies(file: string): void {
 /** Brings any database (a file, or the in-browser demo) to the current schema and fills in the defaults. */
 export function initDatabase(db: Db): void {
   migrate(db);
+  fillDatabase(db);
+}
+
+/** What every start fills in once the schema is current: each step in a transaction of its own, safe to run again. */
+function fillDatabase(db: Db): void {
   ensureDefaults(db);
   refoldSearchKeys(db);
   fillImageHashes(db);
@@ -3002,6 +3015,11 @@ function refuseNewerFile(file: string): void {
   }
 }
 
+/** What SQLite itself calls damage: a malformed image, or a file that is not a database. */
+const DAMAGE = /malformed|not a database|disk image|corrupt/i;
+
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 /**
  * A version that could not be applied to a company file. The file is as it was before that version (each runs in one
  * transaction), so it is not a damaged file and must never be set aside as one: update_failed says so, with the
@@ -3009,9 +3027,21 @@ function refuseNewerFile(file: string): void {
  */
 function updateFailed(error: unknown, version: number): unknown {
   if (error instanceof AppError) return error;
-  const reason = error instanceof Error ? error.message : String(error);
-  if (/malformed|not a database|disk image|corrupt/i.test(reason)) return error;
+  const reason = reasonOf(error);
+  if (DAMAGE.test(reason)) return error;
   return new AppError(500, 'update_failed', { version, reason: reason.slice(0, 300) });
+}
+
+/**
+ * A step after the versions (the defaults, the search keys, the pictures' hashes) that failed. It was rolled back
+ * whole, so the books are as they were, and this is update_failed as well, whether or not the schema was updated in
+ * this start: once the versions are in, the next try finds the file at this version, and the same failure (a full
+ * disk, a file held by another program) must not be called damage then. "Try again" and "write to support" are the
+ * honest answers to it; an empty company in the place of whole books is not. Only a table or a column missing from a
+ * file at this version means that the file is not whole: that one stays a damaged file, with the way to a backup.
+ */
+function fillFailed(error: unknown): unknown {
+  return /^no such (?:table|column)\b/i.test(reasonOf(error)) ? error : updateFailed(error, MIGRATIONS.length);
 }
 
 /** Applies pending migrations, optionally stopping at `target` (used by the upgrade test). */
@@ -3037,6 +3067,8 @@ export function migrate(db: Db, target = MIGRATIONS.length): void {
           if (broken.length) throw new Error(`Migration ${next} broke foreign keys: ${JSON.stringify(broken.slice(0, 3))}`);
           db.prepare('UPDATE schema_version SET version = ?').run(next);
         });
+      } catch (error) {
+        throw updateFailed(error, next);
       } finally {
         db.exec('PRAGMA legacy_alter_table = OFF');
         db.exec('PRAGMA foreign_keys = ON');

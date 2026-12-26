@@ -57,6 +57,7 @@ import { DOC_APPROVAL_TEXT } from './i18n/doc-approval.ts';
 import { AMOUNTS_TEXT } from './i18n/amounts.ts';
 import { POS_USE_TEXT } from './i18n/pos-use.ts';
 import { TILL_QUICK_TEXT } from './i18n/till-quick.ts';
+import { TILL_ROLE_TEXT } from './i18n/till-role.ts';
 import { SMR_TEXT } from './i18n/supermarket-reports.ts';
 import { ITEM_QUICK_TEXT } from './i18n/item-quick.ts';
 import { LONG_LIST_TEXT } from './i18n/long-list.ts';
@@ -993,6 +994,9 @@ const BASE = {
   err_database_not_checked: ['افحص الخادم مرة أخرى.', 'Check the server again.', 'دووبارە سێرڤەرەکە بپشکنە.'],
   err_plan_limit_databaseServer: ['خادم قاعدة البيانات يحتاج {plan} — راجع «الخطة والترخيص».', 'A database server needs {plan}. See Plan & license.', 'سێرڤەری بنکەدراوە پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   err_restore_on_server: ['الشركة على خادم قاعدة بيانات، والاسترجاع يعيد ملف شركة: أعد الشركة أولاً إلى ملف على هذا الحاسوب (الإعدادات ← قاعدة بيانات الشركة).', 'The company is on a database server, and a restore puts back a company file: first move the company back to a file on this PC (Settings → Company database).', 'کۆمپانیاکە لەسەر سێرڤەری بنکەدراوەیە و گەڕاندنەوە فایلێکی کۆمپانیا دادەنێتەوە: سەرەتا کۆمپانیاکە بگەڕێنەرەوە بۆ فایلێک لەسەر ئەم کۆمپیوتەرە (ڕێکخستنەکان ← بنکەدراوەی کۆمپانیا).'],
+  err_database_updating: ['ما زال الخادم يحدّث دفاتر هذه الشركة، ولم يُفقد شيء. انتظر بضع دقائق، ثم حاول مجدداً.', 'The server is still updating this company’s books; nothing is lost. Wait a few minutes, then try again.', 'سێرڤەرەکە هێشتا دەفتەرەکانی ئەم کۆمپانیایە نوێ دەکاتەوە و هیچ شتێک لەدەست نەچووە. چەند خولەکێک چاوەڕێ بکە، پاشان دووبارە هەوڵ بدەرەوە.'],
+  err_database_locked: ['يستخدم برنامج آخر هذه الدفاتر على الخادم (نسخ احتياطي أو تقارير مثلاً)، فلا يمكن تحديثها الآن. أغلقه أو انتظر حتى ينتهي، ثم حاول مجدداً.', 'Another program is using these books on the server (a backup or a report, for example), so they can’t be updated now. Close it or wait until it finishes, then try again.', 'بەرنامەیەکی تر ئەم دەفتەرانە لەسەر سێرڤەرەکە بەکاردەهێنێت (بۆ نموونە باکئەپ یان ڕاپۆرت)، بۆیە ئێستا نوێ ناکرێنەوە. دایبخە یان چاوەڕێ بکە تا تەواو دەبێت، پاشان دووبارە هەوڵ بدەرەوە.'],
+  err_database_update_failed: ['تعذّر تحديث الدفاتر على الخادم لهذا الإصدار. ما حُفظ فيها ما زال موجوداً. حاول مجدداً؛ إن تكرر ذلك، أرسل ملف السجل (server.log) إلى الدعم.', 'The books on the server could not be updated for this version. What was saved in them is still there. Try again; if it happens again, send the log file (server.log) to support.', 'دەفتەرەکان لەسەر سێرڤەرەکە بۆ ئەم وەشانە نوێ نەکرانەوە. ئەوەی تێیاندا پاشەکەوت کراوە هێشتا هەیە. دووبارە هەوڵ بدەرەوە؛ ئەگەر دووبارە بووەوە، فایلی تۆمار (server.log) بنێرە بۆ پشتیوانی.'],
   err_database_unavailable: ['خادم قاعدة البيانات لا يجيب الآن. تأكد من الخادم والشبكة، ثم حاول مجدداً.', 'The database server doesn’t answer right now. Check the server and the network, then try again.', 'سێرڤەری بنکەدراوە ئێستا وەڵام ناداتەوە. سێرڤەر و تۆڕەکە بپشکنە، پاشان دووبارە هەوڵ بدەرەوە.'],
   err_db_host: ['اكتب عنوان الخادم، مثل 192.168.1.30 أو db.example.com.', 'Enter the server’s address, like 192.168.1.30 or db.example.com.', 'ناونیشانی سێرڤەرەکە بنووسە، وەک 192.168.1.30 یان db.example.com.'],
   err_db_port: ['المنفذ رقم من 1 إلى 65535 (عادةً 3306).', 'The port is a number from 1 to 65535 (usually 3306).', 'پۆرت ژمارەیەکە لە 1 تا 65535 (زۆرجار 3306).'],
@@ -1117,7 +1121,7 @@ const BASE = {
 /** The industry features keep their texts in files of their own (i18n/), in the same three languages. */
 const D = { ...BASE, ...AUDIT_TEXT, ...REAL_ESTATE_TEXT, ...MOBILE_TEXT, ...PARTS_TEXT, ...ENGINEERING_TEXT,
   ...PAYROLL_TEXT, ...POS_TEXT, ...QUOTES_TEXT, ...PIPELINE_TEXT, ...MEDIA_TEXT, ...BRIEF_TEXT, ...CLOUD_TEXT, ...RELAY_TEXT, ...ACTIVATION_TEXT, ...FREE_REGISTRATION_TEXT, ...FX_TEXT, ...VERIFY_TEXT, ...GEN_TEXT, ...WEBAPI_TEXT, ...PHONE_TEXT, ...USAGE_TEXT, ...SOLAR_TEXT, ...LEGAL_TEXT, ...BRANCH_TEXT, ...BANK_TEXT, ...WAVE2_TEXT, ...ASSET_TEXT, ...ADJ_TEXT, ...PO_TEXT, ...COMPANY_TEXT, ...SCALE_TEXT, ...LABEL_TEXT, ...PRINTER_TEXT, ...SAFETY_TEXT, ...UI_TEXT, ...UNIT_TEXT, ...BATCH_TEXT, ...STORE_TEXT, ...CATALOG_TEXT, ...PHARMACY_TEXT, ...HARDENING_TEXT, ...OUTBOX_TEXT, ...DAY_CLOSE_TEXT, ...WHATSAPP_TEXT, ...LOYALTY_TEXT, ...SUPPORT_TEXT, ...SETTINGS_SECTION_TEXT, ...LOOK_TEXT, ...INVOICE_SPEED_TEXT, ...ITEMS14_TEXT, ...SALES14_TEXT, ...SHELL14_TEXT, ...PRINT14_TEXT, ...DOC_APPROVAL_TEXT, ...ITEM_QUICK_TEXT, ...LONG_LIST_TEXT, ...COUNT_TEXT, ...AMOUNTS_TEXT, ...POS_USE_TEXT, ...TILL_QUICK_TEXT,
-  ...RECEIPT_PHOTO_TEXT, ...PETROL_TEXT, ...SMR_TEXT, ...TILL_TEXT, ...TILL_UI_TEXT, ...CONSIGNMENT_TEXT, ...OFFER_TEXT, ...BIZ_CHOICE_TEXT, ...GOLD_TEXT, ...WHOLESALE_TEXT, ...MKX_TEXT, ...CLOTHING_TEXT, ...UXF_TEXT, ...PRODUCT_LOOKUP_TEXT, ...ITEM_PICTURES_TEXT, ...ITEM_REMOVE_TEXT };
+  ...RECEIPT_PHOTO_TEXT, ...PETROL_TEXT, ...SMR_TEXT, ...TILL_TEXT, ...TILL_UI_TEXT, ...CONSIGNMENT_TEXT, ...OFFER_TEXT, ...BIZ_CHOICE_TEXT, ...GOLD_TEXT, ...WHOLESALE_TEXT, ...MKX_TEXT, ...CLOTHING_TEXT, ...UXF_TEXT, ...PRODUCT_LOOKUP_TEXT, ...ITEM_PICTURES_TEXT, ...ITEM_REMOVE_TEXT, ...TILL_ROLE_TEXT };
 
 export type Key = keyof typeof D;
 

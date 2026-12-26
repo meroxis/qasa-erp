@@ -1,8 +1,14 @@
 // What the release ships and says: the build and workflow settings, the Store listing and the notices.
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { compareVersions } from '@qasa/core';
+// @ts-expect-error a plain .mjs module the release run starts
+import { minimumOf, withRule } from '../update-rule.mjs';
+import { requiredUpdate } from './updates-logic.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const read = (path: string) => readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
@@ -144,6 +150,79 @@ describe('the release workflow', () => {
       expect(uses.length, file).toBeGreaterThan(0);
       for (const [, action, ref] of uses) if (!action!.startsWith('actions/')) expect(ref, `${file}: ${action}`).toMatch(/^[0-9a-f]{40}$/);
     }
+  });
+});
+
+describe('the rule that asks older copies to update (update-rule.json)', () => {
+  const { version } = JSON.parse(read('apps/desktop/package.json')) as { version: string };
+  const rule = JSON.parse(read('apps/desktop/update-rule.json')) as Record<string, unknown>;
+  // as electron-builder writes it
+  const file = (v: string) => `version: ${v}\nfiles:\n  - url: Qasa-ERP-Setup-${v}.exe\n    sha512: AA==\n    size: 1\npath: Qasa-ERP-Setup-${v}.exe\nsha512: AA==\nreleaseDate: '2026-12-26T12:47:18.086Z'\n`;
+
+  it('is null or a version, never one newer than this release', () => {
+    expect(Object.keys(rule)).toEqual(['minimumVersion']);
+    if (rule.minimumVersion !== null) {
+      expect(rule.minimumVersion).toMatch(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
+      expect(compareVersions(rule.minimumVersion as string, version)).toBeLessThanOrEqual(0);
+    }
+  });
+
+  it('adds one line at the end of latest.yml, which the app reads back as the rule; null leaves the file alone', () => {
+    expect(withRule(file('2.0.5'), { minimumVersion: null }, '2.0.5')).toBe(file('2.0.5'));
+    const ruled = withRule(file('2.0.5'), { minimumVersion: '2.0.4' }, '2.0.5') as string;
+    expect(ruled).toBe(`${file('2.0.5')}minimumVersion: 2.0.4\n`);
+    expect(withRule(file('2.0.5').trimEnd(), { minimumVersion: '2.0.5' }, '2.0.5')).toMatch(/Z'\nminimumVersion: 2\.0\.5\n$/);
+    const line = /^minimumVersion: (.+)$/m.exec(ruled)![1];
+    expect(requiredUpdate({ version: '2.0.5', minimumVersion: line }, '2.0.3')).toBe(true);
+    expect(requiredUpdate({ version: '2.0.5', minimumVersion: line }, '2.0.4')).toBe(false);
+  });
+
+  it('stops the release for a wrong value, a version it doesn\'t bring, or a file that is not this release\'s', () => {
+    for (const minimumVersion of ['', '2.0', 'v2.0.4', '2.0.4-beta.1', '2.0.4\nfiles: []', '$(rm -rf .)', '2.0.4"; exit', 2, true, ['2.0.4'], { a: 1 }, undefined]) {
+      expect(() => minimumOf({ minimumVersion }, '2.0.5'), JSON.stringify(minimumVersion)).toThrow(/update rule/);
+    }
+    expect(() => minimumOf({ minimumVersion: '2.0.6' }, '2.0.5')).toThrow(/newer than this release/);
+    expect(() => minimumOf({ minimumVersion: '2.0.10' }, '2.0.9')).toThrow(/newer than this release/);
+    expect(minimumOf({ minimumVersion: '2.0.9' }, '2.0.10')).toBe('2.0.9');
+    for (const bad of [null, [], {}, { minimumVersion: null, force: true }]) expect(() => minimumOf(bad, '2.0.5'), JSON.stringify(bad)).toThrow(/update rule/);
+    // a beta carries no rule
+    expect(() => minimumOf({ minimumVersion: null }, '2.1.0-beta.1')).toThrow(/not a stable version/);
+    expect(() => withRule(file('2.0.4'), { minimumVersion: '2.0.4' }, '2.0.5')).toThrow(/not for 2\.0\.5/);
+    expect(() => withRule(`${file('2.0.5')}minimumVersion: 2.0.1\n`, { minimumVersion: '2.0.4' }, '2.0.5')).toThrow(/already has/);
+  });
+
+  it('runs as the release runs it, with its own files beside it, and fails the step when the rule is wrong', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qasa-rule-'));
+    try {
+      cpSync(join(root, 'apps/desktop/update-rule.mjs'), join(dir, 'update-rule.mjs'));
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: '2.0.5' }));
+      const latest = join(dir, 'latest.yml');
+      const run = (minimumVersion: unknown) => {
+        writeFileSync(join(dir, 'update-rule.json'), JSON.stringify({ minimumVersion }));
+        writeFileSync(latest, file('2.0.5'));
+        const { status } = spawnSync(process.execPath, [join(dir, 'update-rule.mjs'), latest], { stdio: 'ignore' });
+        return { status, text: readFileSync(latest, 'utf8') };
+      };
+      expect(run('2.0.4')).toEqual({ status: 0, text: `${file('2.0.5')}minimumVersion: 2.0.4\n` });
+      expect(run(null)).toEqual({ status: 0, text: file('2.0.5') });
+      expect(run('9.9.9')).toEqual({ status: 1, text: file('2.0.5') });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('goes into a stable release\'s update file only, in the build job, before the checksums are made', () => {
+    const workflow = read('.github/workflows/release.yml');
+    const [build, publish] = workflow.split('\n  publish:\n') as [string, string];
+    const step = build.slice(build.indexOf('- name: Release files'), build.indexOf('name: release-files'));
+    const line = 'if [ "$BETA" != "true" ]; then node apps/desktop/update-rule.mjs "$update"; fi';
+    expect(step).toContain(line);
+    expect(step.indexOf('grep -q "Qasa-ERP-Setup-$VERSION.exe" "$update"')).toBeLessThan(step.indexOf(line));
+    expect(step.indexOf(line)).toBeLessThan(step.indexOf('sha256sum * > SHA256SUMS'));
+    expect(publish).not.toContain('update-rule');
+    // the value stays out of the workflow's shell
+    expect(workflow).not.toContain('minimumVersion');
+    expect(read('docs/releasing.md')).toContain('## Requiring an update');
   });
 });
 
@@ -2029,8 +2108,10 @@ describe('the release notes of this version (2.0.3: the Free plan\'s registratio
   const listing = JSON.parse(read('apps/desktop/store-listing.json')) as { certificationNotes: string; listings: Listing };
   const store = listing.listings;
   const LANGS = ['en-us', 'ar', 'ku-arab'] as const;
-  /** the first section of the notes: what a person on the Free plan has to know */
-  const first = (lang: 'ar' | 'en' | 'ku') => section(lang).split(/^(?=### )/m)[0]!;
+  /** the sections of the notes: first what a company coming from before 2.0.0 has to do, then what a person on the Free plan has to know */
+  const parts = (lang: 'ar' | 'en' | 'ku') => section(lang).split(/^(?=### )/m);
+  const before2 = (lang: 'ar' | 'en' | 'ku') => parts(lang)[0]!;
+  const first = (lang: 'ar' | 'en' | 'ku') => parts(lang)[1]!;
 
   it('is 2.0.3, the same in the app, the core and the lock file', () => {
     expect(version).toBe('2.0.3');
@@ -2038,8 +2119,8 @@ describe('the release notes of this version (2.0.3: the Free plan\'s registratio
     expect((JSON.parse(read('package-lock.json')) as { packages: Record<string, { version?: string }> }).packages['apps/desktop']?.version).toBe('2.0.3');
   });
 
-  it('has the same sections and bullets in each language, the Free plan first', () => {
-    expect(section('en').split('\n').filter((l) => l.startsWith('### '))).toEqual(['### If you use the Free plan', '### Licences from 0.1.8', '### New', '### Changed', '### Fixed']);
+  it('has the same sections and bullets in each language: coming from an old version first, then the Free plan', () => {
+    expect(section('en').split('\n').filter((l) => l.startsWith('### '))).toEqual(['### If you come from a version before 2.0.0', '### If you use the Free plan', '### Licences from 0.1.8', '### New', '### Changed', '### Fixed']);
     const shape = (lang: 'ar' | 'en' | 'ku') => section(lang).split('\n').filter((l) => /^(### |- )/.test(l)).map((l) => l.slice(0, 2)).join('');
     expect(shape('ar')).toBe(shape('en'));
     expect(shape('ku')).toBe(shape('en'));
@@ -2049,7 +2130,34 @@ describe('the release notes of this version (2.0.3: the Free plan\'s registratio
     for (const lang of ['ar', 'en', 'ku'] as const) expect(section(lang).length, lang).toBeLessThan(4_000);
   });
 
-  it('tells a Free company first what the app does: one free registration, 30 days for books that were there, view only after them, no licence asked', () => {
+  it('tells a company from before 2.0.0 first what the update does and in which order to update, in the words of the screens', () => {
+    for (const lang of ['ar', 'en', 'ku'] as const) {
+      expect(before2(lang).split('\n').filter((l) => l.startsWith('- ')), lang).toHaveLength(4);
+      for (const word of ['2.0.0', '1.5.1', 'MariaDB', 'MySQL']) expect(before2(lang), `${lang} ${word}`).toContain(word);
+    }
+    // before the first section, for the readers on GitHub: the file is the same only from 2.0.0 on
+    expect(notes).toContain('From 2.0.0 on the company file stays as it is: 2.0.0, 2.0.1, 2.0.2 and 2.0.3 open the same file. The file of an older version is upgraded');
+    // waiting sales go before the backup, so that the backup has them too; the office server PC goes before the others
+    expect(before2('en')).toMatch(/Waiting to send\*\*\), then make a backup \(\*\*Settings → Backups\*\*/);
+    expect(before2('en')).toContain('update the office server PC first, then every other PC the same day, in a quiet hour.');
+    const words: [string, string, string[]][] = [
+      ['apps/web/src/i18n/outbox.ts', 'ob_title', ['ما ينتظر الإرسال', 'Waiting to send', 'چاوەڕێی ناردن']],
+      ['apps/web/src/i18n.ts', 'role_pos', ['نقطة البيع (الكاشير)', 'Point of sale', 'خاڵی فرۆشتن (کاشێر)']],
+      ['apps/web/src/i18n.ts', 'users', ['المستخدمون', 'Users', 'بەکارهێنەران']]
+    ];
+    for (const [file, key, said] of words) {
+      expect(read(file)).toContain(`${key}: ['${said.join("', '")}']`);
+      (['ar', 'en', 'ku'] as const).forEach((lang, i) => expect(before2(lang), `${lang} ${key}`).toContain(said[i]!));
+    }
+    // nobody gets the till role by an update (1.5.2), so the notes promise only that an admin is shown who lacks it
+    expect(before2('en')).toContain('shows an admin which users sold at the till lately and don’t have the role yet.');
+    expect(before2('en')).not.toMatch(/gets the role|automatically|by itself/);
+    // an office PC on an old version has its own line under New
+    expect(parts('en')[3]).toContain('- **A PC on the office network with a version before 2.0.0** shows a bar until it is updated.');
+    for (const lang of ['ar', 'en', 'ku'] as const) expect(parts(lang)[3]!.match(/2\.0\.0/g), lang).toHaveLength(1);
+  });
+
+  it('tells a Free company next what the app does: one free registration, 30 days for books that were there, view only after them, no licence asked', () => {
     const code = read('packages/server/src/free-registration.ts');
     expect(read('packages/server/src/activation.ts')).toContain('export const FREE_REGISTRATION_EXISTING_DAYS = 30;');
     expect(code).toContain("if (plan.hasLicenceKey && !plan.graceOnly) {");
@@ -2150,6 +2258,11 @@ describe('the release notes of this version (2.0.3: the Free plan\'s registratio
       expect(text.split('\n'), lang).toHaveLength(5);
       expect(text.split('\n')[1], lang).toMatch(/Google.*30/);
     }
+    // from before 2.0.0: no way back, waiting sales and a backup first, a database server's own backup (the sentences of 2.0.1, shorter)
+    expect(store['en-us'].releaseNotes).toContain('the company file is upgraded to version 22 the first time it opens, and must not be used with an older version afterwards. First send any sales a till kept while offline and take a backup, then update every PC of the company together.');
+    expect(store['en-us'].releaseNotes).toContain('are upgraded in place: back up that database first.');
+    expect(store.ar.releaseNotes).toContain('يُرقّى ملف الشركة إلى الإصدار 22 أول مرة يُفتح فيها، ولا يجوز فتحه بعد ذلك بإصدار أقدم.');
+    expect(store['ku-arab'].releaseNotes).toContain('فایلی کۆمپانیا یەکەم جار کە دەکرێتەوە بۆ وەشانی 22 بەرز دەبێتەوە، و دواتر نابێت بە وەشانی کۆنتر بکرێتەوە.');
     // the approved sentence, word for word
     expect(store['en-us'].releaseNotes.split('\n')[1]).toBe('New: after the free first month, the Free plan needs one free registration of the PC, with Google or with your email. If you were already on the Free plan, you have 30 days from the first time you open this version. If that time passes first, your books open to view, print and back up, but nothing new can be entered until you register. Nothing is deleted.');
   });
