@@ -731,7 +731,7 @@ describe('the release notes of 1.4.0 (kept as shipped)', () => {
   it('never says the automatic daily backups came to Free: they stay with Pro and Business', () => {
     const all = [notes, ...Object.values(store).flatMap((l) => [l.releaseNotes, ...l.features])].join('\n');
     expect(all).not.toMatch(/automatic (daily )?backups? on every plan|daily backups? on (every plan|Free)/i);
-    expect(all).not.toMatch(/النسخ (الاحتياطي )?(اليومي|التلقائي) في كل الخطط|باکئەپی (ڕۆژانە|خۆکار)[^.]*هەموو پلانەکان/);
+    expect(all).not.toMatch(/النسخ (الاحتياطي )?(اليومي|التلقائي) في كل الخطط|باکئەپی (ڕۆژانە|خۆکار)[^.\n]*هەموو پلانەکان/);
   });
 
   it('writes the English notes with one apostrophe, names the Arabic filter as the button it is, and the lists say "Nothing owed" as the notes promise', () => {
@@ -2085,6 +2085,49 @@ describe('the release notes of this version (2.0.3: the Free plan\'s registratio
     expect(section('en')).toContain('Printed papers look as they did.');
   });
 
+  it('names the reorder suggestions and their page as the app does, and counts what is on order, as the code does', () => {
+    const texts = read('apps/web/src/i18n/purchasing.ts');
+    const page = ['أوامر الشراء', 'Purchase orders', 'داواکارییەکانی کڕین'];
+    const tab = ['اقتراحات إعادة الطلب', 'Reorder suggestions', 'پێشنیارەکانی داواکردنەوە'];
+    for (const words of [page, tab]) expect(texts).toContain(`['${words.join("', '")}']`);
+    (['ar', 'en', 'ku'] as const).forEach((lang, i) => {
+      expect(section(lang), lang).toContain(`**${tab[i]}**`);
+      expect(section(lang), lang).toContain(page[i]!);
+      expect(store[LANGS[lang === 'en' ? 0 : lang === 'ar' ? 1 : 2]!].releaseNotes.toLowerCase(), lang).toContain(tab[i]!.toLowerCase());
+    });
+    expect(read('packages/server/src/purchasing.ts')).toContain('const suggest = target - onHand - coming;');
+  });
+
+  it('promises no single click in the notes: the registration is done with Google or an email account on the website', () => {
+    for (const lang of ['ar', 'en', 'ku'] as const) expect(first(lang), lang).not.toMatch(/one click|بضغطة|یەک کلیک/i);
+    // what the website keeps, and that the registration belongs to one PC
+    expect(first('en')).toContain('a free one is made, which keeps your name and email address. A new PC needs a registration of its own.');
+    expect(first('ar')).toContain('يحفظ اسمك وبريدك الإلكتروني. والحاسوب الجديد يحتاج إلى تسجيل خاص به.');
+    expect(first('ku')).toContain('یەکێکی بەخۆڕایی بە ناو و ئیمەیڵەکەت دروست دەکرێت. کۆمپیوتەری نوێ تۆمارکردنی خۆی دەوێت.');
+  });
+
+  it('marks what Free does not have in the Store features and description, as PLANS does, and what waits for the registration', () => {
+    const plans = read('packages/core/src/plans.ts');
+    expect(plans).toContain("free: { id: 'free', limits: { companies: 1, users: 1, warehouses: 1 }, features: [] }");
+    const paid = { 'en-us': '(paid plans)', ar: '(الخطط المدفوعة)', 'ku-arab': '(پلانەکانی بە پارە)' } as const;
+    const about = { 'en-us': [/several warehouses/i, /installment sales/i, /office network/i], ar: [/عدة مخازن/, /البيع بالتقسيط مع الكفيل/, /شبكة المكتب لعدة حواسيب/], 'ku-arab': [/چەند کۆگایەک/, /فرۆشتن بە قیست لەگەڵ/, /تۆڕی نووسینگە/] } as const;
+    for (const lang of LANGS) {
+      const { features, description } = store[lang];
+      for (const re of about[lang]) {
+        const said = features.filter((f) => re.test(f));
+        expect(said.length, `${lang} ${re}`).toBeGreaterThan(0);
+        for (const f of said) if (!f.includes('(Pro)')) expect(f, lang).toContain(paid[lang]);
+        // in the description each line on it, before the part on the plans themselves
+        for (const line of description.split('\n').slice(0, description.split('\n').findIndex((l) => l.startsWith('• Free:') || l.startsWith('• المجانية:') || l.startsWith('• بەخۆڕایی:'))).filter((l) => re.test(l))) expect(line, lang).toMatch(/\((?:paid plans|الخطط المدفوعة|پلانەکانی بە پارە|Starter|Pro)/);
+      }
+    }
+    // collecting an installment is a change like any other: refused while the company is view only
+    expect(read('packages/server/src/app.ts').split('VIEW_ONLY_ALLOWED: ReadonlySet<string> = new Set([')[1]!.split(']);')[0]).not.toMatch(/installment/i);
+    expect(store['en-us'].description).toContain('once the PC is registered, payments on existing installment contracts can still be collected.');
+    expect(store.ar.description).toContain('وبعد تسجيل الحاسوب يمكن الاستمرار في استلام أقساط العقود الموجودة.');
+    expect(store['ku-arab'].description).toContain('دوای تۆمارکردنی کۆمپیوتەرەکە قیستی گرێبەستە هەبووەکان هێشتا وەردەگیرێن.');
+  });
+
   it('keeps the 0.1.8 licence bullet word for word, so What\'s new shows it once', () => {
     const bullet = (text: string, lang: string) => new RegExp(`^::: ${lang}\\n[\\s\\S]*?^### [^\\n]*0\\.1\\.8\\n(- [^\\n]*)$`, 'm').exec(text)?.[1];
     for (const lang of ['ar', 'en', 'ku']) {
@@ -2148,7 +2191,8 @@ describe('the release notes of this version (2.0.3: the Free plan\'s registratio
   it('has a release day in docs/releasing.md, in the order the registration needs, and with how to stop it', () => {
     const day = read('docs/releasing.md').split(/^(?=## )/m).find((d) => d.startsWith('## Release day for 2.0.3 ')) ?? '';
     const steps = [...day.matchAll(/^\d\. \*\*(.*?)\*\*/gm)].map((m) => m[1]);
-    expect(steps).toEqual(['The portal', 'The website and its legal texts.', 'The Pro tag.', 'The app tag.', 'The Store', 'Into `main`.']);
+    expect(steps).toEqual(['The website and its legal texts.', 'The portal', 'The Pro tag.', 'The app tag.', 'The Store', 'Into `main`.']);
+    expect(day.replace(/\s+/g, ' ')).toContain('**The order: the website with the legal texts, the portal within the same hour, the Pro tag, the app tag, the Store, then `main`.**');
     expect(day).toContain('**Stopping an update that goes wrong.**');
     expect(day).toContain('gh release edit v2.0.3 --draft');
     // Qasa never goes back by itself (updates-logic.ts), which is what makes a 2.0.4 the only way for updated copies
