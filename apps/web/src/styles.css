@@ -1109,6 +1109,11 @@ a.plan-chip:hover { text-decoration: underline; }
   .card-head { padding-inline: 0; }
   .table th, .table td { padding-inline: 6px; }
   .table-wrap { overflow: visible; }
+  /* paper keeps the look it always had: the few buttons a page prints (the brief's links) stay white with a line */
+  :root { --btn-bg: var(--ctl-bg); --btn-stroke: var(--ctl-stroke); --go: var(--accent); --go-edge: #154397; --on-go: var(--on-accent); }
+  .btn { border-block-end-color: var(--ctl-stroke-bottom); }
+  .btn:not(.primary) svg[data-tone] { color: inherit; }
+  .tabs button[aria-pressed='true'] { background: none; }
 }
 
 /* Windows contrast themes: the selected segment, the current page, the selected tab and what is being pressed keep a visible

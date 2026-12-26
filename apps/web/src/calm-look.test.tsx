@@ -136,6 +136,10 @@ describe('the buttons', () => {
   it('a report on paper keeps its colours: what tints its icons is for the screen', () => {
     const tinted = css.indexOf('.card-head h2 > svg[data-tone]');
     expect(css.lastIndexOf('@media screen {', tinted)).toBeGreaterThan(css.lastIndexOf('\n}\n', tinted));
+    // and the few buttons a page prints (the brief's links) are white with a line, as they were
+    const paper = css.slice(css.indexOf('@media print {\n  @page'), css.indexOf('/* Windows contrast themes:'));
+    expect(paper).toContain('--btn-bg: var(--ctl-bg); --btn-stroke: var(--ctl-stroke); --go: var(--accent);');
+    expect(paper).toContain('.btn:not(.primary) svg[data-tone] { color: inherit; }');
   });
 
   it('Enter answers like a click, for a moment, on what has the keyboard only', () => {
