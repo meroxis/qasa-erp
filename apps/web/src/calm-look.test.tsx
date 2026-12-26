@@ -62,7 +62,7 @@ const lum = (c: Rgb) => { const [r, g, b] = c.map((v) => { const s = v / 255; re
 const contrast = (a: Rgb, b: Rgb) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
 const block = (from: string) => { const at = css.indexOf(from); return css.slice(at, at + css.slice(at + 1).search(/\n *\}/)); };
-const light = block('\n:root {\n  color-scheme: light;');
+const light = block('\n:root, .cd {\n  color-scheme: light;');
 const dark = [block(":root[data-theme='dark'] {"), block(":root:not([data-theme='light']) {")];
 const token = (from: string, name: string) => new RegExp(`--${name}: (#[0-9A-Fa-f]{6});`).exec(from)?.[1] ?? '';
 
@@ -100,6 +100,14 @@ describe('the colours', () => {
   });
 });
 
+describe('the customer screen', () => {
+  it('is white on every PC, so it has the light colours in the dark theme too', () => {
+    expect(css).toMatch(/\n\.cd \{[^}]*background: #fff; color: #111;/);
+    // (what it writes in colour: the company's name and the change, what an offer saves)
+    for (const n of ['accent', 'ok']) expect(contrast(hex(token(light, n)), [255, 255, 255]), n).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe('the till', () => {
   const pos = readFileSync(new URL('./pos.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const panel = readFileSync(new URL('./pos/PaymentPanel.tsx', import.meta.url), 'utf8');
@@ -111,6 +119,21 @@ describe('the till', () => {
     // a chosen category is chosen as everything is: no colour of its own here
     expect(pos).not.toMatch(/\.pos-cats \.btn\[aria-pressed=.true.\] \{/);
   });
+
+  it('an item out of stock is quieter, but what its tile says still reads', () => {
+    expect(pos).not.toMatch(/\.pos-tile\.out \{/);
+    expect(pos).toContain('.pos-tile.out .pos-picture { opacity: .5; }');
+    expect(pos).toContain('.pos-tile.out :is(.pos-tile-name, .pos-tile-price) { color: var(--ink-2); }');
+    for (const from of [light, dark[0]!]) for (const n of ['ink-2', 'bad']) expect(contrast(hex(token(from, n)), hex(token(from, 'surface'))), n).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('a dark product stands before a lighter panel in the dark theme, on which black and white both show', () => {
+    expect(light).toContain('--stand-back: transparent;');
+    const panel = hex(token(dark[0]!, 'stand-back'));
+    expect(token(dark[1]!, 'stand-back')).toBe(token(dark[0]!, 'stand-back'));
+    for (const c of [[16, 17, 20], [43, 53, 80], [255, 255, 255]] as Rgb[]) expect(contrast(c, panel), String(c)).toBeGreaterThanOrEqual(3);
+    expect(pos).toMatch(/\.pos-stand\.cut\.dark > \.pos-stand-img \{[^}]*background: var\(--stand-back\);/);
+  });
 });
 
 describe('the buttons', () => {
@@ -121,9 +144,28 @@ describe('the buttons', () => {
     for (const t of TONES) expect(css, t).toContain(`[data-tone='${t}'], :where(`);
   });
 
+  it('what throws something away or puts older data in its place is red, not green', () => {
+    const settings = readFileSync(new URL('./pages/Settings.tsx', import.meta.url), 'utf8');
+    expect(settings.match(/className="btn danger"[^>]*>\{t\('bk(Plain)?Restore'\)\}/g)).toHaveLength(3);
+    expect(settings).not.toMatch(/className="btn primary"[^>]*>\{t\('bk(Plain)?Restore'\)\}/);
+    expect(readFileSync(new URL('./pages/RealEstate.tsx', import.meta.url), 'utf8')).toContain("className={'btn ' + (u.status === 'sold' ? 'danger' : 'primary')}");
+  });
+
+  it('a key named on the green button reads as clearly as its text', () => {
+    expect(css).toMatch(/\n\.split-btn \.split-main kbd \{[^}]*\}/);
+    expect(/\n\.split-btn \.split-main kbd \{([^}]*)\}/.exec(css)![1]).not.toContain('opacity');
+  });
+
+  it('nothing moves under the pointer where less motion was asked for', () => {
+    const still = css.replace(/@media \(prefers-reduced-motion: no-preference\) \{(?:[^{}]*\{[^{}]*\})*\s*\}/g, '');
+    expect(css).toContain('.launch-tile > a:hover { transform: translateY(-1px); }');
+    expect(still.split('\n').filter((l) => /:hover[^{]*\{[^}]*transform/.test(l))).toEqual([]);
+  });
+
   it('answer a press with a ring, move only when motion is welcome, and do nothing while they are disabled', () => {
     const press = css.slice(css.indexOf('/* ---------- press feedback'), css.indexOf('/* ---------- forms'));
-    for (const what of ['.btn', '.nav-item', '.nav-group-btn', '.menu-item', '.launch-tile > a', '.settings-tile', '.pos-tile', 'button.pos-quick-btn']) expect(press, what).toContain(what);
+    for (const what of ['.btn', '.nav-item', '.nav-group-btn', '.menu-item', '.launch-tile > a', '.settings-tile', '.pos-tile', 'button.pos-quick-btn',
+      'button.card', 'a.card', 'a.alert', '.pd-card', '.launch-pin', '.settings-back', 'a.fx-chip', 'a.step', '.guide-link']) expect(press, what).toContain(what);
     const rules = press.split('\n').filter((l) => l.includes(':is(:active'));
     expect(rules.length).toBe(3);
     for (const r of rules) expect(r).toContain(":is(:active, [data-pressed]):not(:disabled, [aria-disabled='true'])");
@@ -138,7 +180,7 @@ describe('the buttons', () => {
     expect(css.lastIndexOf('@media screen {', tinted)).toBeGreaterThan(css.lastIndexOf('\n}\n', tinted));
     // and the few buttons a page prints (the brief's links) are white with a line, as they were
     const paper = css.slice(css.indexOf('@media print {\n  @page'), css.indexOf('/* Windows contrast themes:'));
-    expect(paper).toContain('--btn-bg: var(--ctl-bg); --btn-stroke: var(--ctl-stroke); --go: var(--accent);');
+    expect(paper).toContain('--btn-bg: var(--ctl-bg); --btn-stroke: var(--ctl-stroke); --go: var(--accent); --go-hover: #2E6AD6; --go-press: #1A54B8;');
     expect(paper).toContain('.btn:not(.primary) svg[data-tone] { color: inherit; }');
   });
 

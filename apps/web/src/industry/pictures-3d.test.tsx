@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nContext, makeI18n } from '../i18n.ts';
-import { cutOut, type Pixels } from './picture-cut.ts';
+import { cutOut, lostInTheDark, type Pixels } from './picture-cut.ts';
+import { shrinkPicture } from './ItemImage.tsx';
 import { Pictures3dSetting } from './PosBigPicturesSetting.tsx';
 import { StandingPictures, type StandingPicture } from './standing-pictures.ts';
 import { leanAt, PICTURES_3D_KEY, pictures3d, setPictures3d } from './till-pictures.ts';
@@ -115,6 +116,101 @@ describe('the background taken off a product picture', () => {
     expect([apart.pixels.width, apart.pixels.height]).toEqual([42, 37]);
   });
 
+  it('a white sole under a dark shoe stays: a shadow is lighter than that', () => {
+    const cut = cutOut(draw(100, 80, WHITE, (x, y) => (inside(x, y, 20, 15, 80, 58) ? [34, 54, 92] : inside(x, y, 18, 58, 82, 66) ? [217, 217, 217] : null)));
+    expect(cut.kind).toBe('cut');
+    expect([cut.pixels.width, cut.pixels.height]).toEqual([66, 53]);
+    expect(colour(cut.pixels, 30, 48)).toEqual([217, 217, 217]);
+    expect(alpha(cut.pixels, 30, 48)).toBe(255);
+  });
+
+  describe('a pack with a white front is shown as it is, not torn into its coloured parts', () => {
+    const NAVY: Colour = [22, 50, 92];
+    const GREEN: Colour = [27, 127, 75];
+    const BLUE: Colour = [28, 98, 201];
+    /** printed letters: upright strokes, a little apart */
+    const letters = (x: number, y: number, x0: number, y0: number, n: number, high: number, ink: Colour): Colour | null =>
+      (y >= y0 && y < y0 + high && x >= x0 && x < x0 + n * 8 && (x - x0) % 8 < 4 ? ink : null);
+    // front 20 to 120, 40 to 100; the pale top and the grey side go back to the right
+    const medicine = (front: Colour, side: Colour, name = true) => draw(160, 140, WHITE, (x, y) => {
+      if (inside(x, y, 20, 85, 120, 100)) return GREEN;
+      if (x >= 120 && x < 130 && y >= 40 - (x - 120) && y < 100 - (x - 120)) return side;
+      if (y >= 30 && y < 40 && x >= 20 + (40 - y) && x < 120 + (40 - y)) return [222, 222, 222];
+      return inside(x, y, 20, 40, 120, 85) ? (name ? letters(x, y, 28, 52, 9, 12, NAVY) : null) ?? front : null;
+    });
+
+    it('a medicine box: white, or nearly white, and with nothing printed on it', () => {
+      expect(cutOut(medicine([255, 255, 255], [200, 200, 200])).kind).toBe('photo');
+      expect(cutOut(medicine([253, 253, 253], [205, 205, 205])).kind).toBe('photo');
+      expect(cutOut(medicine([255, 255, 255], [170, 176, 184], false)).kind).toBe('photo');
+      // a thin line around the front keeps the white in: that one is cut, and whole
+      const lined = medicine([255, 255, 255], [200, 200, 200]);
+      for (let y = 40; y < 85; y++) lined.data.set([150, 150, 150, 255], (y * 160 + 20) * 4);
+      const cut = cutOut(lined);
+      expect(cut.kind).toBe('cut');
+      expect(alpha(cut.pixels, 6, 40)).toBe(255);
+    });
+
+    it('a milk pack with a white middle, with its name on it or not', () => {
+      const milk = (name: boolean) => draw(100, 160, WHITE, (x, y) => (inside(x, y, 25, 10, 75, 55) || inside(x, y, 25, 105, 75, 150) ? BLUE : name ? letters(x, y, 34, 72, 4, 16, BLUE) : null));
+      expect(cutOut(milk(true)).kind).toBe('photo');
+      expect(cutOut(milk(false)).kind).toBe('photo');
+    });
+
+    it('a white bottle with a white label from side to side', () => {
+      const bottle = (body: Colour) => draw(100, 180, WHITE, (x, y) => (inside(x, y, 40, 8, 60, 24) ? BLUE : inside(x, y, 28, 24, 72, 75) || inside(x, y, 28, 140, 72, 170) ? body : null));
+      expect(cutOut(bottle([226, 226, 226])).kind).toBe('photo');
+      expect(cutOut(bottle([190, 205, 225])).kind).toBe('photo');
+    });
+
+    it('a white box with only its name in black', () => {
+      const rice = draw(140, 140, WHITE, (x, y) => letters(x, y, 40, 45, 6, 24, [17, 17, 17]) ?? letters(x, y, 48, 78, 4, 20, [17, 17, 17]));
+      expect(cutOut(rice).kind).toBe('photo');
+    });
+
+    it('but products with a hollow, an arch or legs are cut, and so are two that stand side by side', () => {
+      const table = draw(160, 110, WHITE, (x, y) => (inside(x, y, 10, 20, 150, 32) || inside(x, y, 16, 32, 24, 98) || inside(x, y, 136, 32, 144, 98) ? [122, 74, 42] : null));
+      const arch = draw(140, 140, WHITE, (x, y) => {
+        const r = Math.hypot(x - 70, y - 70);
+        const cup = (cx: number) => ((x - cx) / 14) ** 2 + ((y - 90) / 24) ** 2 <= 1;
+        return (y <= 72 && r > 42 && r < 52) || cup(23) || cup(117) ? [138, 47, 58] : null;
+      });
+      const pair = draw(160, 140, WHITE, (x, y) => (inside(x, y, 25, 20, 65, 125) ? [31, 122, 58] : inside(x, y, 95, 20, 135, 125) ? [179, 38, 30] : null));
+      for (const [name, p] of Object.entries({ table, arch, pair })) expect(cutOut(p).kind, name).toBe('cut');
+    });
+  });
+
+  it('a white top the cut went into is made whole again, and its edge is even', () => {
+    // a white machine: its sides grow grey downwards, and its top is the white of the paper
+    const top = (x: number) => 30 + ((x * 5) % 3);
+    const cut = cutOut(draw(140, 120, WHITE, (x, y) => {
+      if (!inside(x, y, 20, 24, 120, 90)) return null;
+      if (inside(x, y, 40, 45, 100, 62)) return [55, 62, 70];
+      if (x < 26 || x >= 114) return [246 - (y - 24) * 2, 246 - (y - 24) * 2, 246 - (y - 24) * 2];
+      return y >= 80 ? [90, 130, 190] : y < top(x) ? WHITE : [243, 243, 243];
+    }));
+    expect(cut.kind).toBe('cut');
+    // every column between its two sides starts on the same line: no ears at its corners
+    const starts: number[] = [];
+    for (let x = 6; x < cut.pixels.width - 6; x++) { let y = 0; while (alpha(cut.pixels, x, y) < 128) y++; starts.push(y); }
+    expect(Math.max(...starts) - Math.min(...starts)).toBeLessThanOrEqual(1);
+    expect(cut.pixels.height).toBe(66 + 2);
+  });
+
+  it('knows a product that would be lost on a dark tile', () => {
+    const on = (c: Colour, sole?: Colour) => { const cut = cutOut(draw(100, 80, WHITE, (x, y) => (inside(x, y, 30, 20, 70, 60) ? (sole && y >= 52 ? sole : c) : null))); expect(cut.kind).toBe('cut'); return lostInTheDark(cut.pixels); };
+    expect(on([16, 17, 20])).toBe(true);
+    expect(on([25, 26, 28])).toBe(true);
+    expect(on([43, 53, 80])).toBe(true);
+    // most of its outline is dark
+    expect(on([16, 17, 20], [215, 60, 60])).toBe(true);
+    for (const c of [[200, 40, 40], [122, 74, 42], [140, 150, 160], [47, 125, 91]] as const) expect(on(c), String(c)).toBe(false);
+    // the tile it is measured with is the dark theme's own
+    const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+    expect(css.slice(css.indexOf(":root[data-theme='dark'] {"))).toMatch(/^[^}]*--surface: #1F242D;/);
+    expect(readFileSync(new URL('./picture-cut.ts', import.meta.url), 'utf8')).toContain('const DARK_TILE = [0x1f, 0x24, 0x2d] as const;');
+  });
+
   it('does not change the picture it was given', () => {
     const picture = draw(100, 80, WHITE, (x, y) => (inside(x, y, 30, 20, 70, 60) ? [40, 60, 120] : null));
     const before = [...picture.data];
@@ -123,9 +219,43 @@ describe('the background taken off a product picture', () => {
   });
 });
 
+describe('a picture made small before it is saved', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  /** a canvas that writes down what is drawn on it; `webp`: whether this browser can write WebP */
+  const canvas = (webp: boolean) => {
+    const did: string[] = [];
+    const ctx = {
+      globalCompositeOperation: 'source-over', fillStyle: '',
+      drawImage: () => { did.push('picture'); }, fillRect: () => { did.push(`${ctx.fillStyle} ${ctx.globalCompositeOperation}`); }
+    };
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 1600, height: 800, close: () => {} }));
+    vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => ctx, toBlob: (done: (b: Blob) => void, type: string) => { did.push(type); done(new Blob(['x'], { type: type === 'image/webp' && !webp ? 'image/png' : type })); } }) });
+    return did;
+  };
+
+  it('keeps its transparent background as WebP', async () => {
+    const did = canvas(true);
+    expect((await shrinkPicture(new Blob(['x']))).type).toBe('image/webp');
+    expect(did).toEqual(['picture', 'image/webp']);
+  });
+
+  it('gets white behind it where only a JPEG can be made, which has no transparency', async () => {
+    const did = canvas(false);
+    expect((await shrinkPicture(new Blob(['x']))).type).toBe('image/jpeg');
+    expect(did).toEqual(['picture', 'image/webp', '#fff destination-over', 'image/jpeg']);
+  });
+
+  it('is shown on white in both themes, as it was before it had none of its own', () => {
+    const src = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
+    expect(src('./ItemImage.tsx').match(/objectFit: 'cover', display: 'block', background: '#fff'/g)).toHaveLength(2);
+    expect(src('../pages/PriceCheckerScreen.tsx').match(/objectFit: 'contain', background: '#fff'/g)).toHaveLength(2);
+    for (const rule of [/\.pos-img \{ object-fit: cover; background: #fff; \}/, /\.pos-quick-pic img \{[^}]*background: #fff;/, /\.pos-big \.pos-tile \.pos-img \{[^}]*background: #fff;/]) expect(src('../pos.css')).toMatch(rule);
+  });
+});
+
 describe('the pictures kept for the visit', () => {
   const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
-  const picture = (url: string): StandingPicture => ({ url, cut: true, ratio: 1 });
+  const picture = (url: string): StandingPicture => ({ url, cut: true, dark: false, ratio: 1 });
   const setUp = (limit = 3, atOnce = 2) => {
     const made: string[] = [];
     const loads: string[] = [];

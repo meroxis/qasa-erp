@@ -120,7 +120,7 @@ export function PriceCheckerScreen({ fetcher = fetch, hash }: { fetcher?: typeof
       <section aria-live="polite" style={{ width: 'min(760px, 100%)' }}>
         {result ? (result.found ? (
           <div className="card" style={{ padding: 24 }}>
-            {result.image && <img src={result.image} alt="" style={{ maxHeight: 220, maxWidth: '100%', objectFit: 'contain' }} />}
+            {result.image && <img src={result.image} alt="" style={{ maxHeight: 220, maxWidth: '100%', objectFit: 'contain', background: '#fff', borderRadius: 'var(--r-md)' }} />}
             <h2 style={{ fontSize: 34, margin: '12px 0' }}>{i18n.name(result.name!)}</h2>
             <div className="num" style={{ fontSize: 56, fontWeight: 700 }}>{i18n.money(result.price!, result.currency!)}</div>
             <div className="muted">{t('mx_pcPer', { unit: i18n.name(UNITS[result.unit!]) })}</div>
@@ -137,7 +137,7 @@ export function PriceCheckerScreen({ fetcher = fetch, hash }: { fetcher?: typeof
             <div className="chip ok" style={{ fontSize: 20 }}>{t('mx_pcOfferNow')}</div>
             <h2 style={{ fontSize: 32, margin: '12px 0' }}>{i18n.name(shown.names)}</h2>
             <div style={{ fontSize: 26 }}>{offerSummary(i18n, shown)}</div>
-            {shown.items[0]?.image && <img src={shown.items[0].image} alt="" style={{ maxHeight: 200, maxWidth: '100%', objectFit: 'contain', marginTop: 12 }} />}
+            {shown.items[0]?.image && <img src={shown.items[0].image} alt="" style={{ maxHeight: 200, maxWidth: '100%', objectFit: 'contain', background: '#fff', borderRadius: 'var(--r-md)', marginTop: 12 }} />}
             <div className="muted" style={{ marginTop: 8 }}>{shown.items.map((it) => `${i18n.name(it.name)} · ${i18n.money(it.price, it.currency)}`).join('  —  ')}</div>
           </div>
         ) : (

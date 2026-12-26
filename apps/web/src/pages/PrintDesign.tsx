@@ -480,6 +480,9 @@ export function PrintHeaderCard() {
   // the company's logo is part of the paid plans (and the free month); the server refuses it otherwise, whatever shows here
   const canLogo = !!plan?.features.includes('companyLogo');
   const kept = !!setup.profile?.logoKept;
+  // under a design being edited, whose Save is the page's own: this one is green once there is something to save
+  const saved = setup.profile;
+  const changed = !!saved && (['address', 'phone', 'taxNumber', 'footer', 'showLogo'] as const).some((k) => form[k] !== saved[k]);
   return (
     <div className="card pad stack">
       <h2>{t('pp_title')}</h2>
@@ -522,7 +525,7 @@ export function PrintHeaderCard() {
       </label>
       {localError && <div className="alert bad" role="alert">{localError}</div>}
       <ErrorBox error={error} />
-      <div><button type="button" className="btn primary" disabled={busy} onClick={() => void run(async () => { setPrintSetup({ profile: await printApi.saveProfile(form) }); }, 'pp_saved')}>{t('save')}</button></div>
+      <div><button type="button" className={'btn' + (changed ? ' primary' : '')} disabled={busy} onClick={() => void run(async () => { setPrintSetup({ profile: await printApi.saveProfile(form) }); }, 'pp_saved')}>{t('save')}</button></div>
     </div>
   );
 }

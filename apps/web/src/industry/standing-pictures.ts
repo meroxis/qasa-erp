@@ -1,4 +1,4 @@
-import { cutOut } from './picture-cut.ts';
+import { cutOut, lostInTheDark } from './picture-cut.ts';
 
 /**
  * The till's 3D pictures: each product cut out of its picture (picture-cut.ts), made once for the visit and kept, a
@@ -11,6 +11,8 @@ export interface StandingPicture {
   url: string;
   /** the product alone, or (false) the picture as it is, shown as a card */
   cut: boolean;
+  /** a cut-out one too dark to be seen on the dark theme's tile */
+  dark: boolean;
   /** its width for a height of 1 */
   ratio: number;
 }
@@ -150,9 +152,10 @@ export async function makeStanding(picture: string, side: number): Promise<Stand
   const cut = cutOut(ctx.getImageData(0, 0, w, h));
   if (cut.kind === 'photo') {
     const url = await dataUrl(small);
-    return url ? { url, cut: false, ratio: w / h } : null;
+    return url ? { url, cut: false, dark: false, ratio: w / h } : null;
   }
   const { data, width, height } = cut.pixels;
+  const dark = lostInTheDark(cut.pixels);
   small.width = width;
   small.height = height;
   ctx.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
@@ -166,7 +169,7 @@ export async function makeStanding(picture: string, side: number): Promise<Stand
   on.shadowOffsetY = down * 0.6;
   on.drawImage(small, blur, Math.round(blur / 2));
   const url = await dataUrl(out);
-  return url ? { url, cut: true, ratio: out.width / out.height } : null;
+  return url ? { url, cut: true, dark, ratio: out.width / out.height } : null;
 }
 
 function canvasOf(width: number, height: number): HTMLCanvasElement {

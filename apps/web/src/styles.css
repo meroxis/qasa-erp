@@ -110,8 +110,9 @@
   --setting-pad-y: 6px;
 }
 
-/* ---------- colours: light (default, and always for print) ---------- */
-:root {
+/* ---------- colours: light (default, and always for print) ----------
+   The customer screen (.cd) is white on every PC, so it takes these whatever theme the till has */
+:root, .cd {
   color-scheme: light;
   --mica-base: #EDF0F5;
   --mica:
@@ -159,6 +160,8 @@
   --go-press: #246247;
   --go-edge: #1F5A41;
   --on-go: #FFFFFF;
+  /* the panel a dark product stands before on the till's dark tiles; on a light tile it needs none (pos.css) */
+  --stand-back: transparent;
   --tone-green: #1E7A4C;
   --tone-blue: #2B5FB8;
   --tone-teal: #0F7480;
@@ -261,6 +264,7 @@
     --go-press: #2C7757;
     --go-edge: #266B4D;
     --on-go: #FFFFFF;
+    --stand-back: #7D8797;
     --tone-green: #79C79D;
     --tone-blue: #8DB0F2;
     --tone-teal: #74BFCB;
@@ -358,6 +362,7 @@
     --go-press: #2C7757;
     --go-edge: #266B4D;
     --on-go: #FFFFFF;
+    --stand-back: #7D8797;
     --tone-green: #79C79D;
     --tone-blue: #8DB0F2;
     --tone-teal: #74BFCB;
@@ -750,12 +755,14 @@ a.step:hover { background: var(--subtle-hover); }
    press-in. Enter on the keyboard too (press.ts: data-pressed; Space makes the browser's own :active). Nothing for what
    is disabled */
 :is(.btn, .nav-item, .nav-group-btn, .menu-item, .launch-tile > a, .settings-tile, .choice-tile, .track button, .tabs button, .fs-steps a, .user-btn,
-  .search-trigger, .palette-item, .biz-card, .biz-mini, .combo-add, .tree-toggle, .pos-tile, button.pos-quick-btn):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) {
+  .search-trigger, .palette-item, .biz-card, .biz-mini, .combo-add, .tree-toggle, .pos-tile, button.pos-quick-btn, button.card, a.card, a.alert, .tile:has(> .label > a),
+  .pd-card, .launch-pin, .settings-back, a.fx-chip, a.step, .guide-link):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone, var(--accent)) 34%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
-  :is(.btn, .choice-tile, .track button, .tabs button, .launch-tile > a, .combo-add, .tree-toggle, .biz-mini, .pos-tile, button.pos-quick-btn):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) { transform: scale(0.97); }
-  :is(.nav-item, .nav-group-btn, .menu-item, .settings-tile, .fs-steps a, .user-btn, .search-trigger, .palette-item, .biz-card):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) { transform: scale(0.985); }
+  :is(.btn, .choice-tile, .track button, .tabs button, .launch-tile > a, .combo-add, .tree-toggle, .biz-mini, .pos-tile, button.pos-quick-btn, .pd-card, .launch-pin, a.fx-chip, .guide-link):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) { transform: scale(0.97); }
+  :is(.nav-item, .nav-group-btn, .menu-item, .settings-tile, .fs-steps a, .user-btn, .search-trigger, .palette-item, .biz-card, button.card, a.card, a.alert, .tile:has(> .label > a),
+    .settings-back, a.step):is(:active, [data-pressed]):not(:disabled, [aria-disabled='true']) { transform: scale(0.985); }
 }
 
 /* ---------- forms ---------- */
@@ -890,7 +897,7 @@ input.input, select.input { block-size: var(--control-h); padding-block: 0; }
 .split-btn .split-main:only-child { border-radius: var(--r-control); }
 .split-btn .split-main kbd {
   margin-inline-start: var(--sp-1); padding: 0 5px; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: 4px;
-  font-family: var(--font-num); font-size: 11px; font-weight: 600; line-height: 1.5; opacity: 0.9;
+  font-family: var(--font-num); font-size: 11px; font-weight: 600; line-height: 1.5;
 }
 .split-btn .split-arrow {
   inline-size: 30px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0;
@@ -971,14 +978,15 @@ input.input, select.input { block-size: var(--control-h); padding-block: 0; }
   border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card);
   color: var(--ink); text-decoration: none; transition: border-color var(--dur-fast) linear, box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
 }
-.settings-tile:hover { border-color: color-mix(in srgb, var(--tone, var(--accent)) 45%, var(--line)); box-shadow: var(--shadow-raised); transform: translateY(-1px); }
+.settings-tile:hover { border-color: color-mix(in srgb, var(--tone, var(--accent)) 45%, var(--line)); box-shadow: var(--shadow-raised); }
+@media (prefers-reduced-motion: no-preference) { .settings-tile:hover { transform: translateY(-1px); } }
 .settings-tile:focus-visible { outline: 2px solid var(--focus-outer); outline-offset: 1px; }
 .settings-tile > .launch-ico { flex-shrink: 0; }
 .settings-tile-text { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; gap: 4px; }
 .settings-tile-text > strong { font-size: 16px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .settings-tile-text > span { font-size: 13px; color: var(--ink-2); line-height: 1.45; }
 .settings-section { max-inline-size: 920px; }
-.settings-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-block-size: 32px; font-weight: 500; text-decoration: none; }
+.settings-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-block-size: 32px; padding-inline-end: 6px; border-radius: var(--r-control); font-weight: 500; text-decoration: none; }
 .settings-back-icon { transform: scaleX(-1); }
 html[dir='rtl'] .settings-back-icon { transform: none; }
 .settings-section-title { margin: 0; font-size: var(--fs-subtitle); font-weight: 600; line-height: 1.3; }
@@ -1110,7 +1118,7 @@ a.plan-chip:hover { text-decoration: underline; }
   .table th, .table td { padding-inline: 6px; }
   .table-wrap { overflow: visible; }
   /* paper keeps the look it always had: the few buttons a page prints (the brief's links) stay white with a line */
-  :root { --btn-bg: var(--ctl-bg); --btn-stroke: var(--ctl-stroke); --go: var(--accent); --go-edge: #154397; --on-go: var(--on-accent); }
+  :root { --btn-bg: var(--ctl-bg); --btn-stroke: var(--ctl-stroke); --go: var(--accent); --go-hover: #2E6AD6; --go-press: #1A54B8; --go-edge: #154397; --on-go: var(--on-accent); }
   .btn { border-block-end-color: var(--ctl-stroke-bottom); }
   .btn:not(.primary) svg[data-tone] { color: inherit; }
   .tabs button[aria-pressed='true'] { background: none; }
@@ -1363,7 +1371,8 @@ html[dir='rtl'] .nav-group-btn[aria-expanded='false'] > svg.nav-chevron { transf
   padding: 16px 8px 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card);
   color: var(--ink); text-decoration: none; text-align: center; transition: border-color var(--dur-fast) linear, box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
 }
-.launch-tile > a:hover { border-color: color-mix(in srgb, var(--tone, var(--accent)) 45%, var(--line)); box-shadow: var(--shadow-raised); transform: translateY(-1px); }
+.launch-tile > a:hover { border-color: color-mix(in srgb, var(--tone, var(--accent)) 45%, var(--line)); box-shadow: var(--shadow-raised); }
+@media (prefers-reduced-motion: no-preference) { .launch-tile > a:hover { transform: translateY(-1px); } }
 .launch-tile > a:focus-visible { outline: 2px solid var(--focus-outer); outline-offset: 1px; }
 .launch-ico { display: grid; place-items: center; inline-size: 44px; block-size: 44px; border-radius: 12px; background: color-mix(in srgb, var(--tone, var(--accent)) 14%, transparent); color: var(--tone, var(--accent)); }
 .launch-label { font-size: 13px; font-weight: 500; line-height: 1.35; }

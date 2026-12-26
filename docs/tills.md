@@ -111,10 +111,16 @@ With **3D pictures** (Settings → Sales and point of sale, beside the big pictu
 mouse:
 
 - `industry/picture-cut.ts` takes the plain white off, on the numbers of a small copy: what is almost white and joined
-  to the picture's edges. White inside the product stays. A picture whose edges are not one plain almost-white colour,
-  and a white product nobody could tell from the white behind it, is shown uncut, as a card. A picture with its own
-  transparency keeps it. The stored picture never changes. White goods photographed on pure white look best with a
-  light grey line or shadow around them, or saved with a transparent background.
+  to the picture's edges. White inside the product stays, and a white top or side the cut went into a little is made
+  whole again. A picture whose edges are not one plain almost-white colour, a white product nobody could tell from the
+  white behind it, and a pack the cut would tear (a medicine box or a milk pack with a white front: what is left lies in
+  parts, or a straight side of it stops at a square corner and is open) is shown uncut, as a card. When in doubt it is a
+  card. A picture with its own transparency keeps it, also when it is added in the app (`shrinkPicture` in
+  `industry/ItemImage.tsx` saves it as WebP with its transparency; every place that shows an item's picture flat puts
+  white behind it). The stored picture never changes. White goods photographed on pure white look best with a light grey
+  line or shadow around them, or saved with a transparent background.
+- A product too dark to be seen on a dark tile (`lostInTheDark`: most of its outline) stands before a lighter panel in
+  the dark theme (`.pos-stand.cut.dark`, `--stand-back`).
 - `industry/standing-pictures.ts` makes each picture once per visit, only for tiles on screen, one at a time and only
   when the browser is free, and keeps the last 240 by item, picture date and size. They are `data:` addresses: the app's
   security policy (`img-src 'self' data:`) shows no `blob:` ones, and it stays that way.

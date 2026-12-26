@@ -1222,7 +1222,7 @@ function ThisPcBackupCard() {
             {asking.wrong && <div className="alert bad" role="alert">{t('err_backup_password_wrong')}</div>}
             <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
               <button type="button" className="btn" onClick={() => { setAsking(null); setPassword(''); }}>{t('cancel')}</button>
-              <button type="submit" className="btn primary" disabled={busy || !password}>{t('bkRestore')}</button>
+              <button type="submit" className="btn danger" disabled={busy || !password}>{t('bkRestore')}</button>
             </div>
           </form>
         </Modal>
@@ -1395,7 +1395,7 @@ function CloudBackup({ encrypted, disabled, onRestarting }: { encrypted: boolean
             {asking.wrong && <div className="alert bad" role="alert">{t('err_backup_password_wrong')}</div>}
             <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
               <button type="button" className="btn" onClick={() => { setAsking(null); setPassword(''); }}>{t('cancel')}</button>
-              <button type="submit" className="btn primary" disabled={busy || !password}>{t('bkRestore')}</button>
+              <button type="submit" className="btn danger" disabled={busy || !password}>{t('bkRestore')}</button>
             </div>
           </form>
         </Modal>
@@ -1470,6 +1470,8 @@ function PostingAccountsCard() {
   }, [settings]);
 
   if (!accounts) return null;
+  // the page's first card has the green Save; this one's is green once there is something to save
+  const changed = POSTING_FIELDS.some((f) => accounts[f.key] !== settings?.postingAccounts[f.key]);
 
   async function save() {
     if (!accounts) return;
@@ -1496,7 +1498,7 @@ function PostingAccountsCard() {
         ))}
       </div>
       <ErrorBox error={error} />
-      <div><button type="button" className="btn primary" onClick={save}>{t('save')}</button></div>
+      <div><button type="button" className={'btn' + (changed ? ' primary' : '')} onClick={save}>{t('save')}</button></div>
     </div>
   );
 }

@@ -31,12 +31,13 @@ const standingSide = (big: boolean): number => {
 
 /**
  * 3D pictures: the product stands in front of its tile, without the white around it (standing-pictures.ts); a picture
- * that is no product on white stands there as a card. Its place is kept from the start, so nothing moves when it comes.
+ * that is no product on white stands there as a card, and a dark product before a lighter panel in the dark theme. Its
+ * place is kept from the start, so nothing moves when it comes.
  */
 export function StandingItemPicture({ item, name, big }: { item: ItemView; name: string; big: boolean }) {
   const { box, has, picture } = useStandingPicture(item.id, standingSide(big));
   return (
-    <span ref={box} className={'pos-picture' + (has ? ' pos-stand' : '') + (picture ? picture.cut ? ' cut' : ' card-picture' : '')} aria-hidden="true"
+    <span ref={box} className={'pos-picture' + (has ? ' pos-stand' : '') + (picture ? picture.cut ? picture.dark ? ' cut dark' : ' cut' : ' card-picture' : '')} aria-hidden="true"
       style={picture ? { '--ratio': picture.ratio.toFixed(3) } as CSSProperties : undefined}>
       {picture ? <img className="pos-stand-img" src={picture.url} alt="" draggable={false} decoding="async" /> : <span className="pos-initials">{initials(name) || '•'}</span>}
     </span>
