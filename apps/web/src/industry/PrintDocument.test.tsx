@@ -13,7 +13,9 @@ vi.mock('../api.ts', async (importOriginal) => ({
   api: { partyStatement: () => new Promise(() => {}), items: () => new Promise(() => {}) }
 }));
 vi.mock('./InvoiceQr.tsx', () => ({ InvoiceQr: () => null }));
-vi.mock('./ItemImage.tsx', () => ({ ItemImage: () => null, usePictureSources: () => [] }));
+/** what the items' pictures ask to be credited with (2.0.3); a paper without pictures asks for no item's */
+let credits: string[] = [];
+vi.mock('./ItemImage.tsx', () => ({ ItemImage: () => null, usePictureSources: () => [], usePictureCredits: (ids: unknown[]) => (ids.length ? credits : []) }));
 vi.mock('./print-design.css', () => ({}));
 
 const i18n = makeI18n('en', 'western', () => {}, () => {});
@@ -35,6 +37,17 @@ describe('the printed paper', () => {
     expect(wrap(<DesignedPrint model={sampleModel('voucher')} designs={saved} />)).toContain('qd-modern');
     expect(wrap(<DesignedPrint model={sampleModel('pos')} designs={saved} />)).toContain('qd-receipt80');
     expect(wrap(<DesignedPrint model={sampleModel('sale')} designs={{}} />)).toContain('qd-classic');
+  });
+
+  it('names the author and the licence of a picture from a free library when the paper shows pictures, as text; a receipt shows none', () => {
+    credits = ['Mer <b>, CC BY 4.0 (Wikimedia Commons)', 'Las, CC BY 2.0 (flickr.com, Openverse)'];
+    try {
+      const pictures = (design: PrintDesign, itemImage: boolean) => ({ ...design, show: { ...design.show, itemImage } });
+      const html = wrap(<DesignedPrint model={sampleModel('sale')} designs={{ sale: pictures(modern, true) }} />);
+      expect(html).toContain('Pictures: <bdi>Mer &lt;b&gt;, CC BY 4.0 (Wikimedia Commons)</bdi> · <bdi>Las, CC BY 2.0 (flickr.com, Openverse)</bdi>');
+      expect(wrap(<DesignedPrint model={sampleModel('sale')} designs={{ sale: pictures(modern, false) }} />)).not.toContain('Wikimedia');
+      expect(wrap(<DesignedPrint model={sampleModel('pos')} designs={{ pos: pictures(DEFAULT_RECEIPT_DESIGN, true) } as PrintDesigns} />)).not.toContain('Wikimedia');
+    } finally { credits = []; }
   });
 
   it('sets the page size and margins from the design, and none in the preview', () => {

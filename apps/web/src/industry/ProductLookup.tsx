@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { creditNames, PRODUCT_SOURCE_NAMES, publicBarcode, type ProductSource } from '@qasa/core';
-import { ErrorBox, Icon, Modal, useMay, useToast } from '../components.tsx';
+import { ErrorBox, Icon, useMay, useToast } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { refreshItemImages, saveItemPicture, type PreparedPicture } from './ItemImage.tsx';
 import { western } from './item-quick-add.ts';
@@ -34,8 +34,8 @@ export function useLookupSettings(): LookupSettings | null {
     () => null
   );
 }
-async function saveLookupSetting(enabled: boolean): Promise<void> {
-  settings = await productLookupApi.saveSettings(enabled);
+export async function saveLookupSetting(patch: { enabled?: boolean; byName?: boolean }): Promise<void> {
+  settings = await productLookupApi.saveSettings(patch);
   notify();
 }
 
@@ -189,7 +189,7 @@ export function ProductLookupPanel({ barcode, picture, onPicture, onName }: {
     const answer = async (on: boolean) => {
       setAsking(true);
       setError(null);
-      try { await saveLookupSetting(on); } catch (e) { setError(e); } finally { setAsking(false); }
+      try { await saveLookupSetting({ enabled: on }); } catch (e) { setError(e); } finally { setAsking(false); }
     };
     return <LookupAsk busy={asking} error={error} onAnswer={(on) => void answer(on)} />;
   }
@@ -284,8 +284,8 @@ export function FindItemPicture({ itemId, barcode }: { itemId: string; barcode: 
 
 /* ---------- Settings ---------- */
 
-/** The switch, with what it sends and to whom, in plain words. */
-export function LookupSettingView({ known, busy, error, onChange }: { known: LookupSettings; busy: boolean; error: unknown; onChange(on: boolean): void }) {
+/** The switches, each with what it sends and to whom, in plain words: by barcode, and (2.0.3) by name, apart from it. */
+export function LookupSettingView({ known, busy, error, onChange, onByName }: { known: LookupSettings; busy: boolean; error: unknown; onChange(on: boolean): void; onByName(on: boolean): void }) {
   const { t } = useI18n();
   return (
     <div className="card pad stack">
@@ -296,6 +296,15 @@ export function LookupSettingView({ known, busy, error, onChange }: { known: Loo
       </label>
       <div className="muted small">{t('plk_explain')}</div>
       <div className="muted small">{known.available ? t('plk_offNote') : t('plk_unavailable')}</div>
+      {known.byName !== undefined && (
+        <>
+          <label className="row" style={{ gap: 8 }}>
+            <input type="checkbox" checked={known.byName} disabled={busy || !known.available} onChange={(e) => onByName(e.target.checked)} />
+            {t('mp_set')}
+          </label>
+          <div className="muted small">{t('mp_setExplain')}</div>
+        </>
+      )}
       <ErrorBox error={error} />
     </div>
   );
@@ -307,35 +316,17 @@ export function ProductLookupSettingCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   if (!known) return null;
-  const change = async (on: boolean) => {
+  const change = async (patch: { enabled?: boolean; byName?: boolean }) => {
     setBusy(true);
     setError(null);
-    try { await saveLookupSetting(on); } catch (e) { setError(e); } finally { setBusy(false); }
+    try { await saveLookupSetting(patch); } catch (e) { setError(e); } finally { setBusy(false); }
   };
-  return <LookupSettingView known={known} busy={busy} error={error} onChange={(on) => void change(on)} />;
+  return <LookupSettingView known={known} busy={busy} error={error} onChange={(on) => void change({ enabled: on })} onByName={(on) => void change({ byName: on })} />;
 }
 
 /* ---------- the items list: pictures for every item that has none ---------- */
 
 const END_TEXT = { done: 'plk_endDone', stopped: 'plk_endStopped', off: 'plk_endOff', unreachable: 'plk_endUnreachable' } as const;
-
-/**
- * "Find pictures for items without one" (an admin, with the setting on): starts the search on the server, shows how
- * far it is, and can stop it. The search goes on when the window is closed; opening it again shows where it is.
- */
-export function FindPicturesButton({ onAdded }: { onAdded?: () => void }) {
-  const { t } = useI18n();
-  const can = useMay();
-  const known = useLookupSettings();
-  const [open, setOpen] = useState(false);
-  if (!known?.available || !known.enabled || !can('productLookupAll')) return null;
-  return (
-    <>
-      <button type="button" className="btn" onClick={() => setOpen(true)}><Icon name="search" size={16} />{t('plk_findAll')}</button>
-      {open && <FindPicturesDialog onClose={() => setOpen(false)} {...(onAdded ? { onAdded } : {})} />}
-    </>
-  );
-}
 
 /** How far the search is, and how it ended. */
 export function BulkStatusView({ status }: { status: BulkStatus }) {
@@ -353,7 +344,12 @@ export function BulkStatusView({ status }: { status: BulkStatus }) {
   );
 }
 
-export function FindPicturesDialog({ onClose, onAdded }: { onClose(): void; onAdded?: () => void }) {
+/**
+ * "Find them all automatically", inside the window of the items without a picture (MissingPictures.tsx; an admin, with
+ * the setting on): starts the search on the server, shows how far it is, and can stop it. The search goes on when the
+ * window is closed; opening it again shows where it is.
+ */
+export function FindAllPictures({ onAdded }: { onAdded?: () => void }) {
   const { t } = useI18n();
   const [status, setStatus] = useState<BulkStatus | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -378,18 +374,15 @@ export function FindPicturesDialog({ onClose, onAdded }: { onClose(): void; onAd
     try { take(what === 'start' ? await productLookupApi.startBulk() : await productLookupApi.stopBulk()); } catch (e) { setError(e); } finally { setBusy(false); }
   };
   return (
-    <Modal title={t('plk_findAll')} onClose={onClose}>
-      <div className="stack">
-        <div className="muted small">{t('plk_findAllHelp')}</div>
-        {status && <BulkStatusView status={status} />}
-        <ErrorBox error={error} />
-        <div className="row">
-          {status?.running
-            ? <button type="button" className="btn" disabled={busy} onClick={() => void act('stop')}><Icon name="x" size={16} />{t('plk_stop')}</button>
-            : <button type="button" className="btn primary" disabled={busy || !status} onClick={() => void act('start')}><Icon name="search" size={16} />{t('plk_start')}</button>}
-          <button type="button" className="btn" onClick={onClose}>{t('plk_close')}</button>
-        </div>
+    <div className="stack" style={{ gap: 8 }}>
+      <div className="muted small">{t('plk_findAllHelp')}</div>
+      {status && <BulkStatusView status={status} />}
+      <ErrorBox error={error} />
+      <div className="row">
+        {status?.running
+          ? <button type="button" className="btn small" disabled={busy} onClick={() => void act('stop')}><Icon name="x" size={14} />{t('plk_stop')}</button>
+          : <button type="button" className="btn small" disabled={busy || !status} onClick={() => void act('start')}><Icon name="search" size={14} />{t('plk_start')}</button>}
       </div>
-    </Modal>
+    </div>
   );
 }

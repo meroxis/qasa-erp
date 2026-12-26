@@ -308,6 +308,10 @@ const PATHS: Record<string, string> = {
   layers: 'm12 3 9 5-9 5-9-5ZM3 13l9 5 9-5',
   tag: 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9ZM8 8h.01',
   zap: 'M13 2 3 14h9l-1 8 10-12h-9l1-8Z',
+  // a picture, a camera and a barcode, drawn in-house (the items without a picture)
+  picture: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM3 17l5.5-5.5L13 16l3-3 5 5M16.5 8.5h.01',
+  camera: 'M4 7h3.5L9 4.5h6L16.5 7H20a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1ZM15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0',
+  barcode: 'M4 6v12M8 6v12M11 6v12M15 6v12M17.5 6v12M20.5 6v12',
   // a capsule, drawn in-house
   pill: 'M10.5 20.5a5 5 0 0 1-7-7l6-6a5 5 0 0 1 7 7ZM7.5 10.5l6 6',
   shirt: 'M9 3 4 5.5 2.5 10l3.5 1.5V21h12v-9.5l3.5-1.5L20 5.5 15 3a3 3 0 0 1-6 0Z',

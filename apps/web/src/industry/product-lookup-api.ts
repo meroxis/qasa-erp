@@ -4,7 +4,8 @@ import type { ImageMime } from './media-api.ts';
 
 /** Product lookup by barcode (packages/server/src/product-lookup.ts). */
 
-export interface LookupSettings { enabled: boolean; asked: boolean; available: boolean }
+/** `byName` (2.0.3): the search by name in the free picture libraries, a switch of its own; an older office server sends none */
+export interface LookupSettings { enabled: boolean; asked: boolean; available: boolean; byName?: boolean }
 export interface NameSuggestion { lang: 'ar' | 'en' | 'ku'; text: string }
 export interface ProductLookupResult {
   found: boolean;
@@ -21,7 +22,7 @@ export interface BulkStatus { running: boolean; total: number; done: number; add
 
 export const productLookupApi = {
   settings: () => request<LookupSettings>('GET', '/api/items/lookup/settings'),
-  saveSettings: (enabled: boolean) => request<LookupSettings>('PUT', '/api/items/lookup/settings', { enabled }),
+  saveSettings: (patch: { enabled?: boolean; byName?: boolean }) => request<LookupSettings>('PUT', '/api/items/lookup/settings', patch),
   lookup: (barcode: string) => request<ProductLookupResult>('POST', '/api/items/lookup', { barcode }),
   bulk: () => request<BulkStatus>('GET', '/api/items/lookup/bulk'),
   startBulk: () => request<BulkStatus>('POST', '/api/items/lookup/bulk', {}),
