@@ -30,7 +30,7 @@ the public domain.
 
 ## Licences of the shipped components
 
-- MIT: 83
+- MIT: 82
 - MIT OR Apache-2.0: 40
 - Apache-2.0 OR MIT: 9
 - BSD-3-Clause: 7
@@ -297,7 +297,7 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | has-tostringtag | 1.0.2 | MIT | build only |
 | hasown | 2.0.4 | MIT | build only |
 | hosted-git-info | 4.1.0 | ISC | build only |
-| http-cache-semantics | 4.2.0 | BSD-2-Clause | build only |
+| http-cache-semantics | 4.3.0 | BSD-2-Clause | build only |
 | http-proxy-agent | 7.0.2 | MIT | build only |
 | http2-wrapper | 1.0.3 | MIT | build only |
 | https-proxy-agent | 7.0.6 | MIT | build only |
@@ -501,10 +501,9 @@ From `pro/package-lock.json` (official builds only).
 | is-property | 1.0.2 | MIT | shipped |
 | long | 5.3.2 | Apache-2.0 | shipped |
 | lru.min | 1.1.5 | MIT | shipped |
-| mysql2 | 3.24.4 | MIT | shipped |
-| named-placeholders | 1.1.6 | MIT | shipped |
+| mysql2 | 3.26.7 | MIT | shipped |
 | safer-buffer | 2.1.2 | MIT | shipped |
-| sql-escaper | 1.5.2 | MIT | shipped |
+| sql-escaper | 1.10.5 | MIT | shipped |
 | undici-types | 8.9.0 | MIT | shipped |
 
 ## The licence module (Rust)
@@ -2538,7 +2537,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### mysql2 3.24.4
+### mysql2 3.26.7
 
 ```text
 Copyright (c) 2016 Andrey Sidorov (sidorares@yandex.ru) and contributors
@@ -2560,32 +2559,6 @@ Copyright (c) 2016 Andrey Sidorov (sidorares@yandex.ru) and contributors
  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  THE SOFTWARE.
-```
-
-### named-placeholders 1.1.6
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2014 Andrey Sidorov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 ```
 
 ### on-exit-leak-free 2.1.2, thread-stream 4.2.0
@@ -3158,7 +3131,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### sql-escaper 1.5.2
+### sql-escaper 1.10.5
 
 ```text
 MIT License
