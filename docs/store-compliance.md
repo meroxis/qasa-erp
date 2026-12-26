@@ -19,6 +19,8 @@ when an app sends anything over the network):
 | Free plan registration of the PC: a one-time random secret, the hashed PC ID, the app version. The person signs in on my.qasaerp.com in their own browser (Google or email); the app itself never sees or sends the name, the email or a password | Once per PC, only while the person registers (the app asks about every 3 seconds for at most 30 minutes, then never again) | my.qasaerp.com (kept with the customer's account there: the registration number, the hashed PC ID, the date; name and email come from the account) | Yes (linked to the portal account the person chose; IP as for any web request) |
 | Cloud backup (optional): encrypted backup files | Daily when connected | The customer's own Google Drive / OneDrive | Encrypted; Meroxis never receives it |
 | Qasa Relay (optional): encrypted office-network traffic | When switched on | Meroxis relay server (cannot read it) | IP addresses and times |
+| Product pictures and names from the barcode (optional): the barcode number of an item, never a shop's own number | When switched on and an item is added or its picture looked for | Open Food Facts and its sister databases (`docs/product-lookup.md`) | No (IP address as for any web request) |
+| Item pictures by name (optional, from 2.0.3): the words in the search box, the item's name unless the person changes it | When switched on and somebody presses "Search by name" or "More pictures" | Wikimedia Commons; with "More pictures" Openverse (`docs/product-lookup.md`) | No (IP address as for any web request) |
 | Website API (optional): data the customer allows | When the customer creates keys | The customer's own website | Customer's choice |
 
 The company's books stay on the PC (or the company's own database server) and are never sent to Meroxis.
@@ -42,7 +44,8 @@ the hashed PC ID. Check that the public privacy policy (`/privacy/`) and the ter
 "Qasa ERP keeps your company's books on your own computer. It sends an anonymous daily usage statistic (which you can
 switch off), activates the licence online for paid plans, and, on the Free plan after the free month, asks you to
 register your PC once with a free account on my.qasaerp.com (a hashed ID of the PC and the app version are sent; your
-books are not). Optional features (cloud backup, office network over the internet, website API) send data only when
+books are not). Optional features (cloud backup, office network over the internet, website API, item pictures from free
+libraries) send data only when
 you turn them on. See qasaerp.com/privacy."
 
 **Account requirement (Store listing and certification notes):** the app works for the first month without any
