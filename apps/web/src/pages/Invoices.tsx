@@ -519,7 +519,7 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
           <span className="spacer" />
           <a className="btn small" href={href(`invoice/${paper.view.id}`)}>{t('sv_open')}</a>
           <button type="button" className="btn small" onClick={printLast}><Icon name="printer" size={15} />{t('print')}</button>
-          <button type="button" className="btn icon subtle small" aria-label={t('sv_hide')} title={t('sv_hide')} onClick={() => setPaper(null)}><Icon name="x" size={15} /></button>
+          <button type="button" className="btn icon subtle small" aria-label={t('sv_hide')} title={t('sv_hide')} onClick={() => setPaper(null)}><Icon name="x" size={15} tone="grey" /></button>
         </div>
       )}
       <div className="card pad stack">

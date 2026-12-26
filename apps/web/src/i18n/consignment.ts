@@ -38,7 +38,7 @@ export const CONSIGNMENT_TEXT = {
     'وەرگرتن کاڵاکان بە تێچووی ڕێککەوتوو دێنێتە ژوورەوە، بێ پسوولەی کڕین و بێ قەرز بۆ دابینکەر. گەڕاندنەوە بۆی دەگەڕێنێتەوە.'
   ],
   cg_itemsOfSupplier: ['تظهر مواد هذا المجهز التي على الأمانة فقط.', 'Only this supplier’s consignment items are listed.', 'تەنها کاڵا ئەمانەتەکانی ئەم دابینکەرە پیشان دەدرێن.'],
-  cg_post: ['ترحيل', 'Post', 'ناردن'],
+  cg_post: ['ترحيل', 'Post', 'پۆستکردن'],
   cg_cancelDoc: ['إلغاء', 'Cancel', 'هەڵوەشاندنەوە'],
   cg_preview: ['ما بيع ولم يُسوَّ', 'Sold and not settled', 'فرۆشراو و یەکلانەکراوە'],
   cg_settle: ['تسوية ما بيع', 'Settle what sold', 'یەکلاکردنەوەی ئەوەی فرۆشرا'],

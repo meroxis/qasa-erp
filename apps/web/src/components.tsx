@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { formatQty, htmlLang, normalizeForSearch, parseAmount, parseQty, formatAmount, stripBidiIsolates, type CurrencyCode, type EntryStatus, type EntryType, type InvoiceStatus, type Lang } from '@qasa/core';
+import { formatQty, htmlLang, normalizeForSearch, parseAmount, parseQty, formatAmount, stripBidiIsolates, type CurrencyCode, type EntryStatus, type EntryType, type InvoiceStatus, type Lang, type Names } from '@qasa/core';
 import { ApiError, onBusyChange, type AccountView, type Permission, type PlanStatus, type Settings } from './api.ts';
 import { isKey, useI18n, type I18n, type Key } from './i18n.ts';
 import { may, type Action } from './may.ts';
 import { planForLimit, planPhrase } from './plan-needed.ts';
+import { ICON_TONES, type Tone } from './tones.ts';
 
 /* ---------- shared data ---------- */
 
@@ -135,7 +136,17 @@ export const useToast = () => useContext(ToastContext);
 
 /* ---------- errors ---------- */
 
-interface Detail { code?: string; line?: number; accountCode?: string; period?: string; available?: number; field?: string }
+interface Detail { code?: string; line?: number; item?: Names; accountCode?: string; period?: string; available?: number; field?: string }
+
+/**
+ * The {n} of "Line {n}: …": the line's number, and since 2.0.3 the item on it when the server names it ("2 (Sugar)").
+ * The name is set apart (FSI … PDI), so an English name reads right inside an Arabic or Kurdish sentence.
+ */
+function lineWithItem(d: Detail, i18n: I18n): string | number {
+  const name = d.item && typeof d.item === 'object' ? i18n.name(d.item) : '';
+  if (!name) return d.line ?? '';
+  return [d.line, `(\u2068${name}\u2069)`].filter(Boolean).join(' ');
+}
 
 export function errorMessages(error: unknown, i18n: I18n): string[] {
   const { t } = i18n;
@@ -145,7 +156,7 @@ export function errorMessages(error: unknown, i18n: I18n): string[] {
         // a message for the field when there is one ("err_account_invalid_gain"), else the code's own
         const byField = d.field ? `err_${d.code ?? 'internal'}_${d.field}` : '';
         const key = byField && isKey(byField) ? byField : 'err_' + (d.code ?? 'internal');
-        return isKey(key) ? t(key, { n: d.line ?? '', c: d.accountCode ?? '', p: d.period ?? '', a: d.available === undefined ? '' : formatQty(d.available) }) : t('err_internal');
+        return isKey(key) ? t(key, { n: lineWithItem(d, i18n), c: d.accountCode ?? '', p: d.period ?? '', a: d.available === undefined ? '' : formatQty(d.available) }) : t('err_internal');
       });
       return [...new Set(messages)];
     }
@@ -243,7 +254,8 @@ export function typeName(type: EntryType, i18n: I18n): string {
   return type === 'closing' ? i18n.t('closingEntry') : i18n.t(type);
 }
 
-export function Modal({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
+/** `stay`: a press beside the window does not close it (one that opens by itself, where a click may already be under way). */
+export function Modal({ title, onClose, stay = false, children }: { title: string; onClose(): void; stay?: boolean; children: ReactNode }) {
   const id = useId();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -251,7 +263,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose(): 
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="backdrop" onMouseDown={(e) => { if (e.target !== e.currentTarget) return; if (stay) e.preventDefault(); /* the keyboard stays on the window too */ else onClose(); }}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby={id}>
         <h3 id={id}>{title}</h3>
         {children}
@@ -305,6 +317,10 @@ const PATHS: Record<string, string> = {
   layers: 'm12 3 9 5-9 5-9-5ZM3 13l9 5 9-5',
   tag: 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9ZM8 8h.01',
   zap: 'M13 2 3 14h9l-1 8 10-12h-9l1-8Z',
+  // a picture, a camera and a barcode, drawn in-house (the items without a picture)
+  picture: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM3 17l5.5-5.5L13 16l3-3 5 5M16.5 8.5h.01',
+  camera: 'M4 7h3.5L9 4.5h6L16.5 7H20a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1ZM15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0',
+  barcode: 'M4 6v12M8 6v12M11 6v12M15 6v12M17.5 6v12M20.5 6v12',
   // a capsule, drawn in-house
   pill: 'M10.5 20.5a5 5 0 0 1-7-7l6-6a5 5 0 0 1 7 7ZM7.5 10.5l6 6',
   shirt: 'M9 3 4 5.5 2.5 10l3.5 1.5V21h12v-9.5l3.5-1.5L20 5.5 15 3a3 3 0 0 1-6 0Z',
@@ -334,8 +350,10 @@ const PATHS: Record<string, string> = {
  * What an empty list shows: what the page is for and the one thing to do next (and importing from Excel where it fits),
  * instead of an empty table.
  */
-export function EmptyState({ icon = 'inbox', title, text, action, secondary, compact }: {
+export function EmptyState({ icon = 'inbox', picture, title, text, action, secondary, compact }: {
   icon?: string;
+  /** A picture in place of the icon (ShopPicture). */
+  picture?: ReactNode;
   title: string;
   text?: string;
   action?: { label: string; href?: string; onClick?: () => void; icon?: string };
@@ -349,7 +367,7 @@ export function EmptyState({ icon = 'inbox', title, text, action, secondary, com
   };
   return (
     <div className={'empty-state' + (compact ? ' compact' : '')} role="status">
-      <span className="empty-ico" aria-hidden="true"><Icon name={icon} size={compact ? 22 : 28} /></span>
+      {picture ?? <span className="empty-ico" aria-hidden="true"><Icon name={icon} size={compact ? 22 : 28} /></span>}
       <strong>{title}</strong>
       {text && <p>{text}</p>}
       {(action || secondary) && (
@@ -362,10 +380,17 @@ export function EmptyState({ icon = 'inbox', title, text, action, secondary, com
   );
 }
 
-/** A line icon; className "flip" mirrors a directional one (chevron, sign out) in Arabic and Kurdish. */
-export function Icon({ name, size = 18, className }: { name: keyof typeof PATHS | string; size?: number; className?: string }) {
+/** Every icon there is, by name. */
+export const ICON_NAMES: readonly string[] = Object.keys(PATHS);
+
+/**
+ * A line icon; className "flip" mirrors a directional one (chevron, sign out) in Arabic and Kurdish. It says its tone
+ * (tones.ts: what its name means, or `tone` where it means something else here), and the style sheet colours it by that
+ * in buttons and menus.
+ */
+export function Icon({ name, size = 18, className, tone = ICON_TONES[name] }: { name: keyof typeof PATHS | string; size?: number; className?: string; tone?: Tone | undefined }) {
   return (
-    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className={className} data-tone={tone} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={PATHS[name] ?? ''} />
     </svg>
   );

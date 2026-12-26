@@ -196,6 +196,12 @@ the product pictures under the Creative Commons Attribution-ShareAlike licence
 (https://creativecommons.org/licenses/by-sa/3.0/). The app keeps the source of each such picture and shows the credit
 "Images: Open Food Facts contributors, CC BY-SA" where the pictures are shown to the public. Pictures of packaging may
 show trademarks and designs that belong to their owners. Nothing of these databases ships with the app.
+Free picture libraries: when a company switches on "Search for item pictures by name", pictures come from Wikimedia Commons
+(https://commons.wikimedia.org) and Openverse (https://openverse.org), only those in the public domain or under CC0
+(https://creativecommons.org/publicdomain/zero/1.0/) or CC BY (https://creativecommons.org/licenses/by/4.0/ and its
+earlier versions). The app keeps the author, the licence and the page of each such picture and names the author and the
+licence where the pictures are shown to the public. The app uses Openverse but is not endorsed or certified by Openverse.
+Nothing of these libraries ships with the app.
 The Node.js runtime and Chromium are part of Electron — MIT and BSD-style licences; SQLite (built into Node.js) is in
 the public domain.
 

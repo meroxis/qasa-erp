@@ -2,9 +2,10 @@ import initSqlJs from 'sql.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import {
   ApiReply, apiRoutes, errorResponse, initDatabase, seedClothingDemo, seedDemo, seedRestaurantDemo, seedGoldDemo, seedMarketDemo, seedPetrolStationDemo, seedPharmacyDemo, seedPhoneShopDemo,
-  seedWholesaleDemo, startDemoMonth, type Db, type Route
+  seedWholesaleDemo, setSamplePictures, startDemoMonth, type Db, type Route
 } from '@qasa/server/browser';
 import { DatabaseSync } from './node-sqlite.ts';
+import { drawSamplePictures } from './sample-pictures.ts';
 
 /**
  * The phone-shop sample's pictures, as base64 by item code: drawn for the demo by Meroxis (own work, no photos of real
@@ -49,6 +50,9 @@ export async function startDemoBackend(): Promise<void> {
   else if (demoKind.has('clothing')) seedClothingDemo(db);
   else if (demoKind.has('restaurant')) seedRestaurantDemo(db);
   else if (demoKind.has('pharmacy')) seedPharmacyDemo(db);
+
+  // no library is asked from the page: "Items without a picture" shows pictures the demo draws itself
+  setSamplePictures(drawSamplePictures);
 
   const routes = apiRoutes(db, { demo: true }).map((route) => ({ route, pattern: compile(route.path) }));
   const realFetch = window.fetch.bind(window);

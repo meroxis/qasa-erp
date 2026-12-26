@@ -24,7 +24,9 @@ latest version is the best protection.
 ## How Qasa ERP protects a company's data
 
 - **The company file stays on the company's computer.** The Windows app's built-in server listens only on this PC
-  (127.0.0.1) and answers only its own window, using a new secret each time it starts.
+  (127.0.0.1) and answers only its own window, using a new secret each time it starts. Only with the office network
+  switched on (paid plans and the free first month) does it also answer the office's other PCs and phones, encrypted
+  and only once they are paired.
 - **Sign-in:** passwords are stored only as salted scrypt hashes. Sessions use a random token in an HttpOnly,
   SameSite=Strict cookie, and only a hash of the token is kept. After five wrong passwords in a row, the account must
   wait before the next try. Every sign-in is recorded.
@@ -39,6 +41,13 @@ latest version is the best protection.
   for its Windows user (DPAPI). Every statement is parameterized, one statement per call, and the driver never sends
   local files to the server. The app asks for a user with rights on its own database only and warns about one with
   rights on the whole server.
+- **The Free plan's registration of a PC** sends my.qasaerp.com a hashed id of the PC and the app's version, nothing from
+  the books. The answer is a document signed by Meroxis (Ed25519) that the app checks offline, and it counts on that PC
+  only. The website's page and the app show the same check code, so a person can see that the page was opened by their
+  own PC and not by a link somebody sent them.
+- **Looking for item pictures online** is off until an admin switches it on. Only the PC that keeps the books asks, over
+  https and only the named picture libraries; a redirect anywhere else is refused
+  ([what is sent](docs/product-lookup.md)).
 - **The Windows app is locked down:** the window has no Node.js access (sandbox and context isolation), and Electron
   fuses stop the program running as a plain Node runtime and make it reject tampered app files.
 - **Updates:** the installer version updates only from this repository's releases, which are built by GitHub Actions,

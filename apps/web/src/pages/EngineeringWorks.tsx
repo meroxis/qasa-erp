@@ -369,7 +369,7 @@ export function JobDetail({ id }: { id: string }) {
               <button key={s} type="button" className={'btn small' + (i === 0 ? ' primary' : '')} disabled={busy} onClick={() => void move(s)}>{t(st(s))}</button>
             ))}
             <span className="spacer" />
-            {back && j.moves.includes(back) && <button type="button" className="btn small" disabled={busy} onClick={() => void move(back)}><Icon name="undo" size={14} />{t('ew_stepBack', { s: t(st(back)) })}</button>}
+            {back && j.moves.includes(back) && <button type="button" className="btn small" disabled={busy} onClick={() => void move(back)}><Icon name="undo" size={14} tone="grey" />{t('ew_stepBack', { s: t(st(back)) })}</button>}
           </div>
         )}
         <ErrorBox error={moveError} />

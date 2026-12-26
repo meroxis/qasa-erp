@@ -560,8 +560,11 @@ export function recordVisit(db: Db, input: { repId?: string | undefined; partyId
   assertCustomer(db, input.partyId);
   assertPartyForRep(db, own, input.partyId);
   const id = randomUUID();
-  db.prepare('INSERT INTO ws_visits (id, rep_id, party_id, date, outcome, notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, repId, input.partyId, input.date, input.outcome, input.notes?.trim() || null, actor.name, now());
+  transaction(db, () => {
+    db.prepare('INSERT INTO ws_visits (id, rep_id, party_id, date, outcome, notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, repId, input.partyId, input.date, input.outcome, input.notes?.trim() || null, actor.name, now());
+    audit(db, actor.name, 'create', 'ws_visit', id, { date: input.date, outcome: input.outcome });
+  });
   return { id };
 }
 

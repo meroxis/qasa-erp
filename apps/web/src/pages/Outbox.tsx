@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ApiError } from '../api.ts';
-import { ErrorBox, errorMessages, Icon, Modal, useToast } from '../components.tsx';
+import type { ItemView } from '../api.ts';
+import { ErrorBox, Icon, Modal, useToast } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { outboxClient, outboxWho, madeBy, refusalCode, type OutboxEntry, type OutboxState, type Who } from '../industry/outbox.ts';
 import { PinDialog } from '../pos/Supervisor.tsx';
 import { outboxCounts, useOutbox } from '../industry/OutboxBanner.tsx';
+import { refusalMessages, RefusedSaleLines, useRefusedItems } from '../industry/outbox-refusal.tsx';
 
 /**
  * Waiting to send (1.2): what this PC kept while the office server could not be reached. Everyone sees their own; an
@@ -34,6 +35,7 @@ export function OutboxPage({ admin }: { admin: boolean }) {
   const [discarding, setDiscarding] = useState<OutboxEntry | null>(null);
   const [reviewing, setReviewing] = useState<OutboxEntry | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const items = useRefusedItems(state ? visibleEntries(state, outboxWho(), admin) : [], !!state?.online);
   if (!state) return <div className="card pad">{t('ob_notOffice')}</div>;
   const who = outboxWho();
   const shown = visibleEntries(state, who, admin);
@@ -61,7 +63,7 @@ export function OutboxPage({ admin }: { admin: boolean }) {
             </thead>
             <tbody>
               {shown.map((e) => (
-                <OutboxRow key={e.id} entry={e} state={state} who={who} admin={admin} onSend={() => void send(e)} onDiscard={() => { setError(null); setDiscarding(e); }}
+                <OutboxRow key={e.id} entry={e} items={items} state={state} who={who} admin={admin} onSend={() => void send(e)} onDiscard={() => { setError(null); setDiscarding(e); }}
                   {...(state.online && supervisorReview(e) ? { onReview: () => { setError(null); setReviewing(e); } } : {})} />
               ))}
               {shown.length === 0 && <tr><td colSpan={7} className="muted">{t('ob_none')}</td></tr>}
@@ -99,14 +101,8 @@ export function visibleEntries(state: Pick<OutboxState, 'entries'>, who: Pick<Wh
   return state.entries.filter((e) => admin || madeBy(e, who)).sort((a, b) => a.seq - b.seq);
 }
 
-/** Why the server refused one, in the reader's words (the same messages as the pages give). */
-export function refusalText(entry: OutboxEntry, i18n: I18n): string {
-  if (!entry.error) return '';
-  return errorMessages(new ApiError(entry.error.status, entry.error.code, entry.error.details), i18n).join(' ');
-}
-
-export function OutboxRow({ entry, state, who, admin, onSend, onDiscard, onReview }: {
-  entry: OutboxEntry; state: OutboxState; who: Who | null; admin: boolean; onSend(): void; onDiscard(): void; onReview?: () => void;
+export function OutboxRow({ entry, items, state, who, admin, onSend, onDiscard, onReview }: {
+  entry: OutboxEntry; items: ReadonlyMap<string, ItemView>; state: OutboxState; who: Who | null; admin: boolean; onSend(): void; onDiscard(): void; onReview?: () => void;
 }) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -128,7 +124,13 @@ export function OutboxRow({ entry, state, who, admin, onSend, onDiscard, onRevie
         {!refused && mine && !state.online && state.nextTry && <div className="small muted">{t('ob_nextTry', { t: i18n.time(state.nextTry) })}</div>}
       </td>
       <td className="outbox-why small">
-        {refused ? refusalText(entry, i18n) : !mine ? t('ob_otherUser', { u: entry.user.name }) : ''}
+        {refused ? (
+          <>
+            {entry.reference && <strong>{t('ob_receiptNo', { r: `\u2066${entry.reference}\u2069` })}</strong>}
+            {refusalMessages(entry, i18n).map((m) => <p key={m}>{m}</p>)}
+            <RefusedSaleLines entry={entry} items={items} links={admin} />
+          </>
+        ) : !mine ? t('ob_otherUser', { u: entry.user.name }) : ''}
         {refused && supervisorReview(entry) && <div className="muted">{t('ob_supervisorHint')}</div>}
       </td>
       <td>

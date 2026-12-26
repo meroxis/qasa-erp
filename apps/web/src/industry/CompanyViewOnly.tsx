@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import type { PlanStatus } from '../api.ts';
 import { useLoad } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { href } from '../router.ts';
@@ -21,4 +23,23 @@ export function CompanyViewOnlyBanner({ plan }: { plan?: string | undefined }) {
       <a className="btn small subtle" href={href('companies')}>{t('co_title')}</a>
     </div>
   );
+}
+
+/**
+ * Whether "What does your company mainly do?" is asked now: an admin, a company that never said it, and only while the
+ * company takes changes. The question covers the whole window, and its answer is a change: in a company that is view
+ * only the answer is refused, and the way out (registering this PC, the licence, another company) would lie behind it.
+ * It is asked as soon as the company takes changes again.
+ */
+export function asksBusinessType(o: { admin: boolean; businessTypes: readonly unknown[] | null | undefined; needsRegistration: boolean; pastLimit: boolean | undefined }): boolean {
+  return o.admin && o.businessTypes === null && !o.needsRegistration && o.pastLimit === false;
+}
+
+/** The question over the whole window (`children`), when asksBusinessType says so. */
+export function FirstBusinessQuestion({ admin, businessTypes, plan, children }: { admin: boolean; businessTypes: readonly unknown[] | null | undefined; plan: PlanStatus | null | undefined; children: ReactNode }) {
+  const open = admin && businessTypes === null;
+  const { data, error } = useLoad(() => (open && canSwitchCompanies() ? companiesApi.state() : Promise.resolve({ viewOnly: false })), [open, plan?.plan]);
+  // (a server that can't say it is no reason to leave the question out)
+  const pastLimit = error ? false : data?.viewOnly;
+  return asksBusinessType({ admin, businessTypes, needsRegistration: plan?.freeRegistration?.viewOnly === true, pastLimit }) ? <>{children}</> : null;
 }

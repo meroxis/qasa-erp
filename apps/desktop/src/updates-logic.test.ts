@@ -1,5 +1,38 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { channelOf, htmlToText, isPrerelease, notesText, updaterOptions } from './updates-logic.ts';
+import { channelOf, htmlToText, isPrerelease, notesText, requiredUpdate, updaterOptions } from './updates-logic.ts';
+
+describe('a release that asks older copies to update (minimumVersion in latest.yml)', () => {
+  it('asks a copy older than the minimum, when the same file offers a version that new', () => {
+    expect(requiredUpdate({ version: '2.0.5', minimumVersion: '2.0.4' }, '2.0.3')).toBe(true);
+    expect(requiredUpdate({ version: '2.0.5', minimumVersion: '2.0.5' }, '2.0.4')).toBe(true);
+    // a beta comes before its release
+    expect(requiredUpdate({ version: '2.1.0', minimumVersion: '2.1.0' }, '2.1.0-beta.3')).toBe(true);
+  });
+  it('asks nothing of a copy that is new enough, nor for a version the file doesn\'t bring', () => {
+    expect(requiredUpdate({ version: '2.0.5', minimumVersion: '2.0.4' }, '2.0.4')).toBe(false);
+    expect(requiredUpdate({ version: '2.0.5', minimumVersion: '2.0.5' }, '2.0.5')).toBe(false);
+    expect(requiredUpdate({ version: '2.0.5', minimumVersion: '9.9.9' }, '2.0.3')).toBe(false);
+    expect(requiredUpdate({ version: '2.0.5-beta.1', minimumVersion: '2.0.5' }, '2.0.3')).toBe(false);
+  });
+  it('no line or a wrong one is no rule', () => {
+    for (const minimumVersion of [undefined, null, '', 3, '3', '2.0', 'v2.0.4', '2.0.4\n', '<b>x', { a: 1 }, ['2.0.4'], true]) {
+      expect(requiredUpdate({ version: '2.0.5', minimumVersion }, '2.0.3'), JSON.stringify(minimumVersion)).toBe(false);
+    }
+    expect(requiredUpdate({ minimumVersion: '2.0.4' }, '2.0.3')).toBe(false);
+    expect(requiredUpdate({ version: '2.0.5', minimumVersion: '2.0.4' }, 'dev')).toBe(false);
+    for (const none of [null, undefined, 'text', 7]) expect(requiredUpdate(none, '2.0.3')).toBe(false);
+  });
+  it('is read when an update is found and downloaded, taken back when there is none, and kept nowhere', () => {
+    const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const on = (event: string) => { const from = main.indexOf(`autoUpdater.on('${event}'`); return main.slice(from, main.indexOf('\n  });', from)); };
+    for (const event of ['update-available', 'update-downloaded']) expect(on(event), event).toContain('required: requiredUpdate(info, app.getVersion())');
+    expect(on('update-not-available')).toContain('required: false');
+    expect(main.slice(main.indexOf('function saveChannel('), main.indexOf('function applyChannel('))).not.toContain('required');
+    // a Microsoft Store copy never gets that far: the Store updates it
+    expect(main.indexOf('if (!app.isPackaged || FROM_STORE) return;')).toBeLessThan(main.indexOf("autoUpdater.on('update-available'"));
+  });
+});
 
 describe('update channel', () => {
   it('stable never takes prereleases or downgrades', () => {

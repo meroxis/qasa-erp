@@ -99,7 +99,7 @@ export function KitchenScreen({ who }: { who: RestaurantPeople }) {
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <div className="pos-cats" role="tablist" aria-label={t('rs_station')}>
           {(['all', ...RS_STATIONS] as const).map((s) => (
-            <button key={s} type="button" role="tab" aria-selected={station === s} className={'btn' + (station === s ? ' primary' : '')} onClick={() => pick(s)}>{t(stationKey(s))}</button>
+            <button key={s} type="button" role="tab" aria-selected={station === s} className="btn" onClick={() => pick(s)}>{t(stationKey(s))}</button>
           ))}
         </div>
         <span className="spacer" />

@@ -15,6 +15,14 @@ export const UPD_TEXT = {
   up_close: ['إغلاق', 'Close', 'داخستن'],
   up_dismiss: ['إخفاء', 'Hide', 'شاردنەوە'],
   up_betaChip: ['تجريبي', 'Beta', 'تاقیکاری'],
+  // 2.0.3, the bar and window without "Later" (RequiredUpdate.tsx): a release that asks older copies to update, or an
+  // office PC whose Windows app is from before 2.0.0
+  up_firm: ['على هذا الحاسوب قاصة ERP {c}، وهو بحاجة إلى تحديث.', 'This PC has Qasa ERP {c}, which needs to be updated.', 'قاسە ERP {c} لەسەر ئەم کۆمپیوتەرەیە و پێویستی بە نوێکردنەوە هەیە.'],
+  up_firmStore: ['افتح صفحته في Microsoft Store واضغط «تحديث».', 'Open its page in the Microsoft Store and press Update.', 'پەڕەکەی لە Microsoft Store بکەرەوە و «Update» دابگرە.'],
+  up_firmReopen: ['أغلق قاصة ERP على هذا الحاسوب، وانتظر دقيقتين، ثم افتحه من جديد. وإذا كان من Microsoft Store فحدّثه من المتجر.', 'Close Qasa ERP on this PC, wait two minutes, then open it again. If it came from the Microsoft Store, update it there.', 'قاسە ERP لەسەر ئەم کۆمپیوتەرە دابخە، دوو خولەک چاوەڕێ بکە، پاشان دووبارە بیکەرەوە. ئەگەر لە Microsoft Store هاتووە، لەوێ نوێی بکەرەوە.'],
+  up_firmWaiting: ['ما زالت على هذا الحاسوب مبيعات أو سندات قبض بانتظار الإرسال. دعها تُرسَل أولاً، ثم حدّث.', 'Some sales or receipts on this PC are still waiting to be sent. Let them be sent first, then update.', 'هێشتا هەندێک فرۆشتن یان سەنەدی وەرگرتن لەسەر ئەم کۆمپیوتەرە چاوەڕێی ناردنن. با سەرەتا بنێردرێن، پاشان نوێی بکەرەوە.'],
+  up_firmTitle: ['حدّث قاصة ERP على هذا الحاسوب', 'Update Qasa ERP on this PC', 'قاسە ERP لەسەر ئەم کۆمپیوتەرە نوێ بکەرەوە'],
+  up_firmQuiet: ['يُغلق قاصة ERP أثناء التحديث، فاختر وقتاً هادئاً.', 'Qasa ERP closes while it updates, so choose a quiet moment.', 'قاسە ERP لە کاتی نوێکردنەوەدا دادەخرێت، بۆیە کاتێکی بێدەنگ هەڵبژێرە.'],
   // Settings → Updates
   up_title: ['التحديثات', 'Updates', 'نوێکردنەوەکان'],
   up_help: ['يتحقق قاصة ERP من التحديثات بنفسه وينزّلها في الخلفية، ولا يعيد التشغيل إلا عندما تختار ذلك.', 'Qasa ERP checks for updates by itself and downloads them in the background. It only restarts when you choose to.', 'قاسە ERP خۆی نوێکردنەوە دەپشکنێت و لە پشتەوە دایدەبەزێنێت. تەنها کاتێک خۆت هەڵیبژێریت دووبارە دەکرێتەوە.'],

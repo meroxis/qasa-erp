@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { costOut, isIsoDate, lineAmount, MAX_BATCH_NO, todayIso, UNIT_CODES, type EntryInput, type Names, type UnitCode } from '@qasa/core';
 import type { Db } from './db.ts';
 import { nextSequence, transaction } from './db.ts';
-import { audit } from './audit.ts';
+import { audit, auditWork } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
+import { withItems } from './line-items.ts';
 import { loadAccounts } from './accounts.ts';
 import { assertValid, insertEntry, nextNumber, reverseEntryInternal } from './journal.ts';
 import { addStockMove, stockOf } from './items.ts';
@@ -456,7 +457,8 @@ export function postAdjustment(db: Db, id: string, actor: Actor, lang: Adjustmen
       moves.push({ itemId: l.itemId, qtyMilli: l.qtyMilli, value });
     }
   }
-  if (errors.length) throw invalid(errors);
+  const itemOf = (line: number) => view.lines.find((l) => l.seq === line)?.itemId;
+  if (errors.length) throw invalid(withItems(db, errors, itemOf));
 
   // batch items: what leaves comes from the pinned batch or earliest expiry first (expired stock may be written off);
   // what comes in goes into its named batch, else the batch with no number for its expiry date (a count surplus)
@@ -478,7 +480,7 @@ export function postAdjustment(db: Db, id: string, actor: Actor, lang: Adjustmen
       inbound.push({ lineNo: l.seq, itemId: l.itemId, qtyMilli: l.qtyMilli, batchNo: l.batchNo, expiry: l.expiry });
     }
   }
-  if (batchErrors.length) throw invalid(batchErrors);
+  if (batchErrors.length) throw invalid(withItems(db, batchErrors, itemOf));
 
   const outTotal = moves.filter((m) => m.value < 0).reduce((s, m) => s - m.value, 0);
   const inTotal = moves.filter((m) => m.value > 0).reduce((s, m) => s + m.value, 0);
@@ -551,7 +553,7 @@ export function cancelAdjustment(db: Db, id: string, actor: Actor, date?: string
     else if (after.value < 0 || (after.qtyMilli === 0 && after.value !== 0)) errors.push({ code: 'stock_already_used', line, itemId: m.item_id });
     remaining.set(m.item_id, after);
   }
-  if (errors.length) throw invalid(errors);
+  if (errors.length) throw invalid(withItems(db, errors));
   assertReversible(db, 'adjustment', id);
   transaction(db, () => {
     const reversalId = row.entry_id ? reverseEntryInternal(db, row.entry_id, actor.name, cancelDate) : null;
@@ -878,6 +880,7 @@ export function saveCountLines(
       input.full !== undefined ? (input.full ? 1 : 0) : Number(row.count_all),
       actor.name, now, id
     );
+    auditWork(db, actor.name, 'stock_count', id);
   });
   return getCountSession(db, id);
 }

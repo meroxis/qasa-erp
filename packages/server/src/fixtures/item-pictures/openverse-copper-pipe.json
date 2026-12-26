@@ -1,0 +1,141 @@
+{
+ "result_count": 4,
+ "page_count": 1,
+ "page_size": 20,
+ "page": 1,
+ "results": [
+  {
+   "id": "00000001-0b55-4154-8243-90397cfafaa4",
+   "title": "Copper pipes and joints",
+   "indexed_on": "2020-04-22T18:00:32.355404Z",
+   "foreign_landing_url": "https://www.flickr.com/photos/sample/1",
+   "url": "https://live.staticflickr.com/1/1_b.jpg",
+   "creator": "Mer",
+   "creator_url": "https://www.flickr.com/photos/sample",
+   "license": "by",
+   "license_version": "2.0",
+   "license_url": "https://creativecommons.org/licenses/by/2.0/",
+   "provider": "flickr",
+   "source": "flickr",
+   "category": null,
+   "filesize": null,
+   "filetype": null,
+   "tags": [
+    {
+     "name": "plumbingplumbercopperpipejunctionmultipleplasticmicroboredistributionheatingengineering",
+     "accuracy": null,
+     "unstable__provider": "flickr"
+    }
+   ],
+   "attribution": "\"Copper pipes and joints\" by Mer is licensed under CC BY 2.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/2.0/.",
+   "fields_matched": [
+    "description",
+    "title",
+    "tags.name"
+   ],
+   "mature": false,
+   "height": 593,
+   "width": 1024,
+   "thumbnail": "http://api.openverse.org/v1/images/00000001-0b55-4154-8243-90397cfafaa4/thumb/",
+   "detail_url": "http://api.openverse.org/v1/images/00000001-0b55-4154-8243-90397cfafaa4/",
+   "related_url": "http://api.openverse.org/v1/images/00000001-0b55-4154-8243-90397cfafaa4/related/",
+   "unstable__sensitivity": []
+  },
+  {
+   "id": "00000002-0b55-4154-8243-90397cfafaa4",
+   "title": "Copper pipe on Commons",
+   "indexed_on": "2020-03-14T01:34:50.567820Z",
+   "foreign_landing_url": "https://commons.wikimedia.org/w/index.php?curid=1001",
+   "url": "https://live.staticflickr.com/1/2_b.jpg",
+   "creator": "Las (talk)",
+   "creator_url": "https://www.flickr.com/photos/sample",
+   "license": "by",
+   "license_version": "2.0",
+   "license_url": "https://creativecommons.org/licenses/by/2.0/",
+   "provider": "wikimedia",
+   "source": "wikimedia",
+   "category": null,
+   "filesize": 1249120,
+   "filetype": "jpg",
+   "tags": [],
+   "attribution": "\"Copper pipe on Commons\" by Las (talk) is licensed under CC BY 2.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/2.0/.",
+   "fields_matched": [
+    "title",
+    "description"
+   ],
+   "mature": false,
+   "height": 1726,
+   "width": 2589,
+   "thumbnail": "http://api.openverse.org/v1/images/00000002-0b55-4154-8243-90397cfafaa4/thumb/",
+   "detail_url": "http://api.openverse.org/v1/images/00000002-0b55-4154-8243-90397cfafaa4/",
+   "related_url": "http://api.openverse.org/v1/images/00000002-0b55-4154-8243-90397cfafaa4/related/",
+   "unstable__sensitivity": []
+  },
+  {
+   "id": "00000003-0b55-4154-8243-90397cfafaa4",
+   "title": "Copper pipe roll",
+   "indexed_on": "2020-05-05T20:36:30.295592Z",
+   "foreign_landing_url": "https://www.flickr.com/photos/sample/3",
+   "url": "https://live.staticflickr.com/1/3_b.jpg",
+   "creator": "Raz",
+   "creator_url": "https://www.flickr.com/photos/sample",
+   "license": "by",
+   "license_version": "2.0",
+   "license_url": "https://creativecommons.org/licenses/by/2.0/",
+   "provider": "flickr",
+   "source": "flickr",
+   "category": null,
+   "filesize": null,
+   "filetype": null,
+   "tags": [
+    {
+     "name": "copper",
+     "accuracy": null,
+     "unstable__provider": "flickr"
+    }
+   ],
+   "attribution": "\"Copper pipe roll\" by Raz is licensed under CC BY 2.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/2.0/.",
+   "fields_matched": [
+    "description",
+    "title",
+    "tags.name"
+   ],
+   "mature": false,
+   "height": 768,
+   "width": 1024,
+   "thumbnail": "http://api.openverse.org/v1/images/00000003-0b55-4154-8243-90397cfafaa4/thumb/",
+   "detail_url": "http://api.openverse.org/v1/images/00000003-0b55-4154-8243-90397cfafaa4/",
+   "related_url": "http://api.openverse.org/v1/images/00000003-0b55-4154-8243-90397cfafaa4/related/",
+   "unstable__sensitivity": []
+  },
+  {
+   "id": "00000004-0b55-4154-8243-90397cfafaa4",
+   "title": "Copper pipe, given to everybody",
+   "indexed_on": "2020-03-31T04:22:27.920327Z",
+   "foreign_landing_url": "https://www.flickr.com/photos/sample/4",
+   "url": "https://live.staticflickr.com/1/4_b.jpg",
+   "creator": "Las",
+   "creator_url": "https://www.flickr.com/photos/sample",
+   "license": "cc0",
+   "license_version": "1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "provider": "flickr",
+   "source": "flickr",
+   "category": null,
+   "filesize": null,
+   "filetype": null,
+   "tags": [],
+   "attribution": "\"Copper pipe, given to everybody\" by Las is licensed under CC CC0 1.0. To view a copy of this license, visit https://creativecommons.org/publicdomain/zero/1.0/.",
+   "fields_matched": [
+    "title"
+   ],
+   "mature": false,
+   "height": 768,
+   "width": 1024,
+   "thumbnail": "http://api.openverse.org/v1/images/00000004-0b55-4154-8243-90397cfafaa4/thumb/",
+   "detail_url": "http://api.openverse.org/v1/images/00000004-0b55-4154-8243-90397cfafaa4/",
+   "related_url": "http://api.openverse.org/v1/images/00000004-0b55-4154-8243-90397cfafaa4/related/",
+   "unstable__sensitivity": []
+  }
+ ]
+}

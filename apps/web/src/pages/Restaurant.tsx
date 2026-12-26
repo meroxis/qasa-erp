@@ -77,7 +77,7 @@ function OtherOrder({ order: o, now }: { order: OrderSummary; now: number }) {
   return (
     <button type="button" className="rs-other" onClick={() => go(`restaurant-order/${o.id}`)}>
       <span><Icon name={o.kind === 'delivery' ? 'truck' : 'cup'} size={16} /> <strong>#{o.number}</strong> {orderPlace(t, o)}</span>
-      <span className="muted small">{[o.partyName ?? o.phone ?? '', t('rs_minutes', { n: i18n.int(minutesSince(o.openedAt, now)) })].filter(Boolean).join(' · ')}</span>
+      <span className="muted small">{[o.partyName ?? (o.phone && i18n.ltr(o.phone)), t('rs_minutes', { n: i18n.int(minutesSince(o.openedAt, now)) })].filter(Boolean).join(' · ')}</span>
       <strong className="num">{i18n.money(o.total, 'IQD')}</strong>
     </button>
   );
@@ -147,9 +147,9 @@ function Room({ who }: { who: RestaurantPeople }) {
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         {areas.length > 1 && (
           <div className="pos-cats" role="tablist" aria-label={t('rs_area')}>
-            <button type="button" role="tab" aria-selected={area === 'all'} className={'btn' + (area === 'all' ? ' primary' : '')} onClick={() => setArea('all')}>{t('rs_all')}</button>
+            <button type="button" role="tab" aria-selected={area === 'all'} className="btn" onClick={() => setArea('all')}>{t('rs_all')}</button>
             {areas.map((a) => (
-              <button key={a.id} type="button" role="tab" aria-selected={area === a.id} className={'btn' + (area === a.id ? ' primary' : '')} onClick={() => setArea(a.id)}>
+              <button key={a.id} type="button" role="tab" aria-selected={area === a.id} className="btn" onClick={() => setArea(a.id)}>
                 {i18n.name(a.name)}{a.family && <span className="chip info small" style={{ marginInlineStart: 6 }}>{t('rs_family')}</span>}
               </button>
             ))}
@@ -249,7 +249,7 @@ function OpenTable({ table, onClose, onBusy }: { table: TableView; onClose(): vo
         <span>{t('rs_howMany')}</span>
         <div className="pos-cats" role="group" aria-label={t('rs_howMany')}>
           {Array.from({ length: Math.max(8, table.seats) }, (_, i) => i + 1).map((n) => (
-            <button key={n} type="button" className={'btn rs-num' + (guests === n ? ' primary' : '')} aria-pressed={guests === n} onClick={() => setGuests(n)}>{i18n.int(n)}</button>
+            <button key={n} type="button" className="btn rs-num" aria-pressed={guests === n} onClick={() => setGuests(n)}>{i18n.int(n)}</button>
           ))}
         </div>
         {error !== null && <ErrorBox error={error} />}
@@ -303,7 +303,7 @@ function QuickRoom({ onDone }: { onDone(): void }) {
     try { await restaurantApi.quickRoom(tables, family); onDone(); } catch (e) { setError(e); } finally { setBusy(false); }
   };
   return (
-    <div className="card stack" style={{ maxWidth: 520 }}>
+    <div className="card pad stack" style={{ maxWidth: 520 }}>
       <h3 style={{ margin: 0 }}>{t('rs_setup')}</h3>
       <p className="muted" style={{ margin: 0 }}>{t('rs_noRoomAdmin')}</p>
       <label className="field"><span>{t('rs_hallTables')}</span><input className="input num" type="number" min={1} max={60} value={tables} onChange={(e) => setTables(Math.max(1, Math.min(60, Number(e.target.value) || 1)))} /></label>
@@ -483,12 +483,12 @@ export function RestaurantOrder({ id, who }: { id: string; who: RestaurantPeople
   const title = orderPlace(t, o);
   return (
     <div className="rs-order">
-      <section className="card stack rs-menu" aria-label={t('rs_menu')}>
+      <section className="card pad stack rs-menu" aria-label={t('rs_menu')}>
         <input className="input" type="search" placeholder={t('rs_searchMenu')} aria-label={t('rs_searchMenu')} value={q} onChange={(e) => setQ(e.target.value)} />
         {cats.length > 0 && (
-          <div className="pos-cats">
-            <button type="button" className={'btn small' + (!cat ? ' primary' : '')} onClick={() => setCat('')}>{t('rs_all')}</button>
-            {cats.map((c) => <button key={c.id} type="button" className={'btn small' + (cat === c.id ? ' primary' : '')} onClick={() => setCat(c.id)}>{i18n.name(c.name)}</button>)}
+          <div className="pos-cats" role="group" aria-label={t('cat_title')}>
+            <button type="button" className="btn small" aria-pressed={!cat} onClick={() => setCat('')}>{t('rs_all')}</button>
+            {cats.map((c) => <button key={c.id} type="button" className="btn small" aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>{i18n.name(c.name)}</button>)}
           </div>
         )}
         {menu.length === 0 && items.data ? <EmptyState icon="cup" title={t('rs_menu')} text={t('rs_noMenu')} /> : (
@@ -503,14 +503,14 @@ export function RestaurantOrder({ id, who }: { id: string; who: RestaurantPeople
         )}
       </section>
 
-      <section className="card stack rs-ticket" aria-label={title}>
+      <section className="card pad stack rs-ticket" aria-label={title}>
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-          <button type="button" className="btn ghost small" onClick={() => void back()} aria-label={t('rs_back')}><Icon name="chevron" size={16} />{t('rs_back')}</button>
+          <button type="button" className="btn ghost small" onClick={() => void back()} aria-label={t('rs_back')}><Icon name="chevron" size={16} className="flip-back" />{t('rs_back')}</button>
           <h2 style={{ margin: 0, flex: 1 }}>{title} <span className="muted small">#{o.number}</span></h2>
           {o.status !== 'open' && <span className={'chip ' + (o.status === 'closed' ? 'ok' : 'bad')}>{t(o.status === 'closed' ? 'rs_closed' : 'rs_cancelled')}</span>}
         </div>
         <div className="muted small">
-          {[o.guests ? t('rs_guests', { n: i18n.int(o.guests) }) : '', o.partyName ?? '', o.phone ?? '', t('rs_by', { n: o.openedBy })].filter(Boolean).join(' · ')}
+          {[o.guests ? t('rs_guests', { n: i18n.int(o.guests) }) : '', o.partyName ?? '', o.phone && i18n.ltr(o.phone), t('rs_by', { n: o.openedBy })].filter(Boolean).join(' · ')}
           {o.address && <div>{o.address}</div>}
           {o.notes && <div>{o.notes}</div>}
         </div>
@@ -977,8 +977,8 @@ function PayDialog({ order, part, onClose }: { order: OrderView; part: boolean; 
         {sums && <Sums sums={method === 'cash' ? sums : { ...sums, cash: sums.total }} />}
         <div className="pos-total"><span>{t('rs_payNow')}</span><strong className="num">{sums || !asked ? i18n.money(due, 'IQD') : '…'}</strong></div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }} role="radiogroup" aria-label={t('rs_pay')}>
-          <button type="button" role="radio" aria-checked={method === 'cash'} className={'btn' + (method === 'cash' ? ' primary' : '')} onClick={() => setMethod('cash')}>{t('rs_cash')}</button>
-          <button type="button" role="radio" aria-checked={method === 'account'} disabled={!order.partyId} className={'btn' + (method === 'account' ? ' primary' : '')} onClick={() => setMethod('account')}>{t('rs_onAccount')}</button>
+          <button type="button" role="radio" aria-checked={method === 'cash'} className="btn" onClick={() => setMethod('cash')}>{t('rs_cash')}</button>
+          <button type="button" role="radio" aria-checked={method === 'account'} disabled={!order.partyId} className="btn" onClick={() => setMethod('account')}>{t('rs_onAccount')}</button>
           <span className="muted small">{order.partyId ? order.partyName : t('rs_accountNeeds')}</span>
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>

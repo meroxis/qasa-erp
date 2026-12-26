@@ -25,6 +25,11 @@
   sale to 250, 500 or 1,000 dinars, to the nearest, up or down. Only the cash part; the difference is booked to the
   company's rounding account with the sale (`pos_sales.rounding`) and printed on the receipt. The server works it out;
   the till only previews it.
+- **Cashiers without the role after an update (2.0.3)** (`packages/server/src/till-role.ts`): since 1.5.2 the till needs the
+  Point of sale role, which no update gives. An admin is shown, once, the active users who sell without it and worked at
+  the till within the 30 days before the newest shift, and gives it with one press (`GET`/`POST /api/users/till-role`,
+  the same change and log line as in Users). Not asked about: anyone an admin saved in Users since they last sold, or left
+  without it here (setting `till_role_left`, so it holds on every PC).
 - **Supervisor approvals** (`packages/server/src/till-rules.ts`, `till-settings.ts`): the rules say which actions need a
   supervisor (deleting a line, voiding the basket, a changed price, a discount beyond the limit, opening the drawer
   with no sale, a refund, a credit sale over the customer's limit, seeing a blind shift's figures). A supervisor has a PIN of their own, 6 to 8
@@ -99,3 +104,32 @@ The cash drawer opens on a cash sale unless the till was told it has none (Setti
 "opens on a cash sale", and a PC with no till set up opens it too). It opens through the receipt printer chosen in
 Settings → Printers on that PC; where none is chosen nothing happens and nothing is said at every sale. A receipt or
 label printer chosen for the first time prints without the print window (the box can be unticked).
+
+## The tiles and the 3D pictures (2.0.x)
+
+A tile (`PosTile` in `apps/web/src/pos/Tiles.tsx`) shows the item's picture or its first letters, its name, price and
+stock, and on its corner how many of it this sale has already (`cartCounts` in `pos/shared.ts`, said to screen readers
+too).
+
+With **3D pictures** (Settings → Sales and point of sale, beside the big pictures, and More in the till; this PC only,
+`qasa.pos.pictures3d`, on by default) the product stands in front of its tile, casts a shadow and leans towards the
+mouse:
+
+- `industry/picture-cut.ts` takes the plain white off, on the numbers of a small copy: what is almost white and joined
+  to the picture's edges. White inside the product stays, and a white top or side the cut went into a little is made
+  whole again. A picture whose edges are not one plain almost-white colour, a white product nobody could tell from the
+  white behind it, and a pack the cut would tear (a medicine box or a milk pack with a white front: what is left lies in
+  parts, or a straight side of it stops at a square corner and is open) is shown uncut, as a card. When in doubt it is a
+  card. A picture with its own transparency keeps it, also when it is added in the app (`shrinkPicture` in
+  `industry/ItemImage.tsx` saves it as WebP with its transparency; every place that shows an item's picture flat puts
+  white behind it). The stored picture never changes. White goods photographed on pure white look best with a light grey
+  line or shadow around them, or saved with a transparent background.
+- A product too dark to be seen on a dark tile (`lostInTheDark`: most of its outline) stands before a lighter panel in
+  the dark theme (`.pos-stand.cut.dark`, `--stand-back`).
+- `industry/standing-pictures.ts` makes each picture once per visit, only for tiles on screen, one at a time and only
+  when the browser is free, and keeps the last 240 by item, picture date and size. They are `data:` addresses: the app's
+  security policy (`img-src 'self' data:`) shows no `blob:` ones, and it stays that way.
+- `industry/till-pictures.ts` has the switch and the leaning: only with a mouse, only where motion is welcome
+  (`prefers-reduced-motion`), and not when graphics acceleration is off.
+
+Switched off, the pictures are flat, as they were.

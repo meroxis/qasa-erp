@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useState } from 'react';
-import { APP_VERSION, type Lang } from '@qasa/core';
+import { APP_VERSION, compareVersions, isVersion, type Lang } from '@qasa/core';
 import { Modal } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { pickNotes } from './release-notes.ts';
 import { NOTES_BOX, NotesBlocks } from './UpdateBanner.tsx';
 import { upd } from './updates.ts';
+
+export { compareVersions };
 
 /**
  * "What's new in <version>" (1.1): once, the first time the Windows app opens after an update (never after a fresh
@@ -23,40 +25,8 @@ export function bundledNotes(version: string, files: Record<string, string> = BU
   return hit ? hit[1] : null;
 }
 
-/** A version as the app names it (whats-new.ts): 1.4.2, or a beta such as 1.5.0-beta.1. */
-const VERSION = /^(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:-([0-9A-Za-z.]{1,32}))?$/;
 /** The version a notes file is for, from its name (…/release-notes/1.4.2.md). */
 const NOTES_FILE = /\/(\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z.]{1,32})?)\.md$/;
-
-/** Orders two versions as releases do: 1.4.9 before 1.4.10, and a beta before its release (1.5.0-beta.2 before 1.5.0). */
-export function compareVersions(a: string, b: string): number {
-  const x = VERSION.exec(a);
-  const y = VERSION.exec(b);
-  if (!x || !y) return 0;
-  for (let i = 1; i <= 3; i++) {
-    const d = Number(x[i]) - Number(y[i]);
-    if (d !== 0) return d;
-  }
-  const p = x[4]?.split('.') ?? [];
-  const q = y[4]?.split('.') ?? [];
-  // a release comes after its betas
-  if (!p.length || !q.length) return q.length - p.length;
-  for (let i = 0; i < Math.min(p.length, q.length); i++) {
-    const s = p[i]!;
-    const t = q[i]!;
-    if (s === t) continue;
-    const sNum = /^\d+$/.test(s);
-    const tNum = /^\d+$/.test(t);
-    if (sNum && tNum) {
-      const d = Number(s) - Number(t);
-      if (d !== 0) return d;
-      continue;
-    }
-    if (sNum !== tNum) return sNum ? -1 : 1;
-    return s < t ? -1 : 1;
-  }
-  return p.length - q.length;
-}
 
 /**
  * The versions whose notes show after an update from `previous` to `current`, newest first: every version this build
@@ -67,7 +37,7 @@ export function compareVersions(a: string, b: string): number {
  */
 export function versionsSince(previous: string, current: string, files: Record<string, string> = BUNDLED): string[] {
   const own = bundledNotes(current, files) !== null ? [current] : [];
-  if (!VERSION.test(previous) || !VERSION.test(current) || compareVersions(previous, current) >= 0) return own;
+  if (!isVersion(previous) || !isVersion(current) || compareVersions(previous, current) >= 0) return own;
   const beta = current.includes('-');
   const found = new Set<string>();
   for (const path of Object.keys(files)) {
@@ -142,24 +112,28 @@ export function WhatsNewDialog({ version, versions, onClose }: { version: string
   );
 }
 
-/** Asks the Windows app once at the start; shows the dialog when this is the first start after an update. */
-export function WhatsNewAfterUpdate() {
+/**
+ * Asks the Windows app once at the start; shows the dialog when this is the first start after an update. `onSettled`:
+ * nothing to show, or it was read and closed, so another window of the app's start may open.
+ */
+export function WhatsNewAfterUpdate({ onSettled }: { onSettled?(): void } = {}) {
   const [versions, setVersions] = useState<string[] | null>(null);
   useEffect(() => {
     const d = desktop();
-    if (!d?.whatsNew) return;
+    if (!d?.whatsNew) { onSettled?.(); return; }
     let live = true;
     d.whatsNew().then((w) => {
-      if (!live || !w?.previous || w.current !== APP_VERSION) return;
+      if (!live) return;
+      if (!w?.previous || w.current !== APP_VERSION) { onSettled?.(); return; }
       const since = versionsSince(w.previous, w.current);
       // no notes in this build for any of them: nothing to show, and nothing to ask again
-      if (!since.length) { void d.whatsNewSeen?.(); return; }
+      if (!since.length) { void d.whatsNewSeen?.(); onSettled?.(); return; }
       setVersions(since);
-    }, () => {});
+    }, () => { if (live) onSettled?.(); });
     return () => { live = false; };
   }, []);
   if (!versions) return null;
-  return <WhatsNewDialog version={APP_VERSION} versions={versions} onClose={() => { setVersions(null); void desktop()?.whatsNewSeen?.(); }} />;
+  return <WhatsNewDialog version={APP_VERSION} versions={versions} onClose={() => { setVersions(null); void desktop()?.whatsNewSeen?.(); onSettled?.(); }} />;
 }
 
 /** Settings → About: the notes of this version, again. */

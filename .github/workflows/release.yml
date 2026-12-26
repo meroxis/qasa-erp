@@ -186,6 +186,9 @@ jobs:
           update=release-files/latest.yml; if [ "$BETA" = "true" ]; then update=release-files/beta.yml; fi
           grep -Eq "^version: ${VERSION}[[:space:]]*$" "$update" || { echo "$update is not for $VERSION"; exit 1; }
           grep -q "Qasa-ERP-Setup-$VERSION.exe" "$update" || { echo "$update does not name Qasa-ERP-Setup-$VERSION.exe"; exit 1; }
+          # the rule that asks older copies to update, when this release has one (docs/releasing.md, "Requiring an
+          # update"): the script reads and checks update-rule.json itself, so its value never reaches this shell
+          if [ "$BETA" != "true" ]; then node apps/desktop/update-rule.mjs "$update"; fi
           notes="apps/desktop/release-notes/$VERSION.md"
           if [ -f "$notes" ]; then cp "$notes" release-files/release-notes.md; fi
           (cd release-files && sha256sum * > SHA256SUMS)

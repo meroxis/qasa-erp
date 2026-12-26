@@ -27,6 +27,17 @@ export function deviceBases(here: { origin: string; pathname: string; hostname: 
   return network.addresses.map((a) => `https://${a.includes(':') ? `[${a}]` : a}${network.port === 443 ? '' : `:${network.port}`}/`);
 }
 
+/**
+ * 2.0.3: the addresses a tablet facing the customer opens for the customer screen (it asks there for the till's code,
+ * which is never in the address). None while this page is served to this PC only and the office network is off: this
+ * PC's own address opens nothing on a tablet. `office`: they are the office network's, with its own certificate.
+ */
+export function customerScreenLinks(here: Parameters<typeof deviceBases>[0], network: Parameters<typeof deviceBases>[1]): { links: string[]; office: boolean } {
+  const local = /^(127\.|localhost$|\[::1\]$)/.test(here.hostname);
+  const reachable = !local || (!!network?.on && network.addresses.length > 0);
+  return { links: reachable ? deviceBases(here, network).map((base) => `${base}#/customer-display`) : [], office: local && reachable };
+}
+
 /** 2.0.0: without the plan, what the page does and how to get it (LockedFeature), not its tabs over an empty page. */
 export function PriceCheckers() {
   const { plan } = useData();

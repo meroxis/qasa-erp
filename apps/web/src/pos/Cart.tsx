@@ -10,7 +10,7 @@ import { lineKey, lineTotal, type CartLine } from './shared.ts';
 
 /**
  * The cart (2.0): one row per line, the newest at the bottom and scrolled into view; a line just scanned flashes. Each
- * row: the name (two lines; a tap reads it all), the price (a tap changes it, when the cashier may), the unit chip,
+ * row: its number (2.0.3, the same as on the receipt), the name (two lines; a tap reads it all), the price (a tap changes it, when the cashier may), the unit chip,
  * the batch and the prescription tick where they apply, big − and + for the quantity, the line's amount, and under it
  * in green the offer it gets.
  */
@@ -50,6 +50,7 @@ export const CartLines = memo(function CartLines({ cart, currency, warehouseId, 
         const offer = offerByLine[i + 1] ?? 0;
         return (
           <div key={key} data-line={key} className={'pos-line' + (flash === key ? ' pos-line-flash' : '')}>
+            <span className="pos-line-n num">{i18n.int(i + 1)}</span>
             <div className="pos-line-name">
               <CartName name={i18n.name(l.item.name)} />
               <span className="pos-line-meta">

@@ -6,19 +6,21 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, safeStorage, screen, session, shell, utilityProcess, type MenuItemConstructorOptions, type UtilityProcess } from 'electron';
 import { chosenDevice, listScalePorts, pickScalePort, readChosenPort, serialAllowed, writeChosenPort, type SerialPortChoice } from './serial-scale.ts';
 import electronUpdater from 'electron-updater';
-import { channelOf, notesText, updaterOptions, type UpdateChannel, type UpdateState } from './updates-logic.ts';
+import { channelOf, notesText, requiredUpdate, updaterOptions, type UpdateChannel, type UpdateState } from './updates-logic.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { Bridge } from './bridge.ts';
 import { confirmWithHello, resetWithWindows, windowsAccount, windowsIdentity, type ResetAnswer } from './windows-confirm.ts';
+import { sharedDataDirs } from './shared-data.ts';
 import { companyDirOf, damagedFileChoices, isCompanyId, MAIN_COMPANY, readRegistry, writeRegistry, type DamagedChoice } from './companies.ts';
 import { guideUrl, isGuideUrl } from '@qasa/core';
 import { isAllowedExternal, refusedForLog } from './external-links.ts';
 import { isLang, text, type Lang, type TextKey } from './texts.ts';
 import { openNotices } from './notices.ts';
 import { booksBefore, markSeen, startVersion, type WhatsNew } from './whats-new.ts';
+import { databaseReason } from './database-reason.ts';
 import { closeFlow, noteCloseFailure, readCloseAsk, saveCloseAsk, takeCloseFailure, type AskChoice } from './close-backup.ts';
 import { printingHandlers } from './printing.ts';
 import { cachedPrinters, powershellPath, readWindowsPrinters } from './printer-info.ts';
@@ -158,17 +160,6 @@ function secretsKey(): string | null {
   }
 }
 
-/** The reason a server database didn't open, in words for the dialog. */
-function databaseReason(code: string): string {
-  if (/^(ECONN|ETIMEDOUT|EHOST|ENET|ENOTFOUND|EAI_AGAIN|EPIPE|PROTOCOL_|database_timeout|database_worker_failed|ER_SERVER_SHUTDOWN|ER_CON_COUNT|ER_TOO_MANY|ER_NET_)/.test(code)) return t('dbWhyUnavailable');
-  if (/^(ER_ACCESS_DENIED|ER_DBACCESS_DENIED|ER_BAD_DB|ER_HOST_NOT_PRIVILEGED|ER_HOST_IS_BLOCKED)/.test(code)) return t('dbWhyLogin');
-  if (code === 'database_in_use') return t('dbWhyInUse');
-  if (/CERT|SSL|TLS|SIGNATURE|LEAF/.test(code)) return t('dbWhyCertificate');
-  if (code === 'password_unreadable') return t('dbWhyPassword');
-  if (code === 'config_unreadable') return t('dbWhyConfig');
-  return t('dbWhyOther', { code });
-}
-
 /**
  * (Pro) The company's MariaDB/MySQL server can't be used: the admin can try again, quit, or go back to the company
  * file kept aside when the company moved. The server process does what is chosen.
@@ -177,13 +168,13 @@ async function databaseProblem(problem: { code: string; host: string; database: 
   for (;;) {
     const buttons = [t('tryAgain'), ...(problem.localCopy ? [t('dbUseLocalCopy')] : []), t('quit')];
     const { response } = await dialog.showMessageBox({
-      type: 'warning', title: 'Qasa ERP', message: t('dbServerProblem', { host: problem.host, database: problem.database }),
-      detail: databaseReason(problem.code), buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true
+      type: 'warning', title: 'Qasa ERP', message: rtlLines(t('dbServerProblem', { host: problem.host, database: problem.database })),
+      detail: rtlLines(databaseReason(lang, problem.code)), buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true
     });
     if (response === 0) return 'retry';
     if (problem.localCopy && response === 1) {
       const sure = await dialog.showMessageBox({
-        type: 'warning', title: 'Qasa ERP', message: t('dbLocalCopyConfirm', { date: problem.localCopy.since.slice(0, 10) }),
+        type: 'warning', title: 'Qasa ERP', message: rtlLines(t('dbLocalCopyConfirm', { date: problem.localCopy.since.slice(0, 10) })),
         buttons: [t('dbUseLocalCopy'), t('cancel')], defaultId: 1, cancelId: 1, noLink: true
       });
       if (sure.response !== 0) continue;
@@ -288,6 +279,33 @@ function localDataDir(): string | undefined {
   return local ? join(local, 'Qasa ERP') : undefined;
 }
 
+/** A start longer than this says so (the books of a big shop being updated for a new version). */
+const SLOW_START_MS = 12_000;
+
+/**
+ * Nothing is on the screen until the books are open. When that takes long, a small box says what the PC is doing; it
+ * closes by itself once the books are open (`end`), and makes way for another box about them (`pause`, then `resume`
+ * when the answer is to try again). Its OK only closes it.
+ */
+function slowStartNotice(): { pause: () => void; resume: () => void; end: () => void } {
+  let stop: (() => void) | null = null;
+  let ended = false;
+  const pause = () => { stop?.(); stop = null; };
+  const resume = () => {
+    if (ended || stop) return;
+    const over = new AbortController();
+    const timer = setTimeout(() => {
+      log('the books take long to open (an update?)');
+      void dialog.showMessageBox({
+        type: 'info', title: 'Qasa ERP', message: rtlLines(t('openingBooks')), detail: rtlLines(t('openingBooksDetail')), buttons: [t('ok')], noLink: true, signal: over.signal
+      }).catch(() => {});
+    }, SLOW_START_MS);
+    stop = () => { clearTimeout(timer); over.abort(); };
+  };
+  resume();
+  return { pause, resume, end: () => { ended = true; pause(); } };
+}
+
 async function startServer(): Promise<string> {
   childEnding = false;
   companyId = readRegistry(app.getPath('userData')).current;
@@ -295,10 +313,17 @@ async function startServer(): Promise<string> {
   child = proc;
   const link = new Bridge({ postMessage: (m) => proc.postMessage(m), listen: (fn) => proc.on('message', fn) });
   bridge = link;
+  const notice = slowStartNotice();
+  const about = <A, R>(ask: (asked: A) => Promise<R>) => (async (asked: A) => {
+    notice.pause();
+    const answer = await ask(asked);
+    notice.resume();
+    return answer;
+  }) as never;
   link
-    .handle('dbProblem', ((problem: Parameters<typeof databaseProblem>[0]) => databaseProblem(problem)) as never)
-    .handle('newerBooks', ((details: unknown) => refuseNewerBooks(details)) as never)
-    .handle('dbDamaged', ((problem: { main?: unknown; reason?: unknown; cause?: unknown }) => companyFileDamaged(problem ?? {})) as never)
+    .handle('dbProblem', about(databaseProblem))
+    .handle('newerBooks', about(refuseNewerBooks))
+    .handle('dbDamaged', about((problem: { main?: unknown; reason?: unknown; cause?: unknown }) => companyFileDamaged(problem ?? {})))
     .handle('chooseFolder', (async () => {
       const options = { title: t('backupFolder'), properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[] };
       const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
@@ -333,6 +358,7 @@ async function startServer(): Promise<string> {
       })());
     }) as never);
   proc.on('exit', (code) => {
+    notice.end();
     link.close();
     log(`server process ended (${code})`);
     // a process already replaced (another company opened): its end was expected
@@ -341,10 +367,14 @@ async function startServer(): Promise<string> {
     bridge = null;
     if (!childEnding && win) void serverGone(code);
   });
-  return link.call<string>('init', [{
-    userDataDir: app.getPath('userData'), documentsDir: app.getPath('documents'), localBackupDir: localBackupDir(), localDataDir: localDataDir(), appVersion: app.getVersion(), sessionKey: SESSION_KEY,
-    secretsKey: secretsKey(), resourcesPath: process.resourcesPath, fromStore: FROM_STORE, companyId
-  }], { timeoutMs: 0 });
+  try {
+    return await link.call<string>('init', [{
+      userDataDir: app.getPath('userData'), documentsDir: app.getPath('documents'), localBackupDir: localBackupDir(), localDataDir: localDataDir(), sharedDataDirs: sharedDataDirs(), appVersion: app.getVersion(), sessionKey: SESSION_KEY,
+      secretsKey: secretsKey(), resourcesPath: process.resourcesPath, fromStore: FROM_STORE, companyId
+    }], { timeoutMs: 0 });
+  } finally {
+    notice.end();
+  }
 }
 
 /**
@@ -1235,6 +1265,7 @@ async function createWindow(url: string): Promise<void> {
 // The app window shows a calm banner (found → downloading → ready, with "Restart to update", "Later" and "What's new")
 // and Settings → Updates (check now, join the beta). Nothing restarts by itself: an update downloaded in the background
 // installs when the person clicks Restart, or when the app quits; the server process closes the company file first.
+// A release that asks older copies to update (requiredUpdate) only takes "Later" off the banner.
 
 const updatesFile = () => join(app.getPath('userData'), 'updates.json');
 let updateState: UpdateState = {
@@ -1285,7 +1316,7 @@ function setupUpdates(): void {
   });
   autoUpdater.on('update-available', (info) => {
     log('update available:', info.version);
-    setUpdateState({ status: 'downloading', version: info.version, percent: 0, notes: notesText(info.releaseNotes), lastChecked: new Date().toISOString() });
+    setUpdateState({ status: 'downloading', version: info.version, percent: 0, notes: notesText(info.releaseNotes), lastChecked: new Date().toISOString(), required: requiredUpdate(info, app.getVersion()) });
   });
   autoUpdater.on('download-progress', (progress) => {
     setUpdateState({ status: 'downloading', percent: Math.max(0, Math.min(100, Math.round(progress.percent))) });
@@ -1293,7 +1324,7 @@ function setupUpdates(): void {
   autoUpdater.on('update-not-available', () => {
     if (manualCheck && win) void dialog.showMessageBox(win, { type: 'info', title: 'Qasa ERP', message: t('upToDate', { v: app.getVersion() }), buttons: [t('ok')] });
     manualCheck = false;
-    if (updateState.status !== 'ready') setUpdateState({ status: 'none', lastChecked: new Date().toISOString() });
+    if (updateState.status !== 'ready') setUpdateState({ status: 'none', lastChecked: new Date().toISOString(), required: false });
   });
   autoUpdater.on('error', (error) => {
     log('update check failed:', error?.message ?? error);
@@ -1306,7 +1337,7 @@ function setupUpdates(): void {
     log('update downloaded:', info.version);
     manualCheck = false;
     // no dialog: the banner offers "Restart to update"; otherwise it installs when the app quits
-    setUpdateState({ status: 'ready', version: info.version, percent: 100, notes: notesText(info.releaseNotes) ?? updateState.notes, lastChecked: new Date().toISOString() });
+    setUpdateState({ status: 'ready', version: info.version, percent: 100, notes: notesText(info.releaseNotes) ?? updateState.notes, lastChecked: new Date().toISOString(), required: requiredUpdate(info, app.getVersion()) });
   });
 
   setTimeout(() => checkForUpdates(false), 15_000);
@@ -1332,9 +1363,33 @@ function checkForUpdates(manual: boolean): void {
   autoUpdater.checkForUpdates().catch(() => { /* reported by the 'error' event */ });
 }
 
-/** "Restart to update": only on the person's click. The server process closes the company file first. */
+/**
+ * Other PCs at work on this company file over the office network stop when it closes for the update: the same question
+ * as when closing the app (before-quit, below). Not on a PC connected to an office server; a count that fails is none.
+ */
+function confirmUpdateWithOthers(): Promise<boolean> {
+  const link = bridge;
+  return confirmCloseWithOthers({
+    allowed: !remote && !sessionEnding && !!link,
+    count: () => link!.call<number>('connectedPcs', [], { timeoutMs: 3000 }),
+    ask: async (n) => {
+      const options: Electron.MessageBoxOptions = {
+        type: 'warning', title: 'Qasa ERP', message: rtlLines(stillConnectedText(lang, n)), detail: rtlLines(t('officeStillConnectedDetail')),
+        buttons: [t('closeAskCloseAnyway'), t('cancel')], defaultId: 1, cancelId: 1, noLink: true
+      };
+      const { response } = await (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+      return response === 0;
+    }
+  }).catch(() => true);
+}
+
+/**
+ * "Restart to update": only on the person's click. The server process closes the company file first. When the person
+ * lets the other PCs finish, nothing stops: the update stays ready, for later or for when the app quits.
+ */
 async function installUpdate(): Promise<void> {
   if (updateState.status !== 'ready') return;
+  if (!(await confirmUpdateWithOthers())) return log('the update waits: other PCs are at work on this company file');
   log('installing update', updateState.version);
   await stopServer();
   autoUpdater.quitAndInstall();

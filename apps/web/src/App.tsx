@@ -7,15 +7,21 @@ import { closedPageAddress, href, useRoute } from './router.ts';
 import { Home } from './pages/Home.tsx';
 import type { EntryStatus } from '@qasa/core';
 import { PasswordModal, SignIn, Users } from './pages/Users.tsx';
+import { SupervisorPinModal } from './pos/SupervisorPin.tsx';
+import { may } from './may.ts';
 import { SupportButton } from './industry/SupportButton.tsx';
 import { BranchSwitcher } from './industry/BranchSwitcher.tsx';
 import { BRANCH_EVENT } from './industry/branches-api.ts';
 import { BUSINESS_FEATURE, lowestPlanWith } from '@qasa/core';
-import { ADMIN_PAGES, canSee, COMPANY_BOOK_PAGES, navLabel, pageOpen, NO_BOOKS_PAGES, FAVOURITES_EVENT, firstClickOnly, GROUP_GLOW_MS, seesCompanyBooks, favourites, findPage, NAV, navCollapsed, openGroups, openGroupsWith, revealTop, setNavCollapsed, setOpenGroups, toggledGroup, type NavItem, type NavViewer } from './nav.ts';
+import { ADMIN_PAGES, canSee, COMPANY_BOOK_PAGES, navLabel, pageOpen, NO_BOOKS_PAGES, FAVOURITES_EVENT, firstClickOnly, GROUP_GLOW_MS, seesCompanyBooks, favourites, findPage, NAV, navCollapsed, openGroups, openGroupsWith, pageTone, revealTop, setNavCollapsed, setOpenGroups, toggledGroup, type NavItem, type NavViewer } from './nav.ts';
+import { groupTone } from './tones.ts';
 import { CommandPalette } from './industry/CommandPalette.tsx';
 import { Tour, TOUR_EVENT, tourDone } from './industry/Tour.tsx';
 import { UpdateBanner } from './industry/UpdateBanner.tsx';
-import { CompanyViewOnlyBanner } from './industry/CompanyViewOnly.tsx';
+import { RequiredUpdatePopup } from './industry/RequiredUpdate.tsx';
+import { TillRoleNotice } from './industry/TillRole.tsx';
+import { CompanyViewOnlyBanner, FirstBusinessQuestion } from './industry/CompanyViewOnly.tsx';
+import { FreeRegistrationBar, FreeRegistrationPopup } from './industry/FreeRegistration.tsx';
 import { WhatsNewAfterUpdate } from './industry/WhatsNew.tsx';
 import { RemoteSupportFromMenu } from './industry/RemoteSupport.tsx';
 import { BackupNoticeBar } from './industry/BackupNotice.tsx';
@@ -198,6 +204,7 @@ export function App() {
   /** null while loading; with sign-in on and nobody signed in, the sign-in page shows instead of the app */
   const [me, setMe] = useState<Me | null>(null);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [settingPin, setSettingPin] = useState(false);
   const [online, setOnline] = useState(true);
   // 1.4: on this PC, or on the office PC this one is connected to: the status line and the backup hints say which
   const dataPlace = useDataPlace();
@@ -250,6 +257,10 @@ export function App() {
     if (tourReady && (routePage === '' || routePage === 'home') && !tourDone(favUser)) setTouring(true);
     // only when the company becomes ready or the person changes, not on every page
   }, [tourReady, favUser]);
+  // one window at a time as the app starts: What's new after an update, the first question, the tour, and only then another
+  const [newsSettled, setNewsSettled] = useState(false);
+  const [tillRoleOpen, setTillRoleOpen] = useState(false);
+  const startWindowsDone = tourReady && newsSettled && !touring && !((routePage === '' || routePage === 'home') && !tourDone(favUser));
   // the page reloads its data when the branch picked in the topbar changes
   const [branchKey, setBranchKey] = useState(0);
   useEffect(() => {
@@ -335,19 +346,29 @@ export function App() {
     window.addEventListener(SIGNED_OUT_EVENT, signedOut);
     return () => window.removeEventListener(SIGNED_OUT_EVENT, signedOut);
   }, [reloadMe]);
+  // Someone who sells but has no till is asked for again as each page opens: an admin may be giving it to them right now
+  // (TillRole.tsx, or Users), and it must reach the screen they already have open.
+  const mine = me?.user?.permissions;
+  const noTillYet = !!mine && mine.includes('sales') && !mine.includes('pos') && !mine.includes('admin');
+  const openRoute = route.join('/');
+  useEffect(() => {
+    if (noTillYet) void reloadMe();
+  }, [noTillYet, openRoute, reloadMe]);
 
   // 1.2: on a PC connected to an office server, what the till and the receipts kept while the server could not be
   // reached is sent again, as the person who made it (industry/outbox.ts); elsewhere there is no outbox
   const meRef = useRef(me);
   meRef.current = me;
   const [outboxOn, setOutboxOn] = useState(false);
+  // whether it is known by now what waits here (a window that offers to restart the app opens only then)
+  const [outboxRead, setOutboxRead] = useState(false);
   useEffect(() => {
     setOutboxUser(() => {
       const m = meRef.current;
       return m?.user ? { id: m.user.id, name: m.user.name, admin: m.user.permissions.includes('admin') } : null;
     });
     if (import.meta.env.MODE === 'demo') return;
-    void startOutbox().then((box) => setOutboxOn(!!box), () => {});
+    void startOutbox().then((box) => { setOutboxOn(!!box); return box?.refresh(); }).catch(() => {}).finally(() => setOutboxRead(true));
   }, []);
 
   // the books load once someone is in (the owner, without sign-in)
@@ -900,7 +921,7 @@ export function App() {
     if (item.path === undefined) {
       return (
         <button key={item.key} type="button" className="nav-item" disabled title={t(navLabel(item, viewer))}>
-          <Icon name={item.icon} /><span>{t(navLabel(item, viewer))}</span><span className="soon">{t('soon')}</span>
+          <Icon name={item.icon} tone={pageTone(item.key)} /><span>{t(navLabel(item, viewer))}</span><span className="soon">{t('soon')}</span>
         </button>
       );
     }
@@ -909,7 +930,7 @@ export function App() {
     const locked = !!feature && !!plan && !plan.features.includes(feature);
     return (
       <a key={extra + item.key} className={'nav-item' + (active ? ' active' : '')} href={href(item.path)} aria-current={active ? 'page' : undefined} title={t(navLabel(item, viewer))}>
-        <Icon name={item.icon} /><span>{t(navLabel(item, viewer))}</span>{locked && !railed && <span className="soon">{t(`plan_${lowestPlanWith(feature)}`)}</span>}
+        <Icon name={item.icon} tone={pageTone(item.key)} /><span>{t(navLabel(item, viewer))}</span>{locked && !railed && <span className="soon">{t(`plan_${lowestPlanWith(feature)}`)}</span>}
       </a>
     );
   }
@@ -970,7 +991,7 @@ export function App() {
                     <div key={g.group} data-group={g.group} className={'nav-section' + (open ? ' open' : '') + (!railed && justOpened === g.group ? ' just-opened' : '')}>
                       {!railed && (
                         <button type="button" className="nav-group nav-group-btn" aria-expanded={open} aria-controls={id} title={t(g.group)} onClick={() => toggleGroup(g.group)}>
-                          <Icon name={g.icon} />
+                          <Icon name={g.icon} tone={groupTone(g.group)} />
                           <span>{t(g.group)}</span>
                           <Icon name="chevronDown" size={16} className="nav-chevron" />
                         </button>
@@ -1012,19 +1033,38 @@ export function App() {
                   admin={isAdmin}
                   signInRequired={me.signInRequired}
                   onChangePassword={() => setChangingPassword(true)}
+                  onSetPin={!isAdmin && may(me.user?.permissions, 'ownPin') ? () => setSettingPin(true) : undefined}
                   onSignOut={() => void signOut()}
                 />
               </header>
               {changingPassword && <PasswordModal needsCurrent onClose={() => setChangingPassword(false)} />}
+              {settingPin && <SupervisorPinModal onClose={() => setSettingPin(false)} />}
               {searching && <CommandPalette viewer={viewer} onClose={() => setSearching(false)} />}
               {touring && settings && settings.businessTypes !== null && <Tour user={favUser} businessTypes={settings.businessTypes} office={dataPlace?.kind === 'office'} onClose={() => setTouring(false)} />}
               {/* the first time an admin opens the company: what does it do? (decides the menu; changed later under System) */}
-              {isAdmin && settings && settings.businessTypes === null && import.meta.env.MODE !== 'demo' && (
-                <div className="biz-screen" role="dialog" aria-modal="true" aria-labelledby="biz-title"><Suspense fallback={<PageLoading />}><BusinessTypeChooser first /></Suspense></div>
+              {import.meta.env.MODE !== 'demo' && (
+                <FirstBusinessQuestion admin={isAdmin} businessTypes={settings?.businessTypes} plan={plan}>
+                  <div className="biz-screen" role="dialog" aria-modal="true" aria-labelledby="biz-title"><Suspense fallback={<PageLoading />}><BusinessTypeChooser first /></Suspense></div>
+                </FirstBusinessQuestion>
               )}
-              <UpdateBanner />
+              <UpdateBanner page={page ?? ''} />
               <CompanyViewOnlyBanner plan={plan?.plan} />
-              <WhatsNewAfterUpdate />
+              {/* the Free plan's registration of this PC: one bar at most, and none where the company limit's bar shows */}
+              {import.meta.env.MODE !== 'demo' && <FreeRegistrationBar admin={isAdmin} page={page ?? ''} />}
+              <WhatsNewAfterUpdate onSettled={() => setNewsSettled(true)} />
+              {/* a copy that has to be updated: a window too, once a day. The same registration note as a window: once at
+                  first and on the last 3 days. Between them, after an update from 1.5.1 or older: who still needs the till. None
+                  over the till, and never two on one page, in this order */}
+              {import.meta.env.MODE !== 'demo' && (
+                <RequiredUpdatePopup page={page ?? ''} route={route.join('/')} ready={startWindowsDone && outboxRead}>
+                  {(free) => (
+                    <>
+                      <TillRoleNotice admin={isAdmin} page={page ?? ''} route={route.join('/')} ready={free} onOpenChange={setTillRoleOpen} />
+                      <FreeRegistrationPopup admin={isAdmin} page={page ?? ''} route={route.join('/')} ready={free && !tillRoleOpen} />
+                    </>
+                  )}
+                </RequiredUpdatePopup>
+              )}
               <RemoteSupportFromMenu />
               <PrintNotices />
               <main className="content">
@@ -1113,13 +1153,15 @@ function useNarrow(): boolean {
 }
 
 /** The person at the top of the window: who is working, their plan, and their own settings. */
-function UserMenu({ name, role, plan, admin, signInRequired, onChangePassword, onSignOut }: {
+function UserMenu({ name, role, plan, admin, signInRequired, onChangePassword, onSetPin, onSignOut }: {
   name: string;
   role: string;
   plan: { label: string; paid: boolean } | null;
   admin: boolean;
   signInRequired: boolean;
   onChangePassword(): void;
+  /** 2.0.3: a till supervisor who is not an admin sets their own PIN from here (an admin has it in Settings → Tills) */
+  onSetPin?: (() => void) | undefined;
   onSignOut(): void;
 }) {
   const { t } = useI18n();
@@ -1166,6 +1208,7 @@ function UserMenu({ name, role, plan, admin, signInRequired, onChangePassword, o
           {admin && <a className="menu-item" href={href('plans')} onClick={close}><Icon name="star" size={16} />{t('planLicense')}</a>}
           {admin && canSwitchCompanies() && <a className="menu-item" href={href('companies')} onClick={close}><Icon name="building" size={16} />{t('co_menu')}</a>}
           {signInRequired && <button type="button" className="menu-item" onClick={() => { close(); button.current?.focus(); onChangePassword(); }}><Icon name="key" size={16} />{t('changePassword')}</button>}
+          {signInRequired && onSetPin && <button type="button" className="menu-item" data-action="own-pin" onClick={() => { close(); button.current?.focus(); onSetPin(); }}><Icon name="key" size={16} />{t('tu_myPin')}</button>}
           {signInRequired && (
             <>
               <div className="menu-sep" />

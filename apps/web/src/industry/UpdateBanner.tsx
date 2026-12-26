@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Modal } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { blocks, pickNotes, type Inline } from './release-notes.ts';
-import { desktopUpdates, upd, useUpdates } from './updates.ts';
+import { RequiredUpdateBar } from './RequiredUpdate.tsx';
+import { firmUpdate, upd, useInstall, useUpdatesAsked } from './updates.ts';
 
 /** "Later" hides the bar for this version until the app is started again (the update still installs on quit). */
 const HIDDEN_KEY = 'qasa.updateHidden';
@@ -40,13 +41,17 @@ export function ReleaseNotes({ text }: { text: string }) {
 /**
  * A calm bar at the top of the window while an update downloads and once it is ready: "Restart to update", "What's
  * new", "Later". It never restarts by itself, never takes the focus, and isn't printed. Windows app only.
+ * A copy that has to be updated gets the bar without "Later" in its place (RequiredUpdate.tsx).
  */
-export function UpdateBanner() {
+export function UpdateBanner({ page = '' }: { page?: string }) {
   const { lang } = useI18n();
-  const state = useUpdates();
+  const updates = useUpdatesAsked();
+  const { state } = updates;
   const [hidden, setHidden] = useState<string | null>(hiddenFor);
   const [notesOpen, setNotesOpen] = useState(false);
-  const [installing, setInstalling] = useState(false);
+  const { installing, install } = useInstall();
+  const firm = firmUpdate(updates);
+  if (firm) return <RequiredUpdateBar firm={firm} page={page} />;
   if (!state || state.fromStore || !state.version) return null;
   if (state.status !== 'downloading' && state.status !== 'ready') return null;
   const key = `${state.version}:${state.status}`;
@@ -56,10 +61,6 @@ export function UpdateBanner() {
     setHidden(key);
   };
   const ready = state.status === 'ready';
-  const install = () => {
-    setInstalling(true);
-    desktopUpdates()?.install().catch(() => setInstalling(false));
-  };
   return (
     <div className="no-print" role="status" aria-live="polite"
       style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '8px 14px', background: ready ? 'var(--info-bg)' : 'var(--layer)', borderBlockEnd: '1px solid var(--line)', fontSize: 'var(--fs-small)', color: 'var(--ink)' }}>
@@ -77,7 +78,7 @@ export function UpdateBanner() {
       )}
       <span style={{ flex: 1 }} />
       {state.notes && <button type="button" className="btn subtle" onClick={() => setNotesOpen(true)}>{upd(lang, 'up_whatsNew')}</button>}
-      {ready && <button type="button" className="btn primary" disabled={installing} onClick={install}>{upd(lang, 'up_restart')}</button>}
+      {ready && <button type="button" className="btn primary" disabled={installing} onClick={() => void install()}>{upd(lang, 'up_restart')}</button>}
       {!installing && (
         <button type="button" className="btn subtle" onClick={hide} title={ready ? upd(lang, 'up_laterHelp') : undefined}>
           {ready ? upd(lang, 'up_later') : upd(lang, 'up_dismiss')}
@@ -87,7 +88,7 @@ export function UpdateBanner() {
         <Modal title={upd(lang, 'up_whatsNewTitle', { v: state.version })} onClose={() => setNotesOpen(false)}>
           {state.notes ? <ReleaseNotes text={state.notes} /> : <p>{upd(lang, 'up_noNotes')}</p>}
           <div className="actions" style={{ marginBlockStart: 12 }}>
-            {ready && <button type="button" className="btn primary" disabled={installing} onClick={install}>{upd(lang, 'up_restart')}</button>}
+            {ready && <button type="button" className="btn primary" disabled={installing} onClick={() => void install()}>{upd(lang, 'up_restart')}</button>}
             <button type="button" className="btn" onClick={() => setNotesOpen(false)}>{upd(lang, 'up_close')}</button>
           </div>
         </Modal>

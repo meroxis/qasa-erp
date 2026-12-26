@@ -15,9 +15,9 @@ export const LEGAL_TEXT = {
     'تایبەتمەندییە پارەدارەکان (Starter، Pro و Business) و مۆدیولی مۆڵەت موڵکی Meroxisن، کۆدی سەرچاوەیان کراوە نییە، و ڕێککەوتنی مۆڵەت (EULA) دەیانگرێتەوە.'
   ],
   lg_privacyNote: [
-    'دفاتر شركتك تبقى على حواسيبك ولا تصل إلى Meroxis.',
-    'Your company’s books stay on your computers and never reach Meroxis.',
-    'دەفتەرەکانی کۆمپانیاکەت لەسەر کۆمپیوتەرەکانت دەمێننەوە و ناگەنە Meroxis.'
+    'تُحفظ دفاترك على حواسيبك أو على خادم قاعدة البيانات الخاص بك، ولا تستطيع Meroxis قراءتها.',
+    'Your books are kept on your own PCs or your own database server, and Meroxis cannot read them.',
+    'دەفتەرەکانت لەسەر کۆمپیوتەرەکانی خۆت یان سێرڤەری داتابەیسی خۆت هەڵدەگیرێن، و Meroxis ناتوانێت بیانخوێنێتەوە.'
   ],
   lg_terms: ['شروط الخدمة', 'Terms of service', 'مەرجەکانی خزمەتگوزاری'],
   lg_privacy: ['سياسة الخصوصية', 'Privacy policy', 'سیاسەتی تایبەتێتی'],

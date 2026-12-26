@@ -60,7 +60,7 @@ export function UpdateSettings() {
               : <>
                 {state.status === 'ready' && state.notes && <button type="button" className="btn subtle" onClick={() => setNotesOpen(true)}>{upd(lang, 'up_whatsNew')}</button>}
                 {state.status === 'ready'
-                  ? <button type="button" className="btn primary" onClick={() => { setBusy(true); void api.install(); }} disabled={busy}>{upd(lang, 'up_restart')}</button>
+                  ? <button type="button" className="btn primary" onClick={() => { setBusy(true); void api.install().catch(() => undefined).finally(() => setBusy(false)); }} disabled={busy}>{upd(lang, 'up_restart')}</button>
                   : <button type="button" className="btn" onClick={check} disabled={busy || state.development || state.status === 'checking' || state.status === 'downloading'}>{upd(lang, 'up_checkNow')}</button>}
               </>}
           </div>

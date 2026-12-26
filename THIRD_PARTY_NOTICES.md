@@ -19,16 +19,22 @@ the product pictures under the Creative Commons Attribution-ShareAlike licence
 (https://creativecommons.org/licenses/by-sa/3.0/). The app keeps the source of each such picture and shows the credit
 "Images: Open Food Facts contributors, CC BY-SA" where the pictures are shown to the public. Pictures of packaging may
 show trademarks and designs that belong to their owners. Nothing of these databases ships with the app.
+Free picture libraries: when a company switches on "Search for item pictures by name", pictures come from Wikimedia Commons
+(https://commons.wikimedia.org) and Openverse (https://openverse.org), only those in the public domain or under CC0
+(https://creativecommons.org/publicdomain/zero/1.0/) or CC BY (https://creativecommons.org/licenses/by/4.0/ and its
+earlier versions). The app keeps the author, the licence and the page of each such picture and names the author and the
+licence where the pictures are shown to the public. The app uses Openverse but is not endorsed or certified by Openverse.
+Nothing of these libraries ships with the app.
 The Node.js runtime and Chromium are part of Electron — MIT and BSD-style licences; SQLite (built into Node.js) is in
 the public domain.
 
 ## Licences of the shipped components
 
-- MIT: 83
+- MIT: 82
 - MIT OR Apache-2.0: 40
 - Apache-2.0 OR MIT: 9
 - BSD-3-Clause: 7
-- ISC: 6
+- ISC: 5
 - OFL-1.1: 3
 - MIT/Apache-2.0: 2
 - Unlicense OR MIT: 2
@@ -90,7 +96,7 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | @fontsource/ibm-plex-sans | 5.3.0 | OFL-1.1 | shipped |
 | @fontsource/noto-kufi-arabic | 5.3.0 | OFL-1.1 | shipped |
 | @fontsource/noto-sans-arabic | 5.3.0 | OFL-1.1 | shipped |
-| @isaacs/fs-minipass | 4.0.1 | ISC | build only |
+| @isaacs/nonrecursive-glob-match | 1.1.0 | BlueOak-1.0.0 | build only |
 | @jridgewell/resolve-uri | 3.1.2 | MIT | build only |
 | @jridgewell/sourcemap-codec | 1.6.0 | MIT | build only |
 | @jridgewell/trace-mapping | 0.3.31 | MIT | build only |
@@ -98,27 +104,28 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | @malept/flatpak-bundler | 0.4.0 | MIT | build only |
 | @noble/hashes | 1.8.0 | MIT | build only |
 | @noble/hashes | 2.4.0 | MIT | build only |
-| @oxc-project/types | 0.156.0 | MIT | build only |
+| @oxc-project/types | 0.163.0 | MIT | build only |
 | @peculiar/asn1-schema | 2.9.5 | MIT | build only |
 | @peculiar/json-schema | 1.1.12 | MIT | build only |
 | @peculiar/utils | 2.0.3 | MIT | build only |
 | @peculiar/webcrypto | 1.7.1 | MIT | build only |
 | @pinojs/redact | 0.4.0 | MIT | shipped |
-| @rolldown/binding-android-arm-eabi | 1.2.16 | MIT | build only |
-| @rolldown/binding-android-arm64 | 1.2.16 | MIT | build only |
-| @rolldown/binding-darwin-arm64 | 1.2.16 | MIT | build only |
-| @rolldown/binding-darwin-x64 | 1.2.16 | MIT | build only |
-| @rolldown/binding-freebsd-x64 | 1.2.16 | MIT | build only |
-| @rolldown/binding-linux-arm-gnueabihf | 1.2.16 | MIT | build only |
-| @rolldown/binding-linux-arm64-gnu | 1.2.16 | MIT | build only |
-| @rolldown/binding-linux-arm64-musl | 1.2.16 | MIT | build only |
-| @rolldown/binding-linux-ppc64-gnu | 1.2.16 | MIT | build only |
-| @rolldown/binding-linux-s390x-gnu | 1.2.16 | MIT | build only |
-| @rolldown/binding-linux-x64-gnu | 1.2.16 | MIT | build only |
-| @rolldown/binding-linux-x64-musl | 1.2.16 | MIT | build only |
-| @rolldown/binding-openharmony-arm64 | 1.2.16 | MIT | build only |
-| @rolldown/binding-win32-arm64-msvc | 1.2.16 | MIT | build only |
-| @rolldown/binding-win32-x64-msvc | 1.2.16 | MIT | build only |
+| @rolldown/binding-android-arm-eabi | 1.5.1 | MIT | build only |
+| @rolldown/binding-android-arm64 | 1.5.1 | MIT | build only |
+| @rolldown/binding-darwin-arm64 | 1.5.1 | MIT | build only |
+| @rolldown/binding-darwin-x64 | 1.5.1 | MIT | build only |
+| @rolldown/binding-freebsd-x64 | 1.5.1 | MIT | build only |
+| @rolldown/binding-linux-arm-gnueabihf | 1.5.1 | MIT | build only |
+| @rolldown/binding-linux-arm64-gnu | 1.5.1 | MIT | build only |
+| @rolldown/binding-linux-arm64-musl | 1.5.1 | MIT | build only |
+| @rolldown/binding-linux-ppc64-gnu | 1.5.1 | MIT | build only |
+| @rolldown/binding-linux-s390x-gnu | 1.5.1 | MIT | build only |
+| @rolldown/binding-linux-x64-gnu | 1.5.1 | MIT | build only |
+| @rolldown/binding-linux-x64-musl | 1.5.1 | MIT | build only |
+| @rolldown/binding-openharmony-arm64 | 1.5.1 | MIT | build only |
+| @rolldown/binding-wasm32-wasi | 1.5.1 | MIT | build only |
+| @rolldown/binding-win32-arm64-msvc | 1.5.1 | MIT | build only |
+| @rolldown/binding-win32-x64-msvc | 1.5.1 | MIT | build only |
 | @rolldown/pluginutils | 1.0.1 | MIT | build only |
 | @sindresorhus/is | 4.6.0 | MIT | build only |
 | @szmarczak/http-timer | 4.0.6 | MIT | build only |
@@ -187,7 +194,7 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | boolean | 3.2.0 | MIT | build only |
 | brace-expansion | 1.1.21 | MIT | build only |
 | brace-expansion | 2.1.7 | MIT | build only |
-| brace-expansion | 5.0.12 | MIT | build only |
+| brace-expansion | 5.1.4 | MIT | build only |
 | buffer-from | 1.1.2 | MIT | build only |
 | builder-util | 26.15.3 | MIT | build only |
 | builder-util-runtime | 9.7.0 | MIT | shipped |
@@ -197,7 +204,6 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | call-bind-apply-helpers | 1.0.2 | MIT | build only |
 | chai | 6.3.0 | MIT | build only |
 | chalk | 4.1.2 | MIT | build only |
-| chownr | 3.0.0 | BlueOak-1.0.0 | build only |
 | chromium-pickle-js | 0.2.0 | MIT | build only |
 | ci-info | 4.3.1 | MIT | build only |
 | ci-info | 4.4.0 | MIT | build only |
@@ -213,7 +219,7 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | cookie | 1.1.1 | MIT | shipped |
 | core-util-is | 1.0.3 | MIT | build only |
 | cross-dirname | 0.1.0 | MIT | build only |
-| cross-spawn | 7.0.6 | MIT | build only |
+| cross-spawn | 7.1.2 | MIT | build only |
 | csstype | 3.2.3 | MIT | build only |
 | debug | 4.4.3 | MIT | shipped |
 | decompress-response | 6.0.0 | MIT | build only |
@@ -291,7 +297,7 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | has-tostringtag | 1.0.2 | MIT | build only |
 | hasown | 2.0.4 | MIT | build only |
 | hosted-git-info | 4.1.0 | ISC | build only |
-| http-cache-semantics | 4.2.0 | BSD-2-Clause | build only |
+| http-cache-semantics | 4.3.0 | BSD-2-Clause | build only |
 | http-proxy-agent | 7.0.2 | MIT | build only |
 | http2-wrapper | 1.0.3 | MIT | build only |
 | https-proxy-agent | 7.0.6 | MIT | build only |
@@ -343,16 +349,14 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | mime-types | 2.1.35 | MIT | build only |
 | mimic-response | 1.0.1 | MIT | build only |
 | mimic-response | 3.1.0 | MIT | build only |
-| minimatch | 10.2.6 | BlueOak-1.0.0 | build only |
+| minimatch | 11.0.13 | BlueOak-1.0.0 | build only |
 | minimatch | 3.1.5 | ISC | build only |
 | minimatch | 5.1.9 | ISC | build only |
-| minimatch | 9.0.9 | ISC | build only |
 | minimist | 1.2.8 | MIT | build only |
-| minipass | 7.1.3 | BlueOak-1.0.0 | build only |
-| minizlib | 3.1.0 | MIT | build only |
 | mkdirp | 0.5.6 | MIT | build only |
 | ms | 2.1.3 | MIT | shipped |
 | nanoid | 3.3.20 | MIT | build only |
+| napi-windows-process-start-time | 0.1.0 | MIT | build only |
 | node-abi | 4.35.0 | MIT | build only |
 | node-api-version | 0.2.1 | MIT | build only |
 | node-gyp | 12.4.0 | MIT | build only |
@@ -375,7 +379,7 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | pino-std-serializers | 7.1.0 | MIT | shipped |
 | pkijs | 3.4.1 | BSD-3-Clause | build only |
 | plist | 3.1.0 | MIT | build only |
-| postcss | 8.5.32 | MIT | build only |
+| postcss | 8.5.35 | MIT | build only |
 | postject | 1.0.0-alpha.6 | MIT | build only |
 | proc-log | 6.1.0 | ISC | build only |
 | process-nextick-args | 2.0.1 | MIT | build only |
@@ -406,7 +410,7 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | rfdc | 1.4.1 | MIT | shipped |
 | rimraf | 2.6.3 | ISC | build only |
 | roarr | 2.15.4 | BSD-3-Clause | build only |
-| rolldown | 1.2.16 | MIT | build only |
+| rolldown | 1.5.1 | MIT | build only |
 | safe-buffer | 5.1.2 | MIT | build only |
 | safe-regex2 | 5.1.2 | MIT | shipped |
 | safe-stable-stringify | 2.5.0 | MIT | shipped |
@@ -416,8 +420,7 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | secure-json-parse | 4.1.0 | BSD-3-Clause | shipped |
 | semver | 5.7.2 | ISC | build only |
 | semver | 6.3.1 | ISC | build only |
-| semver | 7.7.4 | ISC | shipped |
-| semver | 7.8.5 | ISC | shipped |
+| semver | 7.8.6 | ISC | shipped |
 | semver-compare | 1.0.0 | MIT | build only |
 | serialize-error | 7.0.1 | MIT | build only |
 | set-cookie-parser | 2.7.2 | MIT | shipped |
@@ -427,7 +430,7 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | simple-update-notifier | 2.0.0 | MIT | build only |
 | sonic-boom | 4.2.1 | MIT | shipped |
 | source-map | 0.6.1 | BSD-3-Clause | build only |
-| source-map-js | 1.2.2 | BSD-3-Clause | build only |
+| source-map-js | 1.3.0 | BSD-3-Clause | build only |
 | source-map-support | 0.5.21 | MIT | build only |
 | split2 | 4.2.0 | ISC | shipped |
 | sprintf-js | 1.1.3 | BSD-3-Clause | build only |
@@ -439,7 +442,7 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | strip-ansi | 6.0.1 | MIT | build only |
 | sumchecker | 3.0.1 | Apache-2.0 | build only |
 | supports-color | 7.2.0 | MIT | build only |
-| tar | 7.5.22 | BlueOak-1.0.0 | build only |
+| tar | 8.1.8 | BlueOak-1.0.0 | build only |
 | temp | 0.9.4 | MIT | build only |
 | temp-file | 3.4.0 | MIT | build only |
 | thread-stream | 4.2.0 | MIT | shipped |
@@ -465,7 +468,7 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | unzipper | 0.12.5 | MIT | build only |
 | utf8-byte-length | 1.0.5 | (WTFPL OR MIT) | build only |
 | util-deprecate | 1.0.2 | MIT | build only |
-| vite | 8.3.6 | MIT | build only |
+| vite | 8.4.4 | MIT | build only |
 | vitest | 5.1.0 | MIT | build only |
 | webcrypto-core | 1.9.2 | MIT | build only |
 | which | 2.0.2 | ISC | build only |
@@ -477,7 +480,6 @@ From `package-lock.json` (the app, the server, the web screens and the desktop s
 | xmlbuilder | 15.1.1 | MIT | build only |
 | y18n | 5.0.8 | ISC | build only |
 | yallist | 4.0.0 | ISC | build only |
-| yallist | 5.0.0 | BlueOak-1.0.0 | build only |
 | yargs | 17.7.3 | MIT | build only |
 | yargs-parser | 21.1.1 | ISC | build only |
 | yocto-queue | 0.1.0 | MIT | build only |
@@ -499,10 +501,9 @@ From `pro/package-lock.json` (official builds only).
 | is-property | 1.0.2 | MIT | shipped |
 | long | 5.3.2 | Apache-2.0 | shipped |
 | lru.min | 1.1.5 | MIT | shipped |
-| mysql2 | 3.24.4 | MIT | shipped |
-| named-placeholders | 1.1.6 | MIT | shipped |
+| mysql2 | 3.26.7 | MIT | shipped |
 | safer-buffer | 2.1.2 | MIT | shipped |
-| sql-escaper | 1.5.2 | MIT | shipped |
+| sql-escaper | 1.10.5 | MIT | shipped |
 | undici-types | 8.9.0 | MIT | shipped |
 
 ## The licence module (Rust)
@@ -2536,7 +2537,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### mysql2 3.24.4
+### mysql2 3.26.7
 
 ```text
 Copyright (c) 2016 Andrey Sidorov (sidorares@yandex.ru) and contributors
@@ -2558,32 +2559,6 @@ Copyright (c) 2016 Andrey Sidorov (sidorares@yandex.ru) and contributors
  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  THE SOFTWARE.
-```
-
-### named-placeholders 1.1.6
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2014 Andrey Sidorov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 ```
 
 ### on-exit-leak-free 2.1.2, thread-stream 4.2.0
@@ -3066,7 +3041,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### semver 7.7.4, semver 7.8.5
+### semver 7.8.6
 
 ```text
 The ISC License
@@ -3156,7 +3131,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### sql-escaper 1.5.2
+### sql-escaper 1.10.5
 
 ```text
 MIT License

@@ -2,6 +2,7 @@ import type { BusinessType } from '@qasa/core';
 import type { Permission } from './api.ts';
 import type { Key } from './i18n.ts';
 import { ACTIONS, PRO_ACTIONS, may, mayAny, routeAction, type Action } from './may.ts';
+import { groupTone, type Tone } from './tones.ts';
 
 // every action names a permission the server has
 void ({ ...ACTIONS, ...PRO_ACTIONS } satisfies Record<Action, { needs: Permission }>);
@@ -251,6 +252,16 @@ export function allPages(v: NavViewer): (NavItem & { group: Key })[] {
 export function findPage(key: string): NavItem | undefined {
   for (const g of NAV) for (const i of g.items) if (i.key === key) return i;
   return undefined;
+}
+
+/** The tone of a page: its menu group's (tones.ts), wherever its icon shows: the menu, Favourites, Home, the search. */
+export const pageTone = (key: string): Tone => groupTone(NAV.find((g) => g.items.some((i) => i.key === key))?.group);
+
+/** The tone of the page an address belongs to; undefined for an address of no menu page. */
+export function pathTone(path: string): Tone | undefined {
+  const page = path.split('/')[0] ?? '';
+  const owner = NAV.find((g) => g.items.some((i) => i.path !== undefined && (i.path === path || (i.match ?? []).includes(page))));
+  return owner && groupTone(owner.group);
 }
 
 // ——— per-person menu choices, kept on this PC ———

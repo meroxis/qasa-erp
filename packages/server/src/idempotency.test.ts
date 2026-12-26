@@ -143,6 +143,8 @@ describe('the idempotency key', () => {
     const tooMany = await post(`/api/pos/shifts/${shift.id}/sales`, teaSale(25), withKey(key));
     expect(tooMany.statusCode).toBe(400);
     expect(tooMany.json().details[0].code).toBe('stock_insufficient');
+    // 2.0.3: the refusal names the item, not the line's number alone (a kept sale is read later, away from the till)
+    expect(tooMany.json().details[0]).toMatchObject({ line: 1, itemId: teaId, item: { ar: expect.any(String), en: expect.any(String), ku: expect.any(String) } });
     expect(count('idempotency_keys')).toBe(0);
     // more stock arrives; the same sale with the same key goes through, once
     const doc = await post('/api/stock-docs', { kind: 'opening', date: '2026-01-02', warehouseId, counterAccountCode: '21', lines: [{ itemId: teaId, qtyMilli: 10_000, unitCost: 1_500 }] });

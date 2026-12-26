@@ -13,6 +13,7 @@ import type { ApiExtension } from './routes.ts';
 import { basePriceOf, resolveLines } from './item-units.ts';
 import { onceOnly } from './idempotency.ts';
 import { foldedLike, likeFolded } from './search-sql.ts';
+import { REORDER_JOINS, REORDER_LEVEL } from './reorder.ts';
 
 /**
  * Purchase orders (أوامر الشراء). An order is written to a supplier (draft → sent), then received into purchase
@@ -495,13 +496,13 @@ export interface ReorderGroup {
 export function reorderSuggestions(db: Db, warehouses: readonly string[] | null = null): ReorderGroup[] {
   const inWarehouses = warehouses ? ` AND m.warehouse_id IN (${warehouses.length ? warehouses.map(() => '?').join(', ') : 'NULL'})` : '';
   const wp = warehouses ?? [];
-  // part_details is in every schema (SQLite and server databases alike): the reorder level of a part
+  // the reorder level as the low stock list has it (reorder.ts): the item's own, else its category's, else the parent category's
   const items = db.prepare(`
-    SELECT i.id, i.code, i.name_ar, i.name_en, i.name_ku, i.unit,
-      (SELECT COALESCE(SUM(m.qty_milli), 0) FROM stock_moves m WHERE m.item_id = i.id${inWarehouses}) AS on_hand,
-      (SELECT COUNT(*) FROM stock_moves m WHERE m.item_id = i.id${inWarehouses}) AS moves
-      , (SELECT d.reorder_milli FROM part_details d WHERE d.item_id = i.id) AS reorder
-    FROM items i WHERE i.active = 1 AND i.track_stock = 1 ORDER BY i.code`).all(...wp, ...wp) as {
+    SELECT it.id, it.code, it.name_ar, it.name_en, it.name_ku, it.unit,
+      (SELECT COALESCE(SUM(m.qty_milli), 0) FROM stock_moves m WHERE m.item_id = it.id${inWarehouses}) AS on_hand,
+      (SELECT COUNT(*) FROM stock_moves m WHERE m.item_id = it.id${inWarehouses}) AS moves,
+      ${REORDER_LEVEL} AS reorder
+    FROM items it ${REORDER_JOINS} WHERE it.active = 1 AND it.track_stock = 1 ORDER BY it.code`).all(...wp, ...wp) as {
       id: string; code: string; name_ar: string; name_en: string; name_ku: string; unit: string; on_hand: number; moves: number; reorder: number | null;
     }[];
   // still to come on open orders

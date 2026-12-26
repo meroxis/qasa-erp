@@ -46,6 +46,12 @@ code) and `npx vitest run`.
 - Entries follow preparer → checker → approver. Never bypass it. Document-made entries that belong to a feature
   are guarded in `deleteEntry` (`journal.ts`).
 - Every text in Arabic, English and Kurdish; module texts in `apps/web/src/i18n/*.ts`, spread into `D` in `i18n.ts`.
+- Colours: a screen has one main button (`.btn.primary`, green); the others are plain `.btn` (a
+  second form's Save on a settings page turns green once there is something to save in it), and what is chosen is said
+  with `aria-pressed`/`aria-checked`, not with `primary`. Icons take a soft tone from their name (`ICON_TONES` in
+  `apps/web/src/tones.ts`), menu pages from their group; give `<Icon tone>` only where the name says the wrong thing.
+  Red is for removing, returning and what is wrong. The tones are variables in `styles.css`, for light and dark;
+  `calm-look.test.tsx` works out their contrast. Printed papers use none of this.
 - Commits by meroxis <333022010+meroxis@users.noreply.github.com>. Work on branches, never main.
 
 ## Left to do at the handoff (November 2026)

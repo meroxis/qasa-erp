@@ -47,6 +47,13 @@ describe("the paper's language", () => {
     expect(paperLangFor('fr' as never, 'en')).toBe('en');
   });
 
+  it('numbers the items of a receipt 1, 2, 3 (2.0.3)', () => {
+    const line = (lineNo: number, en: string) => ({ lineNo, itemName: { ar: en, en, ku: en }, qtyMilli: 1000, unitQtyMilli: null, lineUnit: null, unitPrice: 500, amount: 500 });
+    // (by their place on the paper, whatever numbers the lines carry)
+    const html = printed({ ...sale(undefined), lines: [line(1, 'Milk'), line(3, 'Sugar')] } as unknown as InvoiceView, 'en');
+    expect(html).toMatch(/pos-r-n">1\.<\/span> Milk.*pos-r-n">2\.<\/span> Sugar/);
+  });
+
   it('prints a till receipt in the customer’s language whoever is at the till', () => {
     const ku = printed(sale('ku'), 'en');
     expect(ku).toContain('وەسڵی فرۆشتن');

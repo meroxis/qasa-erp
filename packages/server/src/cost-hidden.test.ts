@@ -74,7 +74,9 @@ const NO_RECORD = new Set(['/api/assets/depreciation/:id', '/api/assets/:id', '/
   '/api/pos/display/image/:id', '/api/pos/display/image-admin/:id', '/api/pos/gift-vouchers/lookup', '/api/pos/display/feed',
   // wholesale (1.8): a rep's route, day, van and count, an order, a customer's credit (no rep or order in this company)
   '/api/wholesale/reps/:id/route', '/api/wholesale/reps/:id/day', '/api/wholesale/reps/:id/van-moves', '/api/wholesale/reps/:id/van-count',
-  '/api/wholesale/orders/:id', '/api/wholesale/credit/:id', '/api/delivery/orders/:id']);
+  '/api/wholesale/orders/:id', '/api/wholesale/credit/:id', '/api/delivery/orders/:id',
+  // 2.0.3: a picture a library offered for an item: none was looked for here (409: it is no longer kept)
+  '/api/item-pictures/found/:id']);
 /** Routes for a price checker's device token alone (2.0): no signed-in user reaches them. */
 const DEVICE_ONLY = new Set(['/api/price-check', '/api/price-check/offers']);
 
@@ -239,6 +241,7 @@ beforeAll(async () => {
   Object.assign(QUERY, {
     '/api/reports/final-accounts': `from=${today.slice(0, 4)}-01-01&to=${today}`,
     '/api/reports/statement': 'account=1811',
+    '/api/item-pictures/scan': 'code=6260000000017',
     '/api/pos/gift-vouchers/lookup': 'code=GVNONE2345',
     '/api/pos/display/feed': 'key=' + '0'.repeat(64),
     '/api/pos/display/image/:id': 'key=' + '0'.repeat(64),
@@ -410,10 +413,12 @@ const BOOKS_ROUTES = ['/api/entries/', '/api/reports/', '/api/year-end', '/api/f
   '/api/gold/stock', '/api/gold/suppliers', '/api/gold/docs',
   // the cash delivery drivers hand over (2.0)
   '/api/delivery/handovers'];
-const ADMIN_ROUTES = ['/api/audit', '/api/auth/hello-reset', '/api/auth/recovery-code', '/api/feature-accounts', '/api/branches', '/api/pos/gift-vouchers', '/api/price-checker/devices', '/api/users'];
+const ADMIN_ROUTES = ['/api/audit', '/api/auth/hello-reset', '/api/auth/recovery-code', '/api/feature-accounts', '/api/branches', '/api/pos/gift-vouchers', '/api/price-checker/devices', '/api/users', '/api/users/till-role'];
 // the till's own reads (1.5.2): for the Point of sale permission only (an admin has it; a cashier at the till here too)
 const TILL_ROUTES = ['/api/pos/current', '/api/pos/customer/:id', '/api/pos/display/image-admin/:id', '/api/pos/display/images', '/api/pos/gift-vouchers/lookup', '/api/pos/payment-accounts', '/api/pos/rules', '/api/pos/scale', '/api/pos/shifts/:id/sale', '/api/pos/tills'];
 const NOT_THEIRS = [...ADMIN_ROUTES, ...TILL_ROUTES].sort();
+// the pictures of items (2.0.3): for whoever may add items (of these people the storekeeper), as adding one is
+const PICTURE_ROUTES = ['/api/item-pictures/found/:id', '/api/item-pictures/missing', '/api/item-pictures/scan'];
 const isOneOf = (route: string, list: string[]) => list.some((p) => route === p || route.startsWith(p.endsWith('/') ? p : `${p}/`));
 
 const find = (answers: Answer[], url: string): Answer => {
@@ -425,7 +430,7 @@ const has = (answers: Answer[], [url, path]: [string, string]) => find(answers, 
 const missing = (answers: Answer[], fields: [string, string][]) => fields.filter((f) => !has(answers, f)).map((f) => f.join(' '));
 const present = (answers: Answer[], fields: [string, string][]) => fields.filter((f) => has(answers, f)).map((f) => f.join(' '));
 const refused = (answers: Answer[]) => [...new Set(answers.filter((a) => a.status === 403).map((a) => a.route))].sort();
-const failed = (answers: Answer[]) => answers.filter((a) => a.status !== 200 && a.status !== 403 && !(a.status === 404 && NO_RECORD.has(a.route))).map((a) => `${a.status} ${a.url}`);
+const failed = (answers: Answer[]) => answers.filter((a) => a.status !== 200 && a.status !== 403 && !((a.status === 404 || a.status === 409) && NO_RECORD.has(a.route))).map((a) => `${a.status} ${a.url}`);
 
 describe('cost, stock value and profit, by who asks', () => {
   it('an admin still gets every field, from every route', async () => {
@@ -445,7 +450,7 @@ describe('cost, stock value and profit, by who asks', () => {
     expect(failed(answers)).toEqual([`404 ${at.shift}`, `404 ${at.fuelShift}`]);
     // refused: the books and what only an admin reads; everything else answers
     // (and of the ageing report the suppliers' side: whom the company owes; the customers' side answers)
-    const expected = [...new Set([...answers.map((a) => a.route).filter((r) => isOneOf(r, BOOKS_ROUTES) || ADMIN_ROUTES.includes(r)), '/api/brief/reports/aging'])].sort();
+    const expected = [...new Set([...answers.map((a) => a.route).filter((r) => isOneOf(r, BOOKS_ROUTES) || ADMIN_ROUTES.includes(r) || PICTURE_ROUTES.includes(r)), '/api/brief/reports/aging'])].sort();
     expect(refused(answers)).toEqual(expected);
     expect(answers.filter((a) => a.route === '/api/brief/reports/aging').map((a) => `${a.url.split('?')[1]} ${a.status}`).sort()).toEqual(['type=customer 200', 'type=supplier 403']);
     expect(answers.filter((a) => a.status === 200).length).toBeGreaterThan(70);
@@ -506,7 +511,7 @@ describe('cost, stock value and profit, by who asks', () => {
     for (const who of [keeper, buyer]) {
       const answers = await walk(who);
       expect(failed(answers)).toEqual([]);
-      expect(refused(answers)).toEqual(NOT_THEIRS);
+      expect(refused(answers)).toEqual(who === keeper ? NOT_THEIRS : [...NOT_THEIRS, ...PICTURE_ROUTES].sort());
       expect(missing(answers, [...COST_FIELDS(), ...BOOKS_FIELDS()])).toEqual([]);
     }
   });
@@ -515,7 +520,7 @@ describe('cost, stock value and profit, by who asks', () => {
     for (const who of [accountant, viewer]) {
       const answers = await walk(who);
       expect(failed(answers)).toEqual([]);
-      expect(refused(answers)).toEqual(NOT_THEIRS);
+      expect(refused(answers)).toEqual([...NOT_THEIRS, ...PICTURE_ROUTES].sort());
       expect(missing(answers, [...COST_FIELDS(), ...BOOKS_FIELDS()])).toEqual([]);
       // the suppliers' ageing with the rest of the books
       expect(find(answers, '/api/brief/reports/aging?type=supplier').status).toBe(200);

@@ -3,6 +3,7 @@ import { addDays, isCurrency, isMinorAmount, isUnit, isWeighedUnit, normalizeFor
 import type { Db } from './db.ts';
 import { readSetting } from './settings.ts';
 import { nextSequence, transaction } from './db.ts';
+import { tablesStamp } from './db-track.ts';
 import { audit } from './audit.ts';
 import { conflict, invalid, notFound } from './errors.ts';
 import { assertWithinLimit } from './license.ts';
@@ -251,19 +252,17 @@ export function listItems(
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const q = filters.q ? normalizeForSearch(filters.q) : '';
-  const units = unitsByItem(db);
   const stockIn = filters.warehouseId ? [filters.warehouseId] : warehouses;
   const limit = filters.limit ?? Number.POSITIVE_INFINITY;
-  if (!q) return itemRows(db, where, params, stockIn, filters.ids).slice(0, limit).map((r) => toView(r, units.get(r.id)));
+  if (!q) {
+    const units = unitsByItem(db);
+    return itemRows(db, where, params, stockIn, filters.ids).slice(0, limit).map((r) => toView(r, units.get(r.id)));
+  }
   // a search: the words of the items first, then the stock of those found only (2.0.0: a big company's search read the
   // stock of all 100,000 items to show a few, bench/big-company.ts). A unit's barcode finds its item too.
-  const unitBarcodes = (id: string) => (units.get(id) ?? []).map((u) => u.barcode).join(' ');
-  const found = (db.prepare(`SELECT i.id, i.code, i.barcode, i.name_ar, i.name_en, i.name_ku, b.name AS brand_name FROM items i
-                             LEFT JOIN brands b ON b.id = i.brand_id ${where} ORDER BY i.code`).all(...params) as
-    { id: string; code: string; barcode: string | null; name_ar: string; name_en: string; name_ku: string; brand_name: string | null }[])
-    .filter((r) => normalizeForSearch(`${r.code} ${r.barcode ?? ''} ${unitBarcodes(r.id)} ${r.name_ar} ${r.name_en} ${r.name_ku} ${r.brand_name ?? ''}`).includes(q))
-    .map((r) => r.id)
-    .slice(0, limit);
+  const found = searchItemIds(db, where, params, q, limit, !filters.ids);
+  // the units of the items found (all of them only when the search found very many)
+  const units = found.length <= 400 ? unitsByItem(db, found) : unitsByItem(db);
   const rows: ItemRow[] = [];
   // in code order, a few hundred at a time (a short search finds many: "a" is in most names)
   for (let at = 0; at < found.length; at += 400) {
@@ -271,6 +270,72 @@ export function listItems(
     rows.push(...itemRows(db, `WHERE i.id IN (${ids.map(() => '?').join(', ')})`, ids, stockIn, ids));
   }
   return rows.map((r) => toView(r, units.get(r.id)));
+}
+
+/** The words an item is found by, as every search reads them (its code, barcodes, its units' barcodes, names and brand). */
+const searchWords = (r: SearchRow, unitBarcodes: string): string =>
+  normalizeForSearch(`${r.code} ${r.barcode ?? ''} ${unitBarcodes} ${r.name_ar} ${r.name_en} ${r.name_ku} ${r.brand_name ?? ''}`);
+
+interface SearchRow { id: string; code: string; barcode: string | null; name_ar: string; name_en: string; name_ku: string; brand_name: string | null }
+
+/**
+ * What a search remembers between requests on the company file's own connection: each item's folded words, and for
+ * the last few filters (active items, a category, a brand …) the ids they give in code order. Folding the words of
+ * every item at each typed letter kept a big company's server busy for a quarter of a second, during which no till
+ * was answered (bench: 100,000 items). It is good only while no row of the items, their units, the brands and the
+ * categories has changed (db-track.ts tablesStamp): any change of one of them forgets all of it. Never the stock, the
+ * prices or anything shown: the items found are read again each time.
+ */
+interface SearchMemory { stamp: string; words: Map<string, string> | null; lists: Map<string, { ids: string[]; words: string[] }> }
+const SEARCH_MEMORY = new WeakMap<Db, SearchMemory>();
+const SEARCH_TABLES = ['items', 'item_units', 'brands', 'item_categories'] as const;
+/** how many filters' lists are remembered (each holds one reference per item) */
+const SEARCH_LISTS = 6;
+
+/** The ids of the items `where` gives whose words hold `q` (already folded), the first `limit` in code order. */
+function searchItemIds(db: Db, where: string, params: string[], q: string, limit: number, remember: boolean): string[] {
+  const stamp = remember ? tablesStamp(db, SEARCH_TABLES) : null;
+  if (stamp === null) {
+    // a database server, the website demo, or a list of ids: read and folded each time, as before
+    const units = unitsByItem(db);
+    const unitBarcodes = (id: string) => (units.get(id) ?? []).map((u) => u.barcode).join(' ');
+    return (db.prepare(`SELECT i.id, i.code, i.barcode, i.name_ar, i.name_en, i.name_ku, b.name AS brand_name FROM items i
+                        LEFT JOIN brands b ON b.id = i.brand_id ${where} ORDER BY i.code`).all(...params) as unknown as SearchRow[])
+      .filter((r) => searchWords(r, unitBarcodes(r.id)).includes(q))
+      .map((r) => r.id)
+      .slice(0, limit);
+  }
+  let memory = SEARCH_MEMORY.get(db);
+  if (!memory || memory.stamp !== stamp) SEARCH_MEMORY.set(db, memory = { stamp, words: null, lists: new Map() });
+  if (!memory.words) {
+    const units = unitsByItem(db);
+    const words = new Map<string, string>();
+    for (const r of db.prepare(`SELECT i.id, i.code, i.barcode, i.name_ar, i.name_en, i.name_ku, b.name AS brand_name FROM items i
+                               LEFT JOIN brands b ON b.id = i.brand_id`).all() as unknown as SearchRow[]) {
+      words.set(r.id, searchWords(r, (units.get(r.id) ?? []).map((u) => u.barcode).join(' ')));
+    }
+    memory.words = words;
+  }
+  const key = `${where}\u0000${params.join('\u0000')}`;
+  let list = memory.lists.get(key);
+  if (list) {
+    memory.lists.delete(key);
+    memory.lists.set(key, list);
+  } else {
+    const ids = (db.prepare(`SELECT i.id FROM items i ${where} ORDER BY i.code`).all(...params) as { id: string }[]).map((r) => r.id);
+    const all = memory.words;
+    list = { ids, words: ids.map((id) => all.get(id) ?? '') };
+    memory.lists.set(key, list);
+    if (memory.lists.size > SEARCH_LISTS) memory.lists.delete(memory.lists.keys().next().value as string);
+  }
+  const found: string[] = [];
+  for (let i = 0; i < list.ids.length && found.length < limit; i++) if (list.words[i]!.includes(q)) found.push(list.ids[i]!);
+  return found;
+}
+
+/** The ids of the items in use that a search finds, in code order (the same words and the same memory as the Items page's search). */
+export function findActiveItemIds(db: Db, q: string): string[] {
+  return searchItemIds(db, 'WHERE i.active = 1 AND i.removed_at IS NULL', [], normalizeForSearch(q), Number.POSITIVE_INFINITY, true);
 }
 
 /** An item with its stock in `warehouses` (null: every warehouse). */

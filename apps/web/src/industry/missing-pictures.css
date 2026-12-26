@@ -1,0 +1,92 @@
+/* ---------- items without a picture (MissingPictures.tsx, 2.0.3) ---------- */
+
+/* one size whatever is in it: the scan box and the buttons stay where the hand and the eye left them */
+.modal:has(.missing-pictures) { inline-size: min(980px, 100%); block-size: min(760px, 90vh); display: flex; flex-direction: column; overflow: hidden; }
+.modal:has(.missing-pictures) > h3 { margin-block-end: var(--sp-3); }
+.missing-pictures { flex: 1; min-block-size: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
+
+/* how far this sitting is: the number at the end of the title's own line, the bar under both */
+.mp-progress { display: flex; flex-direction: column; }
+.mp-progress strong { block-size: 24px; margin-block-start: calc(-24px - var(--sp-3)); margin-block-end: var(--sp-3); align-self: flex-end; font-weight: 600; white-space: nowrap; color: var(--ink-2); font-size: 14px; }
+.mp-progress progress { inline-size: 100%; block-size: 8px; border: 1px solid var(--ctl-strong); border-radius: var(--r-pill); background: var(--surface); overflow: hidden; appearance: none; }
+.mp-progress progress::-webkit-progress-bar { background: transparent; }
+.mp-progress progress::-webkit-progress-value { background: var(--dot-ok); border-radius: var(--r-pill); }
+.mp-progress progress::-moz-progress-bar { background: var(--dot-ok); }
+
+/* the scan box: the largest thing in the window, always ready */
+.mp-scan { position: relative; display: block; }
+.mp-scan > svg { position: absolute; inset-inline-start: 14px; inset-block-start: 50%; transform: translateY(-50%); color: var(--accent-text); pointer-events: none; }
+.mp-scan > .input.input { block-size: 48px; padding-inline: 48px 14px; border: 2px solid var(--accent); border-radius: var(--r-md); font-size: 17px; }
+.mp-scan > .input.input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+.mp-scan > .input::placeholder { color: var(--ink-3); font-size: 15px; opacity: 1; }
+/* the digits run left to right; the words that stand in the empty box, and the box's own sides, follow the page */
+[dir='rtl'] .mp-scan > .input.ltr { padding-inline: 14px 48px; }
+[dir='rtl'] .mp-scan > .input.ltr:placeholder-shown { direction: rtl; text-align: start; padding-inline: 48px 14px; }
+
+.mp-body { flex: 1; min-block-size: 0; display: grid; grid-template-columns: minmax(250px, 5fr) minmax(0, 8fr); grid-template-rows: minmax(0, 1fr); gap: var(--sp-5); }
+.mp-list { display: flex; flex-direction: column; gap: var(--sp-2); min-inline-size: 0; min-block-size: 0; }
+.mp-list > ul { flex: 1; min-block-size: 0; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 3px; overflow: auto; list-style: none; }
+.mp-list > ul:empty { display: none; }
+.mp-list > p { margin: 0; }
+.mp-row {
+  display: flex; align-items: center; gap: 10px; inline-size: 100%; min-block-size: 48px; padding: 5px 10px;
+  border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.mp-row:hover { background: var(--subtle-hover); }
+.mp-row[aria-current] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.mp-row-text { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.mp-row-name { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.mp-row[aria-current] .muted { color: var(--ink-2); }
+
+.mp-item { min-inline-size: 0; min-block-size: 0; padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-card); overflow: auto; }
+.mp-quiet { margin: 0; padding-block: var(--sp-6); text-align: center; color: var(--ink-2); }
+.mp-unknown { padding-block: var(--sp-4); }
+.mp-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px var(--sp-3); }
+.mp-head > strong { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.mp-status:empty { position: absolute; }
+.mp-status > .spinner { vertical-align: -3px; }
+.mp-has { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4); }
+
+/* the pictures found: a tick, a thicker edge and the radio button's own state say which one is chosen */
+.mp-pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--sp-3); margin: 0; padding: 3px; border: 0; }
+/* (the margin: brought into sight above the buttons, which stay at the bottom) */
+.mp-card { position: relative; scroll-margin-block: 8px 64px; display: flex; flex-direction: column; gap: 3px; min-inline-size: 0; padding: 6px; border: 1px solid var(--line-2); border-radius: var(--r-card); background: var(--surface); cursor: pointer; }
+.mp-card > input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.mp-card:hover { border-color: var(--ctl-strong); }
+.mp-card:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.mp-card:has(input:focus-visible) { outline: 2px solid var(--focus-outer); outline-offset: 3px; }
+.mp-shot { display: grid; place-items: center; aspect-ratio: 5 / 4; border-radius: var(--r-control); background: #fff; overflow: hidden; }
+.mp-shot > img { inline-size: 100%; block-size: 100%; object-fit: contain; }
+.mp-tick { display: none; position: absolute; inset-block-start: 10px; inset-inline-end: 10px; place-items: center; inline-size: 22px; block-size: 22px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+.mp-card:has(input:checked) > .mp-tick { display: grid; }
+.mp-how { font-size: 13px; font-weight: 600; }
+.mp-whose { line-height: 1.35; overflow-wrap: anywhere; }
+
+/* always in sight, however many pictures there are above */
+.mp-actions { position: sticky; inset-block-end: calc(-1 * var(--sp-4) - 1px); z-index: 1; align-items: center; padding-block: var(--sp-2); background: var(--surface); }
+.mp-actions > .muted { white-space: nowrap; margin-inline-end: var(--sp-2); }
+.mp-search { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--sp-2); padding-block-start: var(--sp-3); border-block-start: 1px solid var(--line); }
+.mp-search > .field { flex: 1 1 200px; }
+.mp-sent { flex-basis: 100%; }
+.mp-off { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+
+.mp-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+.mp-foot > span { flex: 1 1 320px; }
+.mp-bulk { flex-shrink: 0; max-block-size: 40%; padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-card); overflow: auto; }
+
+@media (max-width: 760px) {
+  /* on a phone the item being done comes first, the list after it, and the window scrolls as one */
+  .modal:has(.missing-pictures) { block-size: auto; overflow: auto; }
+  .missing-pictures { flex: none; }
+  .mp-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .mp-item { order: -1; overflow: visible; }
+  .mp-list > ul { flex: none; max-block-size: 40vh; }
+  .mp-actions { position: static; }
+  .mp-pictures { grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); }
+}
+@media (forced-colors: active) {
+  .mp-card:has(input:checked) { outline: 3px solid Highlight; }
+  .mp-card:has(input:focus-visible) { outline: 3px dashed Highlight; }
+  .mp-row[aria-current] { border-color: Highlight; outline: 2px solid Highlight; outline-offset: -2px; }
+  .mp-progress progress::-webkit-progress-value { background: Highlight; forced-color-adjust: none; }
+}

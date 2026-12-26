@@ -4,6 +4,7 @@ import type { Db } from './db.ts';
 import { transaction } from './db.ts';
 import { audit } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
+import { withItems } from './line-items.ts';
 import type { Actor } from './auth.ts';
 import { loadAccounts } from './accounts.ts';
 import { assertValid, insertEntry, nextNumber, reverseEntryInternal } from './journal.ts';
@@ -323,7 +324,8 @@ export function postStockDoc(db: Db, id: string, user: string, actor?: Pick<Acto
       moves.push({ itemId: l.itemId, warehouseId: view.warehouseId, qtyMilli: -l.qtyMilli, value: -value });
       moves.push({ itemId: l.itemId, warehouseId: view.toWarehouseId!, qtyMilli: l.qtyMilli, value });
     });
-    if (errors.length) throw invalid(errors);
+    const itemOf = (line: number) => view.lines[line - 1]?.itemId;
+    if (errors.length) throw invalid(withItems(db, errors, itemOf));
     // batch items move with their batches: the same batch leaves one warehouse and arrives in the other
     const taken = new Map<string, number>();
     const batchErrors: BatchError[] = [];
@@ -337,7 +339,7 @@ export function postStockDoc(db: Db, id: string, user: string, actor?: Pick<Acto
         batchMoves.push({ batchId: p.batchId, itemId: l.itemId, warehouseId: view.toWarehouseId!, qtyMilli: p.qtyMilli, lineNo: l.lineNo });
       }
     }
-    if (batchErrors.length) throw invalid(batchErrors);
+    if (batchErrors.length) throw invalid(withItems(db, batchErrors, (line) => view.lines.find((l) => l.lineNo === line)?.itemId));
   }
   const total = values.reduce((s, v) => s + v, 0);
   const entryType = view.kind === 'opening' ? 'opening_stock' : 'transfer';
@@ -399,7 +401,7 @@ export function cancelStockDoc(db: Db, id: string, user: string, date?: string):
     else if (after.value < 0 || (after.qtyMilli === 0 && after.value !== 0)) errors.push({ code: 'stock_already_used', line: m.lineNo });
     remaining.set(key, after);
   }
-  if (errors.length) throw invalid(errors);
+  if (errors.length) throw invalid(withItems(db, errors, (line) => view.lines.find((l) => l.lineNo === line)?.itemId));
   if (isPeriodLocked(db, cancelDate)) throw invalid([{ code: 'period_locked', period: cancelDate.slice(0, 7) }]);
   assertReversible(db, view.kind, id);
   transaction(db, () => {

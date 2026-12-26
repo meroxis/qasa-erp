@@ -3,8 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { closeAskNeeded, closeFlow, lastBookChangeAt, readCloseAsk, saveCloseAsk, type CloseFlowDeps } from './close-backup.ts';
+import { closeAskNeeded, closeFlow, readCloseAsk, saveCloseAsk, type CloseFlowDeps } from './close-backup.ts';
 import { dataPlaceOf, officeName } from './data-place.ts';
+import { lastBookChange } from '@qasa/server';
+
+const lastBookChangeAt = (db: DatabaseSync) => lastBookChange(db)?.at ?? null;
 
 const dir = mkdtempSync(join(tmpdir(), 'qasa-close-ask-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -55,10 +58,29 @@ describe('should closing ask "Back up before closing?"', () => {
     for (const action of ['login', 'login_failed', 'login_over_limit', 'recovery_failed', 'start_over_refused']) row(at(14, 9), action);
     expect(lastBookChangeAt(db)).toBe(at(13, 10));
     expect(closeAskNeeded({ lastChangeAt: lastBookChangeAt(db), lastBackupAt: at(13, 20), now })).toBe(false);
+    // "Save a backup now" and the backup at closing are noted just after the time the backup itself has
+    row(at(13, 20), 'backup');
+    expect(lastBookChangeAt(db)).toBe(at(13, 10));
     // a changed password is a change worth a backup
     row(at(14, 11), 'password');
     expect(lastBookChangeAt(db)).toBe(at(14, 11));
     expect(closeAskNeeded({ lastChangeAt: lastBookChangeAt(db), lastBackupAt: at(13, 20), now })).toBe(true);
+    db.close();
+  });
+
+  it('does not take what the app notes about the PC\'s plan for a change to the books', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, entity TEXT NOT NULL)');
+    const row = (when: string, action: string, entity: string) => db.prepare('INSERT INTO audit_log (at, user, action, entity) VALUES (?, ?, ?, ?)').run(when, 'Qasa ERP', action, entity);
+    // a new company closed at the first question: only the free month and the first day are noted
+    row(at(12, 9), 'start', 'trial');
+    for (const action of ['first_day', 'use_day']) row(at(12, 9), action, 'free_registration');
+    expect(lastBookChangeAt(db)).toBeNull();
+    row(at(13, 10), 'approve', 'invoice');
+    // the next day the app is opened on an unregistered PC, and nothing is entered
+    for (const action of ['use_day', 'clock_doubt', 'pc_doubt', 'pc_told', 'register']) row(at(14, 9), action, 'free_registration');
+    expect(lastBookChangeAt(db)).toBe(at(13, 10));
+    expect(closeAskNeeded({ lastChangeAt: lastBookChangeAt(db), lastBackupAt: at(13, 20), now })).toBe(false);
     db.close();
   });
 

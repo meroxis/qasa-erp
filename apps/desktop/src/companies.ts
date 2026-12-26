@@ -117,6 +117,41 @@ export function viewOnlyCompany(registry: Registry, id: string, limit: number | 
   return id !== MAIN_COMPANY && !openableCompanies(registry, limit).has(id);
 }
 
+/**
+ * Why the company `id` opens to be viewed now, if it does: `true` past the plan's company limit, or the Free plan's
+ * registration of this PC being due (free-registration.ts in the server; the first company too), which the server
+ * answers with an error of its own. The company limit is named first: registering the PC would not lift it.
+ */
+export function viewOnlyReason(
+  registry: Registry, id: string, plan: { limits: { companies: number | null }; freeRegistration?: { viewOnly: boolean } | undefined }
+): boolean | 'free_registration_required' {
+  if (viewOnlyCompany(registry, id, plan.limits.companies)) return true;
+  return plan.freeRegistration?.viewOnly === true ? 'free_registration_required' : false;
+}
+
+/**
+ * The view-only question is asked at every change (each sale of each till, every PC of the office and every phone),
+ * and answering it reads the plan: the licence, the trial's records on the disk, the registration. While the answer is
+ * "no" it is kept for `ms`, so a busy office asks once in that time instead of at every request. A "yes" is never
+ * kept: the moment the plan is back or the PC is registered, the next change goes through.
+ */
+export function rememberNo<T extends boolean | string>(check: () => T, ms: number, now: () => number = Date.now): () => T {
+  let noUntil = Number.NEGATIVE_INFINITY;
+  let no: T | undefined;
+  return () => {
+    const at = now();
+    // (a clock set back never stretches the time a "no" is kept)
+    if (no !== undefined && at < noUntil && at >= noUntil - ms) return no;
+    const answer = check();
+    if (answer) no = undefined;
+    else {
+      no = answer;
+      noUntil = at + ms;
+    }
+    return answer;
+  };
+}
+
 export function addCompany(registry: Registry, input: { id: string; name: unknown; now: string; limit: number | null }): Registry {
   const name = cleanName(input.name);
   if (!name) throw new CompanyError('company_name_invalid');

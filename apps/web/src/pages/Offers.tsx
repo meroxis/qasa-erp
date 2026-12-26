@@ -132,8 +132,8 @@ function OffersPage({ admin, tab }: { admin: boolean; tab: 'list' | 'report' }) 
                               <button type="button" className="btn small" onClick={() => void act(() => offersApi.setActive(o.id, !o.active))}>{t(o.active ? 'of_switchOff' : 'of_switchOn')}</button>
                             )}
                             {o.used === 0 && (
-                              <button type="button" className="btn small" aria-label={t('actDelete')}
-                                onClick={() => { if (window.confirm(t('of_deleteConfirm'))) void act(() => offersApi.remove(o.id), 'a_delete'); }}><Icon name="trash" size={14} /></button>
+                              <button type="button" className="btn small"
+                                onClick={() => { if (window.confirm(t('of_deleteConfirm'))) void act(() => offersApi.remove(o.id), 'a_delete'); }}>{t('actDelete')}</button>
                             )}
                           </div>
                         )}

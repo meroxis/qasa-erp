@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { makeI18n } from './i18n.ts';
 import { csvCell } from './components.tsx';
@@ -41,6 +44,17 @@ describe('negative numbers in Arabic and Kurdish', () => {
     expect(ku.money(1500, 'IQD', { plus: true })).toBe(`${LRI}+1,500${PDI} د.ع`);
     expect(ar.ltr('-12%')).toBe(`${LRI}-12%${PDI}`);
     expect(en.ltr('-12%')).toBe('-12%');
+  });
+
+  it('no screen joins a phone number into Arabic or Kurdish text without fixing its direction (0750 445 1290 read as 1290 445 0750)', () => {
+    expect(ar.ltr('0750 445 1290')).toBe(`${LRI}0750 445 1290${PDI}`);
+    const src = fileURLToPath(new URL('.', import.meta.url));
+    const loose = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx$/.test(name) && !/\.test\.tsx$/.test(name)).flatMap((name) =>
+      readFileSync(join(src, name), 'utf8').split('\n').filter((line) =>
+        // a phone in a list of texts joined for the screen, or as the small text beside a choice
+        /\[[^\]]*(?<!ltr\()\b\w+\.phone\b(?! &&)[^\]]*\]\.filter\(Boolean\)\.join\(' · '\)/.test(line) || /hint: \w+\.phone\b/.test(line)
+      ).map((line) => `${name}: ${line.trim().slice(0, 120)}`));
+    expect(loose).toEqual([]);
   });
 
   it('keeps the marks out of Excel files, so negative amounts stay numbers', () => {

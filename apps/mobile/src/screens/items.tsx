@@ -142,7 +142,8 @@ function LookItemScreen({ code, itemId, purpose }: { code: string; itemId?: stri
       ) : undefined}>
       {inList && <Banner kind="info" icon="clipboard" text={t('inYourList', { n: qtyText(Math.round(inList.qty * 1000)) })} />}
       <Card>
-        {picture ? <Image source={{ uri: picture }} style={{ width: '100%', height: 220, borderRadius: radius.m }} resizeMode="contain" accessibilityIgnoresInvertColors accessibilityLabel={nameIn(lang, item.name)} /> : null}
+        {/* white behind it in both themes: a picture may have a transparent background */}
+        {picture ? <Image source={{ uri: picture }} style={{ width: '100%', height: 220, borderRadius: radius.m, backgroundColor: '#fff' }} resizeMode="contain" accessibilityIgnoresInvertColors accessibilityLabel={nameIn(lang, item.name)} /> : null}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Txt tone="ink2">{t('price')}</Txt>
           <Txt v="numberLarge" accessibilityLabel={`${t('price')} ${money(item.salePrice, item.saleCurrency, lang)}`}>{money(item.salePrice, item.saleCurrency, lang)}</Txt>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { creditedSources, creditNames, isLang, UNITS, type Lang } from '@qasa/core';
 import { makeI18n } from '../i18n.ts';
 import { offerSummary } from './Offers.tsx';
+import { LibraryCredit } from '../industry/LibraryCredit.tsx';
 import { deviceGet, type PriceCheck, type SlideOffer } from '../industry/market-extras-api.ts';
 
 /**
@@ -109,7 +110,8 @@ export function PriceCheckerScreen({ fetcher = fetch, hash }: { fetcher?: typeof
   }
   const shown = slides[slide % Math.max(1, slides.length)];
   // 2.0: a picture on the screen that came from an open product database is credited in the footer (its licence asks)
-  const credited = creditedSources([result ? (result.found && result.image ? result.imageSource : null) : shown?.items[0]?.image ? shown.items[0].imageSource : null]);
+  const pictured = result ? (result.found && result.image ? result : null) : shown?.items[0]?.image ? shown.items[0] : null;
+  const credited = creditedSources([pictured?.imageSource]);
   return (
     <main style={page}>
       <form onSubmit={(e) => { e.preventDefault(); void look(code); }} style={{ width: 'min(560px, 100%)' }}>
@@ -120,7 +122,7 @@ export function PriceCheckerScreen({ fetcher = fetch, hash }: { fetcher?: typeof
       <section aria-live="polite" style={{ width: 'min(760px, 100%)' }}>
         {result ? (result.found ? (
           <div className="card" style={{ padding: 24 }}>
-            {result.image && <img src={result.image} alt="" style={{ maxHeight: 220, maxWidth: '100%', objectFit: 'contain' }} />}
+            {result.image && <img src={result.image} alt="" style={{ maxHeight: 220, maxWidth: '100%', objectFit: 'contain', background: '#fff', borderRadius: 'var(--r-md)' }} />}
             <h2 style={{ fontSize: 34, margin: '12px 0' }}>{i18n.name(result.name!)}</h2>
             <div className="num" style={{ fontSize: 56, fontWeight: 700 }}>{i18n.money(result.price!, result.currency!)}</div>
             <div className="muted">{t('mx_pcPer', { unit: i18n.name(UNITS[result.unit!]) })}</div>
@@ -137,7 +139,7 @@ export function PriceCheckerScreen({ fetcher = fetch, hash }: { fetcher?: typeof
             <div className="chip ok" style={{ fontSize: 20 }}>{t('mx_pcOfferNow')}</div>
             <h2 style={{ fontSize: 32, margin: '12px 0' }}>{i18n.name(shown.names)}</h2>
             <div style={{ fontSize: 26 }}>{offerSummary(i18n, shown)}</div>
-            {shown.items[0]?.image && <img src={shown.items[0].image} alt="" style={{ maxHeight: 200, maxWidth: '100%', objectFit: 'contain', marginTop: 12 }} />}
+            {shown.items[0]?.image && <img src={shown.items[0].image} alt="" style={{ maxHeight: 200, maxWidth: '100%', objectFit: 'contain', background: '#fff', borderRadius: 'var(--r-md)', marginTop: 12 }} />}
             <div className="muted" style={{ marginTop: 8 }}>{shown.items.map((it) => `${i18n.name(it.name)} · ${i18n.money(it.price, it.currency)}`).join('  —  ')}</div>
           </div>
         ) : (
@@ -146,6 +148,8 @@ export function PriceCheckerScreen({ fetcher = fetch, hash }: { fetcher?: typeof
         {problem === 'network' && <p className="muted small">{t('mx_pcOffline')}</p>}
       </section>
       {credited.length > 0 && <footer className="muted" style={{ fontSize: 12 }}>{t('plk_credit', { s: creditNames(credited) })}</footer>}
+      {/* 2.0.3: one from a free picture library names its author and licence */}
+      {pictured?.imageCredit && <footer className="muted" style={{ fontSize: 12 }}><LibraryCredit credits={[pictured.imageCredit]} t={t} /></footer>}
       <nav aria-label={t('language')} style={{ display: 'flex', gap: 8 }}>
         {(['ar', 'ku', 'en'] as const).map((l) => (
           <button key={l} type="button" className="btn small" aria-pressed={lang === l} onClick={() => setLangState(l)}>{l === 'ar' ? 'عربي' : l === 'ku' ? 'کوردی' : 'English'}</button>

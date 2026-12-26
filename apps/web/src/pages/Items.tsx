@@ -13,7 +13,9 @@ import { ExpiryChip } from './Expiry.tsx';
 import { useI18n, type I18n, isKey, type Key } from '../i18n.ts';
 import { go, href } from '../router.ts';
 import { ImagePicker, ItemImage, NewItemPicture, saveItemPicture, type PreparedPicture } from '../industry/ItemImage.tsx';
-import { FindItemPicture, FindPicturesButton, ProductLookupPanel } from '../industry/ProductLookup.tsx';
+import { FindItemPicture, ProductLookupPanel } from '../industry/ProductLookup.tsx';
+import { ItemPictureCredit } from '../industry/LibraryCredit.tsx';
+import { MissingPicturesButton } from '../industry/MissingPictures.tsx';
 import { NameField } from '../industry/NameField.tsx';
 import { WholesalePriceField } from '../industry/WholesalePriceField.tsx';
 import { printDocument } from '../industry/printing.ts';
@@ -128,7 +130,7 @@ export function Items({ tab: initialTab }: { tab?: 'reorder' | 'warehouses' } = 
         <>
           <div className="row">
             {can('item') && <button type="button" className="btn primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} />{t('newItem')}</button>}
-            {can('purchase') && <a className="btn" href={href('new-invoice/purchase')}><Icon name="invoice" size={16} />{t('newPurchase')}</a>}
+            {can('purchase') && <a className="btn" href={href('new-invoice/purchase')}><Icon name="invoice" size={16} tone="orange" />{t('newPurchase')}</a>}
             {can('importPage') && <a className="btn" href={href('import')}><Icon name="upload" size={16} />{t('importExcel')}</a>}
             <span className="spacer" />
             {(warehouses.data?.length ?? 0) > 1 && (
@@ -153,7 +155,7 @@ export function Items({ tab: initialTab }: { tab?: 'reorder' | 'warehouses' } = 
             )}
             <input className="input" style={{ width: 240 }} type="search" placeholder={t('search')} aria-label={t('search')} value={q} onChange={(e) => setQ(e.target.value)} />
             <button type="button" className="btn" onClick={exportCsv}><Icon name="download" size={16} />{t('exportExcel')}</button>
-            <FindPicturesButton />
+            <MissingPicturesButton again={editing === null} />
             {can('itemRestore') && <button type="button" className="btn" aria-pressed={removedView} onClick={() => { setSelected(new Set()); setRemovedView((v) => !v); }}>{t('ir_removedList')}</button>}
           </div>
           {selected.size > 0 && can('item') && (
@@ -428,6 +430,7 @@ export function ItemForm({ item, onClose, onSaved }: { item: ItemView | null; on
             ? (
               <div className="stack" style={{ inlineSize: 128, flexShrink: 0, gap: 8 }}>
                 <ImagePicker itemId={item.id} name={i18n.name(item.name)} size={104} />
+                <ItemPictureCredit itemId={item.id} />
                 {/* by the barcode the item is saved with: one typed here counts once the form is saved */}
                 <FindItemPicture itemId={item.id} barcode={item.barcode} />
               </div>
@@ -886,7 +889,7 @@ export function ItemDetail({ id }: { id: string }) {
         {can('item') && !removed && <button type="button" className="btn" onClick={() => setEditing(true)}><Icon name="edit" size={16} />{t('actEdit')}</button>}
         {can('item') && !removed && !it.hasMoves && !deleteRefused && <button type="button" className="btn" onClick={() => void deleteIt()}><Icon name="x" size={16} />{t('ir_delete')}</button>}
         {can('itemRemove') && !removed && (it.hasMoves || deleteRefused) && <button type="button" className="btn" onClick={() => { setActionError(null); setRemoving(true); }}><Icon name="x" size={16} />{t('ir_remove')}</button>}
-        {can('itemRestore') && removed && <button type="button" className="btn" onClick={() => void restore()}><Icon name="undo" size={16} />{t('ir_restore')}</button>}
+        {can('itemRestore') && removed && <button type="button" className="btn" onClick={() => void restore()}><Icon name="undo" size={16} tone="green" />{t('ir_restore')}</button>}
         <button type="button" className="btn" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('print')}</button>
       </div>
 
@@ -898,6 +901,7 @@ export function ItemDetail({ id }: { id: string }) {
         <div className="card pad tile" style={{ gridColumn: 'span 2', flexDirection: 'row', alignItems: 'center', gap: 16 }}>
           <div className="stack" style={{ gap: 8, alignItems: 'center', flexShrink: 0 }}>
             <ImagePicker itemId={it.id} name={i18n.name(it.name)} canEdit={can('item')} />
+            <ItemPictureCredit itemId={it.id} />
             <FindItemPicture itemId={it.id} barcode={it.barcode} />
           </div>
           <div className="stack" style={{ gap: 6, minWidth: 0 }}>
@@ -1026,7 +1030,7 @@ export function RemoveItem({ item, onClose, onRemoved }: { item: ItemView; onClo
         )}
         <ErrorBox error={error} />
         <div className="row">
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void remove()}><Icon name="x" size={16} />{t('ir_remove')}</button>
+          <button type="button" className="btn danger" disabled={busy} onClick={() => void remove()}><Icon name="x" size={16} />{t('ir_remove')}</button>
           <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
         </div>
       </div>

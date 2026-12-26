@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { brandKey, DEFAULT_POSTING_ACCOUNTS, IRAQI_UNIFIED_CHART, normalizeForSearch, STARTER_SUB_ACCOUNTS } from '@qasa/core';
 import { AppError } from './errors.ts';
+import { trackConnection } from './db-track.ts';
 import {
   MYSQL_TABLES, MYSQL_TRIGGERS, mysqlCollations, mysqlTableSql, pendingMysqlSteps, V10_MYSQL_STEPS, V11_MYSQL_STEPS, V12_MYSQL_STEPS, V13_MYSQL_STEPS, V14_MYSQL_STEPS, V15_MYSQL_STEPS, V16_MYSQL_STEPS, V17_MYSQL_STEPS, V18_MYSQL_STEPS, V19_MYSQL_STEPS, V21_MYSQL_STEPS, V22_MYSQL_STEPS, V23_MYSQL_STEPS, type MysqlCollations, type MysqlStep
 } from './schema-mysql.ts';
@@ -2955,6 +2956,14 @@ const MYSQL_BASE_VERSION = 5;
 /** The schema version this build writes. */
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
+/**
+ * How much of the company file this connection keeps in memory, in KB (SQLite's own default is 2 MB). A big company's
+ * lists, reports and the till's shift totals read the same pages again and again; with 2 MB each of those reads went
+ * back to Windows for them (bench: 100,000 sales, the customers' balances took five times as long). It is memory only,
+ * used as pages are read and never more than the file: what is written, and when it reaches the disk, is unchanged.
+ */
+export const PAGE_CACHE_KB = 131_072;
+
 export function openDatabase(file: string, options: { now?: () => Date } = {}): Db {
   if (file !== ':memory:') refuseNewerFile(file);
   const db: Db = new DatabaseSync(file);
@@ -2965,9 +2974,17 @@ export function openDatabase(file: string, options: { now?: () => Date } = {}): 
       // WAL + FULL sync: a committed voucher survives a power cut (generator switch-over).
       db.exec('PRAGMA journal_mode = WAL');
       db.exec('PRAGMA synchronous = FULL');
+      db.exec(`PRAGMA cache_size = -${PAGE_CACHE_KB}`);
       copy = copyBeforeUpdate(db, file, options.now?.() ?? new Date());
     }
-    initDatabase(db);
+    migrate(db);
+    try {
+      fillDatabase(db);
+    } catch (error) {
+      throw fillFailed(error);
+    }
+    // from here on (the file is at this version's schema): statements are compiled once, changes are followed (db-track.ts)
+    trackConnection(db);
   } catch (error) {
     // The update did not go through. A copy is only worth keeping once something was updated: when the file is still
     // at the version it was copied at (the failed version was rolled back whole), this try's copy goes, so tries that
@@ -3016,7 +3033,8 @@ function updateCopyStamp(name: string, pattern: RegExp): string {
  * VACUUM INTO, so work still in the write-ahead log is in it) goes beside it, and once the update has worked only the
  * newest UPDATE_COPIES_KEPT are kept (a try that fails removes nothing but its own copy: openDatabase). A new file (no schema yet) and a file already up to date are left alone. When the copy
  * can't be made (a full disk) the schema is not changed: the file opens on a later try, never updated without a copy.
- * That failure is its own error (update_copy_failed), so the app never takes the file for a damaged one.
+ * That failure is its own error (update_copy_failed), so the app never takes the file for a damaged one. A file SQLite
+ * can't read through while copying it is a damaged one, and stays that: more room on the disk would not help it.
  */
 function copyBeforeUpdate(db: Db, file: string, now: Date): { target: string; version: number } | null {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'").get()) return null;
@@ -3035,8 +3053,10 @@ function copyBeforeUpdate(db: Db, file: string, now: Date): { target: string; ve
   } catch (error) {
     // a part left in the way (even a folder) must not hide why the copy failed
     try { rmSync(part, { force: true }); } catch { /* left for next time */ }
+    const reason = reasonOf(error);
+    if (isDamage(error)) throw error;
     // the file itself is fine: it is not damaged, there was only no room (or no access) for its copy
-    throw new AppError(507, 'update_copy_failed', { reason: (error instanceof Error ? error.message : String(error)).slice(0, 300) });
+    throw new AppError(507, 'update_copy_failed', { reason: reason.slice(0, 300) });
   }
   return { target, version };
 }
@@ -3053,6 +3073,11 @@ function pruneUpdateCopies(file: string): void {
 /** Brings any database (a file, or the in-browser demo) to the current schema and fills in the defaults. */
 export function initDatabase(db: Db): void {
   migrate(db);
+  fillDatabase(db);
+}
+
+/** What every start fills in once the schema is current: each step in a transaction of its own, safe to run again. */
+function fillDatabase(db: Db): void {
   ensureDefaults(db);
   refoldSearchKeys(db);
   fillImageHashes(db);
@@ -3125,16 +3150,43 @@ function refuseNewerFile(file: string): void {
   }
 }
 
+/** What SQLite itself calls damage: a malformed image, or a file that is not a database. */
+const DAMAGE = /malformed|not a database|disk image|corrupt/i;
+
+/**
+ * A part of the file the disk can't give back (a failing disk): SQLite's extended codes for a read that failed or came
+ * short, a checksum that is wrong and a file system that is damaged. They all read "disk I/O error", as a write that
+ * failed or a file held by another program does: those say nothing about the file, so only these codes count as damage.
+ */
+const UNREADABLE = new Set([266, 522, 8202, 8458]);
+
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const isDamage = (error: unknown): boolean => DAMAGE.test(reasonOf(error)) || UNREADABLE.has(Number((error as { errcode?: unknown } | null)?.errcode));
+
 /**
  * A version that could not be applied to a company file. The file is as it was before that version (each runs in one
  * transaction), so it is not a damaged file and must never be set aside as one: update_failed says so, with the
- * version and the reason. What SQLite itself calls damage (a malformed image, not a database) stays what it is.
+ * version and the reason. What SQLite itself calls damage (a malformed image, not a database), and a part of the file
+ * that the disk can't read, stay what they are.
  */
 function updateFailed(error: unknown, version: number): unknown {
   if (error instanceof AppError) return error;
-  const reason = error instanceof Error ? error.message : String(error);
-  if (/malformed|not a database|disk image|corrupt/i.test(reason)) return error;
+  const reason = reasonOf(error);
+  if (isDamage(error)) return error;
   return new AppError(500, 'update_failed', { version, reason: reason.slice(0, 300) });
+}
+
+/**
+ * A step after the versions (the defaults, the search keys, the pictures' hashes) that failed. It was rolled back
+ * whole, so the books are as they were, and this is update_failed as well, whether or not the schema was updated in
+ * this start: once the versions are in, the next try finds the file at this version, and the same failure (a full
+ * disk, a file held by another program) must not be called damage then. "Try again" and "write to support" are the
+ * honest answers to it; an empty company in the place of whole books is not. Only a table or a column missing from a
+ * file at this version means that the file is not whole: that one stays a damaged file, with the way to a backup.
+ */
+function fillFailed(error: unknown): unknown {
+  return /^no such (?:table|column)\b/i.test(reasonOf(error)) ? error : updateFailed(error, MIGRATIONS.length);
 }
 
 /** Applies pending migrations, optionally stopping at `target` (used by the upgrade test). */
@@ -3160,6 +3212,8 @@ export function migrate(db: Db, target = MIGRATIONS.length): void {
           if (broken.length) throw new Error(`Migration ${next} broke foreign keys: ${JSON.stringify(broken.slice(0, 3))}`);
           db.prepare('UPDATE schema_version SET version = ?').run(next);
         });
+      } catch (error) {
+        throw updateFailed(error, next);
       } finally {
         db.exec('PRAGMA legacy_alter_table = OFF');
         db.exec('PRAGMA foreign_keys = ON');

@@ -242,7 +242,7 @@ export function FixedAssetDetail({ id }: { id: string }) {
 
   return (
     <div className="stack">
-      <div className="row"><a className="btn ghost small" href={href('fixed-assets')}><Icon name="chevron" size={16} />{t('fa_title')}</a></div>
+      <div className="row"><a className="btn ghost small" href={href('fixed-assets')}><Icon name="chevron" size={16} className="flip-back" />{t('fa_title')}</a></div>
       <ErrorBox error={asset.error ?? error} />
       {a && <>
         <div className="card pad stack">

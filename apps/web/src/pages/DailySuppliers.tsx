@@ -133,7 +133,7 @@ function Sheet({ partyId }: { partyId: string }) {
   return (
     <div className="stack">
       <div className="row no-print">
-        <button type="button" className="btn" onClick={() => go('daily-suppliers')}><Icon name="chevron" size={16} />{t('mx_dsTitle')}</button>
+        <button type="button" className="btn" onClick={() => go('daily-suppliers')}><Icon name="chevron" size={16} className="flip-back" />{t('mx_dsTitle')}</button>
         <h2 style={{ margin: 0 }}>{sheet.data?.partyName}</h2>
         <span className="spacer" />
         {sheet.data && <span className="muted">{t('mx_dsBalance')}: <strong className="num">{i18n.money(sheet.data.balance, 'IQD')}</strong></span>}

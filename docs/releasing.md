@@ -19,10 +19,11 @@ There are two channels:
 
 - **Download.** Updates download in the background. A calm bar at the top of the window shows "Qasa ERP X.Y is available — downloading…" with a progress bar.
 - **Ready to install.** The bar offers three buttons:
-  - **Restart to update.** Qasa closes the company file cleanly, installs and reopens.
+  - **Restart to update.** Qasa closes the company file cleanly, installs and reopens. On an office server PC it first asks when other PCs are still at work on the company file, as closing the app does.
   - **What's new.** Shows the release notes in the user's language.
   - **Later.** Hides the bar until the next start. The update still installs when the app is closed.
 - **No forced restarts.** Qasa never restarts by itself.
+- **A copy that has to be updated** has a bar without **Later**: see "Requiring an update" below.
 - **Settings → Updates.** Shows:
   - the version;
   - the last check;
@@ -108,6 +109,35 @@ Do not edit a beta release into a stable one on GitHub. Its files only carry the
   - To go back sooner, take a backup and reinstall the stable installer from the website.
 - **Store copies.** These can't join the beta, because the Store has its own updates.
 - **Beta builds.** A copy installed from a beta installer starts on the beta channel.
+
+## Requiring an update
+
+A stable release can ask every copy older than a version to update. Use it when staying on an old version harms the shop: a mistake in the books, a security hole, a service that stops working with it. Not for new features, and not for every release.
+
+**What it does.** The release's `latest.yml` has one more line, `minimumVersion: X.Y.Z`. A copy older than that shows:
+
+- a bar without **Later**, on every page, with the version it has and what to do now (on the till only the words, no button);
+- a window once a day, once the update is downloaded, as a page opens: **Restart to update** or **Later**. Never on the till, never while sales wait on the PC to be sent.
+
+**What it never does.** It locks nothing: the PC sells, prints and starts as before, no licence is refused, and nothing restarts without a click. Without internet, or when the line is missing or wrong, there is no rule. The line asks only for what the same file brings: a version newer than the release is ignored by the app, and stops the release run before that.
+
+**Who it reaches.** Copies from the installer from 2.0.3 on. Older copies do not know the line, and copies from the Microsoft Store never read `latest.yml`.
+
+**Setting it.** Before tagging, write the version in `apps/desktop/update-rule.json`, as `X.Y.Z` and not above the version being released:
+
+```
+{
+  "minimumVersion": "2.0.4"
+}
+```
+
+The release run (`apps/desktop/update-rule.mjs`) checks it and adds the line before the checksums are made. A beta gets no line, whatever the file says.
+
+- **Check:** the `latest.yml` on the release ends with `minimumVersion: 2.0.4`.
+
+**Clearing it.** Put `null` back. The value stays in the file from one release to the next, and only the newest release's line counts. The app keeps nothing of it on the PC: it reads the line again after each start.
+
+**Office PCs with an app from before 2.0.0** get the same bar and window without any rule. Their pages come from the office server, so an office server on 2.0.3 or later shows them there (`OLDEST_SUPPORTED_SHELL` in `apps/web/src/industry/updates.ts`). A Store copy of that age gets a button to its Store page, so never raise that version above what the Store has. The apps 0.1.5 to 0.1.8 have no way to start the update from a page: their bar says to close Qasa ERP, wait two minutes and open it again.
 
 ## Release day for 1.0 (the first release with online activation and the relay behind Cloudflare)
 
@@ -291,6 +321,101 @@ it makes the saved brand and medicine search keys again once (`refoldSearchKeys`
    description and the new search terms in `store-listing.json`. The manifest now declares a startup task (off at first).
    What was submitted for 2.0.1 is kept in `apps/desktop/release-notes/store-2.0.1.json` for the tests.
 3. **The website** shows 2.0.2 when it is next deployed.
+
+## Release day for 2.0.3 (the Free plan's registration, the calm look, 3D and item pictures; the company file stays at schema 22)
+
+2.0.3 carries the Free plan's registration of the PC (`docs/free-registration.md`), the calmer look, the till's 3D
+pictures and "Items without a picture" (`docs/product-lookup.md`), the speed work for many items and many tills, the
+numbered items, the refused offline sales named by receipt and item, and fixes. 2.0.0 to 2.0.3 open the same company
+file, on Pro too, so the PCs of an office can be updated in any order; the office server PC is the one that matters,
+as the other PCs open its pages.
+
+**The branch.** `release/2.0.3` was made from the tag `v2.0.2` on the app and on Pro, because `main` carries the
+unreleased 2.1 (restaurants). It stopped at `88f73a7` (Pro `44388bd`), before the registration and everything after it,
+and was never pushed. The work went on on `feature/free-registration` in both repositories, which holds all of it. Move
+the release branch to it first, on both, as a fast forward (if Git refuses, stop and look: something else is on it):
+
+```
+git checkout release/2.0.3 && git merge --ff-only feature/free-registration
+```
+
+**The order: the website with the legal texts, the portal within the same hour, the Pro tag, the app tag, the Store,
+then `main`.** The app asks a Free PC to register, so the place to do it and the texts that explain it have to be there
+first. The website comes before the portal because the portal writes down which day's legal texts a customer agreed to
+(`Legal::VERSION`), and those have to be readable by then. Each step has its check; don't start the next one before it
+passes. The commands and every check of the first two steps are in the detailed plans `site-deploy.md` and
+`portal-deploy.md`, which are kept outside this repository.
+
+1. **The website and its legal texts.** Privacy policy and terms with the registration, the pictures by name and the
+   90 days; their date is the day they go live. The site calls 2.0.3 the current version, but its only Windows download
+   is the Microsoft Store, which gives 2.0.2 until step 5 is published: put it online on the day of the tags, not days
+   before, send the Store package the same day and publish it as soon as it is certified. Until then a new visitor gets
+   2.0.2. The changelog takes a version's date from its tag: make it again (`QASA_APP_DIR=<the app> node
+   tools/changelog.mjs`) after step 4 and deploy it once more.
+   - The privacy policy and the terms open in the three languages with the new date, and the links from the app
+     (Settings → About) lead to them.
+2. **The portal** (my.qasaerp.com), within the same hour. Take a backup of its database and of its files first. Then put
+   the new files up and open the site once: the first request brings the database up to date
+   (`sql/012_free_registrations.sql`, `sql/013_free_removed.sql`). The date of the legal texts in its `app/Legal.php` is
+   the day they go live, the same day as on the website. The hourly job (`bin/cron.php`) has to run: it clears the
+   activity log after 90 days, as the privacy policy says.
+   - https://my.qasaerp.com/free opens, in the three languages, and Admin → Free plan PCs opens with an empty list.
+   - `curl -s -X POST -H "content-type: application/json" -d "{}" https://my.qasaerp.com/api/v1/free/claim` answers
+     `{"error":"bad_request"}` (a portal without the registration answers not found). It registers nothing.
+   - Its links to the privacy policy and the terms (on `/free` and `/register`) lead to the new texts of step 1.
+   - What was there before still works: signing in, an order page, and a paid licence in the app (**Plan & license** →
+     **Check now**).
+   - With the website and the portal both live, and a build of this branch that is not the owner's installed copy, on a
+     PC or a virtual machine kept for tests: register it once with Google, once with an email address, and once by the
+     way without internet. Then delete those test registrations in Admin.
+3. **The Pro tag.** `v2.0.3` on Pro's `release/2.0.3`, not on Pro `main`. Run Pro's tests on a PC with everything they
+   need first.
+   - `git ls-remote --tags` of the Pro repository shows `v2.0.3` at the commit that was tested.
+4. **The app tag.** Check `FREE_REGISTRATION_SINCE` (`packages/server/src/activation.ts`) first: it must not be later
+   than the day of the release. It may be earlier: 2026-12-26 is right for a release on that day or on any day after it,
+   as each PC's 30 days start with its own first start of 2.0.3. With a date later than the release, every PC that
+   updates before that date would be told that its clock is wrong. Then push `v2.0.3` on `release/2.0.3`. **This is the
+   release:** no approval follows, and copies installed with the installer start to download it within six hours.
+   - The run is green, https://github.com/meroxis/qasa-erp/releases/latest leads to 2.0.3, its `latest.yml` says
+     `version: 2.0.3`, and `Qasa-ERP-Setup.exe` is there.
+   - On a test PC with 2.0.2 and a few records on the Free plan: it updates itself, What's new opens with the
+     registration, after it the window "Register this PC, free" opens once, the bar shows a day 30 days ahead, and a sale
+     still saves. On one with a paid licence: no window and no bar.
+   - Look at the portal on the first evening: registrations arrive in Admin → Free plan PCs, and its error log is quiet.
+5. **The Store** gets the 2.0.3 `microsoft-store-package` artifact, with the 2.0.3 "What's new", the changed description
+   and the changed last feature of the three languages, and the changed notes for certification, all from
+   `store-listing.json`. What was submitted for 2.0.2 is kept in `release-notes/store-2.0.2.json` for the tests.
+   - Before sending: the test account (an email account of the portal with a password, its address confirmed, no second
+     factor) and the steps to see the state after the free month (close Qasa ERP, set the PC's date 31 days ahead, open
+     it: view only; then set the date right again before registering, as a browser may refuse the website under a wrong
+     date) go into Partner Center only, never into this repository. The screenshots of the README
+     (`docs/screenshots`) were taken again from 2.0.3 with the calm look: send these to the Store too, in place of the
+     old ones, as they have to show the app as it is.
+   - Choose to publish by hand after certification, and, if Partner Center offers it, a gradual rollout.
+   - After certification: the Store page shows the new second line of the description, and a Store copy updates.
+6. **Into `main`.** Merge `release/2.0.3` into `main` on Pro, then on the app, with a pull request whose tests pass on
+   Windows too. `main` has 2.1 in it, so expect conflicts in the till, the plans and the texts.
+
+**Stopping an update that goes wrong.**
+
+- *Before the run of step 4 has finished:* cancel the run. Nothing is published; the tag can be removed and set again.
+- *After it:* make the release a draft again: `gh release edit v2.0.3 --draft`. Then check that `releases/latest` leads to
+  2.0.2 again: from then on a copy that has not downloaded 2.0.3 stays on 2.0.2, and the installer link on GitHub gives
+  2.0.2. The website links only to the Store, which is stopped separately (below). Marking the release as a prerelease is
+  not enough: copies on the beta channel would still take it.
+- *What can't be taken back:* a copy that has already downloaded 2.0.3 installs it when it is closed, and an updated
+  copy never goes back by itself (Qasa never downgrades). Only a 2.0.4 mends those, so fix it on `release/2.0.3` and
+  release that. In need, a single shop can install 2.0.2 again by hand with its installer: the company file is the same.
+- *The registration* can't be switched off from the portal or the website. But no company that already had books turns
+  to view only before 30 days have passed since its update, and no new one before its free month is over: with the
+  portal down or a fault in the registration there are about four weeks to mend the portal or to release a 2.0.4.
+- *The Store:* a submission can be cancelled until it is published, and a gradual rollout can be stopped. A published
+  package can't be replaced by an older one: only a higher version follows it.
+- *The website* goes back (its old files put up again) only before 2.0.3 is public. After that its old privacy policy and
+  terms would not describe the registration the app asks for, so it is repaired forward (`site-deploy.md`, section 8).
+  *The portal's* files can go back too, but its database stays at the new version (its new tables harm nothing there);
+  its backup from step 2 is for a database that was damaged, as putting it back loses every order and registration
+  since.
 
 ## Release day for 2.1.0 (restaurants and cafés, recipes, waiters' phones, counting a shelf at a time; schema 23)
 
