@@ -4,6 +4,9 @@ import { createItem, listWarehouses } from './items.ts';
 import { createInvoice, postInvoice } from './invoices.ts';
 import { createParty, listParties } from './parties.ts';
 
+// on a database server (QASA_TEST_DB) every search takes the one pass
+const onServer = !!process.env.QASA_TEST_DB;
+
 // A search that finds a few customers reads each one's balance from its own lines, not every party's (parties.ts
 // listParties). Each must come with the figures the whole list gives it, to the dinar and the cent.
 
@@ -79,7 +82,7 @@ describe('a search of the customers that finds a few', () => {
     // the search costs what the whole list costs (the same few passes), not more with each party found
     expect(server.asked()).toBe(passes);
     expect(server.asked()).toBeLessThan(10);
-    expect(file.asked()).toBeGreaterThan(25);
+    if (!onServer) expect(file.asked()).toBeGreaterThan(25);
     expect(all.filter((p) => p.name.startsWith('Las new'))).toEqual(found);
     // one party found: still the same passes on a server
     const one = counted('mysql');
