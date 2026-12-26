@@ -58,7 +58,8 @@ the company, its books and this Windows user's own two folders have no record of
   notice are left (`SHARED_NOTICE_DAYS`). That is settled once for this Windows user: their own record then holds the
   day, marked as taken over from there (`<day>|new|shared`), so more new books, a restart or the shared folder emptied
   give no new first day;
-- a record marked that way says nothing about books that were there before. A new Windows account opens an empty company
+- a record marked that way says nothing about books that were there before, and moves no first day a company already
+  has. A new Windows account opens an empty company
   first and restores the shop's backup after: those books start their 30 days on that day, which then takes the place
   of the marked record, so it happens once;
 - without the compiled module its seals can't be checked, and for a company with books it is then not asked at all.

@@ -1,5 +1,5 @@
 import { createHash, createHmac, generateKeyPairSync, sign, verify, createPublicKey, type KeyObject } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1245,6 +1245,72 @@ describe('attacks that worked before they were repaired', () => {
           expect(planStatus(books).freeRegistration).toMatchObject({ state: 'due', viewOnly: true, deadline });
         }
       } finally {
+        for (const books of [empty, shop, another]) books.close();
+        las.end();
+      }
+    }
+  });
+
+  it('an empty company opened first on a new Windows account moves no first day the shop already has, in its settings or only in its log', async () => {
+    const shared = join(files, 'ProgramData', 'Qasa ERP');
+    restart({ sharedDirs: [shared] });
+    await enterAnItem();
+    later(60 * DAY);
+    for (const onlyInLog of [false, true]) {
+      for (const wait of [0, 9]) {
+        const before = windowsUser(shared);
+        const las = windowsUser(shared);
+        const empty = openDatabase(':memory:');
+        const shop = oldBooks();
+        try {
+          before.use();
+          const deadline = addDays(today(), FREE_REGISTRATION_EXISTING_DAYS);
+          expect(planStatus(shop).freeRegistration).toMatchObject({ state: 'notice', deadline });
+          later(4 * DAY);
+          las.use();
+          expect(planStatus(empty).freeRegistration.deadline).toBe(addDays(today(), SHARED_NOTICE_DAYS));
+          later(wait * DAY);
+          if (onlyInLog) deleteSetting(shop, 'free_registration_from');
+          for (let start = 0; start < 3; start += 1) {
+            las.use();
+            expect(planStatus(shop).freeRegistration, `log only: ${onlyInLog}, after ${wait} days, start ${start}`).toMatchObject({ state: 'notice', viewOnly: false, deadline });
+          }
+        } finally {
+          empty.close();
+          shop.close();
+          before.end();
+          las.end();
+        }
+      }
+    }
+  });
+
+  it('the restored shop keeps its day, and gets it once, when one of the user\'s own record files can\'t be written', async () => {
+    const shared = join(files, 'ProgramData', 'Qasa ERP');
+    restart({ sharedDirs: [shared] });
+    await enterAnItem();
+    later(60 * DAY);
+    for (const locked of [0, 1]) {
+      const las = windowsUser(shared);
+      const empty = openDatabase(':memory:');
+      const shop = oldBooks();
+      const another = oldBooks();
+      const file = join(las.own[locked]!, 'trial-used.json');
+      try {
+        las.use();
+        planStatus(empty);
+        chmodSync(file, 0o444);
+        const deadline = addDays(today(), FREE_REGISTRATION_EXISTING_DAYS);
+        for (let day = 0; day < 12; day += 1) {
+          las.use();
+          expect(planStatus(shop).freeRegistration, `file ${locked}, day ${day}`).toMatchObject({ state: 'notice', viewOnly: false, deadline });
+          later(DAY);
+        }
+        expect(readFileSync(file, 'utf8')).toContain('|shared.');
+        las.use();
+        expect(planStatus(another).freeRegistration).toMatchObject({ state: 'notice', deadline });
+      } finally {
+        chmodSync(file, 0o666);
         for (const books of [empty, shop, another]) books.close();
         las.end();
       }

@@ -600,6 +600,14 @@ function readMarkerList(file: string): Record<string, unknown> | null {
 
 type MarkerPurpose = 'trial' | 'grace' | 'freereg';
 
+/** Of two entries of this Windows user's own files the earlier counts, and a day of their own before one taken over from the shared folder. */
+function countsBefore(a: string, b: string): boolean {
+  const [taken, other] = [a.endsWith(TAKEN_OVER), b.endsWith(TAKEN_OVER)];
+  return taken === other ? a < b : other;
+}
+/** How a first day taken over from the PC's shared folder ends in this Windows user's own record (FreeStart.shared). */
+const TAKEN_OVER = '|shared';
+
 /**
  * One entry of this PC's marker ("<value>.<seal>", the seal over "<purpose>|<value>"), read from every marker file of
  * this Windows user's own: 'none' when no file has it, 'bad' when a file that is there no longer reads or holds it
@@ -624,7 +632,7 @@ function markerEntry(db: Db, id: string, purpose: MarkerPurpose): string | 'none
     }
     const parts = typeof entry === 'string' ? splitSealed(entry) : null;
     if (!parts || !sealWithOk(markerKey(db), `${purpose}|${parts[0]}`, parts[1])) return 'bad';
-    if (!found || parts[0] < found.value) found = { value: parts[0], stored: entry as string };
+    if (!found || countsBefore(parts[0], found.value)) found = { value: parts[0], stored: entry as string };
   }
   if (!found) return 'none';
   if (missing.length) writeMarkerEntry(id, found.stored, false, missing);
@@ -932,8 +940,9 @@ export function freeRegistrationStart(db: Db, hadBooks: () => boolean, inBooks: 
   const id = `freereg|${machineId(db)}`;
   const marked = hasMarkers() ? markerEntry(db, id, 'freereg') : 'none';
   const kept = marked !== 'none' && marked !== 'bad' ? readFreeStart(marked) : null;
-  const takenOver = !!kept?.shared && !own && !inBooks.length && hadBooks();
-  const pc = takenOver ? null : kept;
+  // a day taken over from there is for new, empty books: it moves no day the company has, and is not held against books
+  const pc = kept?.shared && (own || inBooks.length || hadBooks()) ? null : kept;
+  const takenOver = !!kept?.shared && !pc && !own && !inBooks.length;
   const found = [own, pc, ...inBooks].filter((s): s is FreeStart => s !== null).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   // a day before any such version existed was written under a wrong clock: it is no first day (it had books if it says so)
   const earliest = found.find((s) => s.date >= FREE_REGISTRATION_SINCE) ?? null;
@@ -945,7 +954,7 @@ export function freeRegistrationStart(db: Db, hadBooks: () => boolean, inBooks: 
   const value = `${start.date}|${start.hadBooks ? 'books' : 'new'}`;
   if (!own || own.date !== start.date || own.hadBooks !== start.hadBooks) writeSetting(db, FREE_FROM_SETTING, `${value}.${seal(db, `freereg|${value}`)}`);
   if (marked === 'none' || takenOver) {
-    const record = start.shared ? `${value}|shared` : value;
+    const record = start.shared ? value + TAKEN_OVER : value;
     const entry = `${record}.${sealWith(markerKey(db), `freereg|${record}`)}`;
     writeMarkerEntry(id, entry, false, undefined, takenOver);
     if (!sharedMarkerEntry(db, id, 'freereg')) writeSharedMarkerEntry(id, entry);
