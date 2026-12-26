@@ -362,7 +362,7 @@ export function PrintDesignPage() {
           )}
           <div className="row" style={{ flexWrap: 'wrap' }}>
             <button type="button" className="btn primary" disabled={busy || !dirty} onClick={() => void save()}><Icon name="check" size={16} />{t('pd_save')}</button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void reset()}><Icon name="undo" size={16} />{t('pd_reset')}</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => void reset()}><Icon name="undo" size={16} tone="grey" />{t('pd_reset')}</button>
             <button type="button" className="btn" onClick={exportFile}><Icon name="download" size={16} />{t('pd_export')}</button>
             <input ref={fileInput} type="file" accept="application/json,.json" hidden onChange={(e) => void importFile(e.target.files?.[0])} />
             <button type="button" className="btn" disabled={!own} onClick={() => fileInput.current?.click()}><Icon name="upload" size={16} />{t('pd_import')}</button>

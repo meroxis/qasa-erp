@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { normalizeForSearch, rateToX100, todayIso } from '@qasa/core';
 import { api } from '../api.ts';
 import { ErrorBox, Icon, downloadCsv, useLoad, useToast } from '../components.tsx';
+import type { Tone } from '../tones.ts';
 import { useI18n, type Key } from '../i18n.ts';
 import { href } from '../router.ts';
 import { MEDIA_TEXT } from '../i18n/media.ts';
@@ -61,12 +62,12 @@ const FIELDS: Record<ImportKind, Field[]> = {
   ]
 };
 
-const KINDS: { kind: ImportKind; label: Key; help: Key; icon: string }[] = [
+const KINDS: { kind: ImportKind; label: Key; help: Key; icon: string; tone?: Tone }[] = [
   { kind: 'customers', label: 'md_kCustomers', help: 'md_hCustomers', icon: 'contact' },
   { kind: 'suppliers', label: 'md_kSuppliers', help: 'md_hSuppliers', icon: 'truck' },
   { kind: 'items', label: 'md_kItems', help: 'md_hItems', icon: 'box' },
-  { kind: 'opening_stock', label: 'md_kOpeningStock', help: 'md_hOpeningStock', icon: 'swap' },
-  { kind: 'opening_balances', label: 'md_kOpeningBalances', help: 'md_hOpeningBalances', icon: 'wallet' }
+  { kind: 'opening_stock', label: 'md_kOpeningStock', help: 'md_hOpeningStock', icon: 'swap', tone: 'amber' },
+  { kind: 'opening_balances', label: 'md_kOpeningBalances', help: 'md_hOpeningBalances', icon: 'wallet', tone: 'violet' }
 ];
 
 /* ---------- reading the file ---------- */
@@ -345,7 +346,7 @@ export function Import() {
             <button key={k.kind} type="button" role="radio" aria-checked={kind === k.kind} className="card pad tile"
               style={{ textAlign: 'start', cursor: 'pointer', borderColor: kind === k.kind ? 'var(--accent)' : undefined, boxShadow: kind === k.kind ? '0 0 0 1px var(--accent)' : undefined, font: 'inherit', color: 'inherit' }}
               onClick={() => reset(k.kind)}>
-              <div className="label"><span className="ico"><Icon name={k.icon} size={16} /></span><strong>{t(k.label)}</strong></div>
+              <div className="label"><span className="ico"><Icon name={k.icon} size={16} tone={k.tone} /></span><strong>{t(k.label)}</strong></div>
               <div className="muted small">{t(k.help)}</div>
             </button>
           ))}

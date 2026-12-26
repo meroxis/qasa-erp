@@ -95,7 +95,7 @@ export function Parties({ type }: { type: PartyType }) {
     <div className="stack">
       <div className="row">
         {mayEdit && <button type="button" className="btn primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} />{type === 'customer' ? t('newCustomer') : t('newSupplier')}</button>}
-        {mayInvoice && <a className="btn" href={href(type === 'customer' ? 'new-invoice/sale' : 'new-invoice/purchase')}><Icon name="invoice" size={16} />{type === 'customer' ? t('newSale') : t('newPurchase')}</a>}
+        {mayInvoice && <a className="btn" href={href(type === 'customer' ? 'new-invoice/sale' : 'new-invoice/purchase')}><Icon name="invoice" size={16} tone={type === 'customer' ? 'green' : 'orange'} />{type === 'customer' ? t('newSale') : t('newPurchase')}</a>}
         <span className="spacer" />
         <input className="input" style={{ width: 240 }} type="search" placeholder={t('search')} aria-label={t('search')} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>

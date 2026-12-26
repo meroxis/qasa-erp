@@ -85,8 +85,8 @@ export function Entries({ status: initialStatus }: { status?: EntryStatus } = {}
         {!own && mayPrepare && (
           <>
             <a className="btn primary" href={href('new/receipt')}><Icon name="plus" size={16} />{t('newReceipt')}</a>
-            <a className="btn primary" href={href('new/payment')}><Icon name="plus" size={16} />{t('newPayment')}</a>
-            <a className="btn" href={href('new/journal')}><Icon name="plus" size={16} />{t('newJournal')}</a>
+            <a className="btn" href={href('new/payment')}><Icon name="plus" size={16} tone="amber" />{t('newPayment')}</a>
+            <a className="btn" href={href('new/journal')}><Icon name="plus" size={16} tone="violet" />{t('newJournal')}</a>
           </>
         )}
         <QuickVoucherButton kind="receipt" className={own ? 'btn primary' : 'btn'} onDone={changed} />

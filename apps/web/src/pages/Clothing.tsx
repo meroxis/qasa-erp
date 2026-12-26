@@ -162,7 +162,7 @@ function ColorsField({ colors, value, onChange }: { colors: ColorView[]; value: 
       {colors.filter((c) => c.active).map((c) => {
         const on = value.includes(c.id);
         return (
-          <button key={c.id} type="button" className={`btn small${on ? ' primary' : ''}`} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== c.id) : [...value, c.id])}>
+          <button key={c.id} type="button" className="btn small" aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== c.id) : [...value, c.id])}>
             <ColorName color={c} />
           </button>
         );

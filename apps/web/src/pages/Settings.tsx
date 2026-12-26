@@ -22,6 +22,7 @@ import { PrintersCard } from '../industry/Printers.tsx';
 import { CompaniesSetting } from './Companies.tsx';
 import { StartOverCard } from '../industry/StartOver.tsx';
 import { canSwitchCompanies } from '../industry/companies-api.ts';
+import { ICON_TONES, type Tone } from '../tones.ts';
 import { cloudChoices } from './cloud-providers.ts';
 import { backupFailureKey, backupNoticeKey } from '../industry/BackupNotice.tsx';
 import { batchesApi, type BatchSettingsView } from '../industry/batches-api.ts';
@@ -42,6 +43,8 @@ import { lowestPlanWith } from '@qasa/core';
 export interface SettingsSection {
   id: string;
   icon: string;
+  /** where its icon says something else than in the menu (tones.ts) */
+  tone?: Tone;
   name: Key;
   help: Key;
   /** Admins only (the server asks for an admin too). */
@@ -60,7 +63,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'display', icon: 'globe', name: 'displayTitle', help: 'ss_displayHelp' },
   { id: 'company', icon: 'building', name: 'company', help: 'ss_companyHelp', admin: true },
   { id: 'periods', icon: 'cal', name: 'ss_periods', help: 'ss_periodsHelp', admin: true },
-  { id: 'sales', icon: 'cart', name: 'ss_sales', help: 's14_salesSectionHelp', admin: true },
+  { id: 'sales', icon: 'cart', tone: 'green', name: 'ss_sales', help: 's14_salesSectionHelp', admin: true },
   // 2.0.0: the till's own settings, apart from the sales ones (the sales section had grown too long to find them in)
   { id: 'tills', icon: 'wallet', name: 'ux_tillsSection', help: 'ux_tillsSectionHelp', admin: true },
   { id: 'loyalty', icon: 'star', name: 'ly_title', help: 'ss_loyaltyHelp', admin: true },
@@ -111,8 +114,8 @@ export function SettingsGrid({ admin }: { admin: boolean }) {
   return (
     <nav className="settings-grid" aria-label={t('settings')}>
       {settingsSectionsFor(admin).map((s) => (
-        <a key={s.id} className="settings-tile" data-section={s.id} href={href(s.page ?? `settings/${s.id}`)}>
-          <span className="launch-ico"><Icon name={s.icon} size={22} /></span>
+        <a key={s.id} className="settings-tile" data-section={s.id} href={href(s.page ?? `settings/${s.id}`)} data-tone={s.tone ?? ICON_TONES[s.icon]}>
+          <span className="launch-ico"><Icon name={s.icon} size={22} tone={s.tone} /></span>
           <span className="settings-tile-text"><strong>{t(s.name)}</strong><span>{t(s.help)}</span></span>
         </a>
       ))}
