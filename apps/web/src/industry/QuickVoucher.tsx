@@ -35,7 +35,7 @@ export function QuickVoucherButton({ kind, preset, className = 'btn', onDone }: 
     // (in a list the row itself opens the customer: a click on the button or in its form stays here)
     <span style={{ display: 'contents' }} onClick={(e) => e.stopPropagation()}>
       <button type="button" className={className} onClick={() => setOpen(true)}>
-        <Icon name="wallet" size={16} />{kind === 'receipt' ? t('s14_receive') : t('s14_paySupplier')}
+        <Icon name="wallet" size={16} tone={kind === 'receipt' ? 'green' : 'amber'} />{kind === 'receipt' ? t('s14_receive') : t('s14_paySupplier')}
       </button>
       {open && <QuickVoucherForm kind={kind} preset={preset ?? {}} onClose={() => setOpen(false)} onDone={(entry) => { setOpen(false); setMade(entry); onDone?.(entry); }} />}
       {made && <a className={className.includes('small') ? 'btn subtle small' : 'btn subtle'} href={href(`entry/${made.id}`)}>{t('s14_openVoucher')}{made.number ? <span className="ltr num">{made.number}</span> : null}</a>}

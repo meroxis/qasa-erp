@@ -53,7 +53,7 @@ describe('arrows that go back', () => {
     ] as const;
     for (const [file, key] of back) expect(src(file), `${file} ${key}`).toMatch(new RegExp(`<Icon name="chevron" size=\\{\\d+\\} className="flip-back" />\\{t\\('${key}'\\)\\}`));
     // the undo arrow is drawn pointing left
-    expect(src('./pos/Tiles.tsx')).toContain('<Icon name="undo" size={16} className="flip" />{t(\'cat_back\')}');
+    expect(src('./pos/Tiles.tsx')).toContain('<Icon name="undo" size={16} className="flip" tone="grey" />{t(\'cat_back\')}');
   });
 
   it('point apart on the day before and the day after', () => {

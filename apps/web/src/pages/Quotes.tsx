@@ -332,7 +332,7 @@ export function QuoteDetail({ id }: { id: string }) {
         {can('send') && <button type="button" className="btn" disabled={busy} onClick={() => void move('send')}><Icon name="check" size={16} />{t('qt_markSent')}</button>}
         {can('accept') && <button type="button" className="btn" disabled={busy} onClick={() => void move('accept')}><Icon name="check" size={16} />{t('qt_accept')}</button>}
         {can('reject') && <button type="button" className="btn" disabled={busy} onClick={() => void move('reject')}><Icon name="x" size={16} />{t('qt_reject')}</button>}
-        {can('reopen') && <button type="button" className="btn" disabled={busy} onClick={() => void move('reopen')}><Icon name="undo" size={16} />{t('qt_reopen')}</button>}
+        {can('reopen') && <button type="button" className="btn" disabled={busy} onClick={() => void move('reopen')}><Icon name="undo" size={16} tone="grey" />{t('qt_reopen')}</button>}
         {can('edit') && <a className="btn" href={href(`edit-quote/${id}`)}><Icon name="edit" size={16} />{t('qt_edit')}</a>}
         {can('duplicate') && <button type="button" className="btn" disabled={busy} onClick={() => void duplicate()}><Icon name="doc" size={16} />{t('qt_duplicate')}</button>}
         {x.status !== 'cancelled' && <QuoteWhatsApp quote={x} />}

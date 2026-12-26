@@ -181,7 +181,7 @@ export function QuickPartyForm({ type, name: typed, priceList = true, onDone, on
     <div className="quick-add" role="group" aria-label={title} onKeyDown={onKey}>
       <div className="quick-add-head">
         <strong>{title}</strong>
-        <button type="button" className="btn icon subtle small" tabIndex={-1} aria-label={t('cancel')} title={t('cancel')} onClick={onClose}><Icon name="x" size={15} /></button>
+        <button type="button" className="btn icon subtle small" tabIndex={-1} aria-label={t('cancel')} title={t('cancel')} onClick={onClose}><Icon name="x" size={15} tone="grey" /></button>
       </div>
       <label className="field">
         <span>{t('name')}</span>

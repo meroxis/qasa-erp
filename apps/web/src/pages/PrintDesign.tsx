@@ -362,7 +362,7 @@ export function PrintDesignPage() {
           )}
           <div className="row" style={{ flexWrap: 'wrap' }}>
             <button type="button" className="btn primary" disabled={busy || !dirty} onClick={() => void save()}><Icon name="check" size={16} />{t('pd_save')}</button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void reset()}><Icon name="undo" size={16} />{t('pd_reset')}</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => void reset()}><Icon name="undo" size={16} tone="grey" />{t('pd_reset')}</button>
             <button type="button" className="btn" onClick={exportFile}><Icon name="download" size={16} />{t('pd_export')}</button>
             <input ref={fileInput} type="file" accept="application/json,.json" hidden onChange={(e) => void importFile(e.target.files?.[0])} />
             <button type="button" className="btn" disabled={!own} onClick={() => fileInput.current?.click()}><Icon name="upload" size={16} />{t('pd_import')}</button>
@@ -480,6 +480,9 @@ export function PrintHeaderCard() {
   // the company's logo is part of the paid plans (and the free month); the server refuses it otherwise, whatever shows here
   const canLogo = !!plan?.features.includes('companyLogo');
   const kept = !!setup.profile?.logoKept;
+  // under a design being edited, whose Save is the page's own: this one is green once there is something to save
+  const saved = setup.profile;
+  const changed = !!saved && (['address', 'phone', 'taxNumber', 'footer', 'showLogo'] as const).some((k) => form[k] !== saved[k]);
   return (
     <div className="card pad stack">
       <h2>{t('pp_title')}</h2>
@@ -522,7 +525,7 @@ export function PrintHeaderCard() {
       </label>
       {localError && <div className="alert bad" role="alert">{localError}</div>}
       <ErrorBox error={error} />
-      <div><button type="button" className="btn primary" disabled={busy} onClick={() => void run(async () => { setPrintSetup({ profile: await printApi.saveProfile(form) }); }, 'pp_saved')}>{t('save')}</button></div>
+      <div><button type="button" className={'btn' + (changed ? ' primary' : '')} disabled={busy} onClick={() => void run(async () => { setPrintSetup({ profile: await printApi.saveProfile(form) }); }, 'pp_saved')}>{t('save')}</button></div>
     </div>
   );
 }

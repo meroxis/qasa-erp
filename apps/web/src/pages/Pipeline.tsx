@@ -256,7 +256,7 @@ function DealModal({ deal, onClose, onDone, onCloseDeal }: { deal: DealView | nu
         <ErrorBox error={error} />
         <div className="row" style={{ flexWrap: 'wrap' }}>
           {deal?.actions.includes('delete') && <button type="button" className="btn danger" disabled={busy} onClick={() => void act('delete')}><Icon name="x" size={16} />{t('pl_delete')}</button>}
-          {deal?.actions.includes('reopen') && <button type="button" className="btn" disabled={busy} onClick={() => void act('reopen')}><Icon name="undo" size={16} />{t('pl_reopen')}</button>}
+          {deal?.actions.includes('reopen') && <button type="button" className="btn" disabled={busy} onClick={() => void act('reopen')}><Icon name="undo" size={16} tone="grey" />{t('pl_reopen')}</button>}
           {deal?.actions.includes('win') && <button type="button" className="btn" disabled={busy} onClick={() => onCloseDeal(deal, 'won')}>{t('pl_win')}</button>}
           {deal?.actions.includes('lose') && <button type="button" className="btn" disabled={busy} onClick={() => onCloseDeal(deal, 'lost')}>{t('pl_lose')}</button>}
           <span className="spacer" />

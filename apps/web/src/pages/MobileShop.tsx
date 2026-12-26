@@ -279,7 +279,7 @@ export function LookupResult({ result, onChanged }: { result: SerialLookup; onCh
             <div className="row">
               <span className="muted small">{t('mob_markAs')}:</span>
               {NEXT_STATUS[d.status].map((s) => (
-                <button key={s} type="button" className={'btn' + (to === s ? ' primary' : '')} onClick={() => setTo(to === s ? null : s)}>{t(sKey(s))}</button>
+                <button key={s} type="button" className="btn" aria-pressed={to === s} onClick={() => setTo(to === s ? null : s)}>{t(sKey(s))}</button>
               ))}
             </div>
           )}

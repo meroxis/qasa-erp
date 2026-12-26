@@ -128,7 +128,7 @@ export function Items({ tab: initialTab }: { tab?: 'reorder' | 'warehouses' } = 
         <>
           <div className="row">
             {can('item') && <button type="button" className="btn primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} />{t('newItem')}</button>}
-            {can('purchase') && <a className="btn" href={href('new-invoice/purchase')}><Icon name="invoice" size={16} />{t('newPurchase')}</a>}
+            {can('purchase') && <a className="btn" href={href('new-invoice/purchase')}><Icon name="invoice" size={16} tone="orange" />{t('newPurchase')}</a>}
             {can('importPage') && <a className="btn" href={href('import')}><Icon name="upload" size={16} />{t('importExcel')}</a>}
             <span className="spacer" />
             {(warehouses.data?.length ?? 0) > 1 && (
@@ -886,7 +886,7 @@ export function ItemDetail({ id }: { id: string }) {
         {can('item') && !removed && <button type="button" className="btn" onClick={() => setEditing(true)}><Icon name="edit" size={16} />{t('actEdit')}</button>}
         {can('item') && !removed && !it.hasMoves && !deleteRefused && <button type="button" className="btn" onClick={() => void deleteIt()}><Icon name="x" size={16} />{t('ir_delete')}</button>}
         {can('itemRemove') && !removed && (it.hasMoves || deleteRefused) && <button type="button" className="btn" onClick={() => { setActionError(null); setRemoving(true); }}><Icon name="x" size={16} />{t('ir_remove')}</button>}
-        {can('itemRestore') && removed && <button type="button" className="btn" onClick={() => void restore()}><Icon name="undo" size={16} />{t('ir_restore')}</button>}
+        {can('itemRestore') && removed && <button type="button" className="btn" onClick={() => void restore()}><Icon name="undo" size={16} tone="green" />{t('ir_restore')}</button>}
         <button type="button" className="btn" onClick={() => void printDocument('report')}><Icon name="printer" size={16} />{t('print')}</button>
       </div>
 
@@ -1026,7 +1026,7 @@ export function RemoveItem({ item, onClose, onRemoved }: { item: ItemView; onClo
         )}
         <ErrorBox error={error} />
         <div className="row">
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void remove()}><Icon name="x" size={16} />{t('ir_remove')}</button>
+          <button type="button" className="btn danger" disabled={busy} onClick={() => void remove()}><Icon name="x" size={16} />{t('ir_remove')}</button>
           <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
         </div>
       </div>

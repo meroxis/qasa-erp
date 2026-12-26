@@ -154,7 +154,10 @@ function ScalePricesCard() {
   const { data } = useLoad(() => tillsApi.scale(), []);
   const [text, setText] = useState<string | null>(null);
   const [digits, setDigits] = useState<4 | 5>(5);
-  useEffect(() => { if (data) { setText(data.pricePrefixes.join(', ')); setDigits(data.itemDigits === 4 ? 4 : 5); } }, [data]);
+  // what is saved: this Save is green only when there is something to save (the rules' Save under it is the page's own)
+  const [kept, setKept] = useState('');
+  const now = (prefixes: string, n: number) => `${prefixes}|${n}`;
+  useEffect(() => { if (data) { setText(data.pricePrefixes.join(', ')); setDigits(data.itemDigits === 4 ? 4 : 5); setKept(now(data.pricePrefixes.join(', '), data.itemDigits === 4 ? 4 : 5)); } }, [data]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   if (text === null) return null;
@@ -167,6 +170,7 @@ function ScalePricesCard() {
       keepScalePrefixes(saved.pricePrefixes);
       keepScaleDigits(saved.itemDigits);
       setText(saved.pricePrefixes.join(', '));
+      setKept(now(saved.pricePrefixes.join(', '), digits));
       toast(t('saved'));
     } catch (e) {
       setError(e);
@@ -188,7 +192,7 @@ function ScalePricesCard() {
           </label>
           <label className="field"><span>{t('tl_scalePrefixes')}</span><input className="input num ltr" value={text} maxLength={40} onChange={(e) => setText(e.target.value)} /></label>
           <ErrorBox error={error} />
-          <div><button type="button" className="btn small primary" disabled={busy} onClick={() => void save()}>{t('save')}</button></div>
+          <div><button type="button" className={'btn small' + (now(text, digits) !== kept ? ' primary' : '')} disabled={busy} onClick={() => void save()}>{t('save')}</button></div>
         </div>
       </div>
     </div>

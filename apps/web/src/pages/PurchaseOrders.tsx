@@ -401,7 +401,7 @@ export function PurchaseOrderDetail({ id }: { id: string }) {
         <span className="spacer" />
         {can('receive') && <button type="button" className="btn primary" disabled={busy} onClick={() => setModal('receive')}><Icon name="truck" size={16} />{t('po_receive')}</button>}
         {can('send') && <button type="button" className="btn" disabled={busy} onClick={() => void move('send')}><Icon name="check" size={16} />{t('po_markSent')}</button>}
-        {can('reopen') && <button type="button" className="btn" disabled={busy} onClick={() => void move('reopen')}><Icon name="undo" size={16} />{t('po_reopen')}</button>}
+        {can('reopen') && <button type="button" className="btn" disabled={busy} onClick={() => void move('reopen')}><Icon name="undo" size={16} tone="grey" />{t('po_reopen')}</button>}
         {can('edit') && <a className="btn" href={href(`edit-purchase-order/${id}`)}><Icon name="edit" size={16} />{t('po_edit')}</a>}
         <button type="button" className="btn" onClick={() => void printDocument('quote')}><Icon name="printer" size={16} />{t('print')}</button>
         {can('cancel') && <button type="button" className="btn danger" disabled={busy} onClick={() => setModal('cancel')}><Icon name="x" size={16} />{t('po_cancel')}</button>}

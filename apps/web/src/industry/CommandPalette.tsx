@@ -3,11 +3,15 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { api } from '../api.ts';
 import { Icon } from '../components.tsx';
 import { useI18n, type Key } from '../i18n.ts';
-import { addRecent, allPages, navLabel, recents, recentsFor, type NavViewer, type Recent } from '../nav.ts';
+import { addRecent, allPages, navLabel, pageTone, pathTone, recents, recentsFor, type NavViewer, type Recent } from '../nav.ts';
 import { go } from '../router.ts';
 import { showTour } from './Tour.tsx';
 
 interface Hit extends Recent { section: Key; action?: () => void }
+
+/** A hit's icon has the colour its page has in the menu: customers as Sales, suppliers as Purchases, an item as Stock. */
+const hitTone = (hit: Pick<Recent, 'kind' | 'icon' | 'path'>) =>
+  hit.kind === 'party' ? pageTone(hit.icon === 'truck' ? 'suppliers' : 'customers') : hit.kind === 'invoice' ? pageTone('invoices') : pathTone(hit.path);
 
 // the same fold as every other search: ه/ە/ھ, ي/ی/ى and ك/ک alike, no harakat (normalizeForSearch in @qasa/core)
 const norm = normalizeForSearch;
@@ -124,7 +128,7 @@ export function CommandPalette({ viewer, onClose }: { viewer: NavViewer; onClose
                   type="button" id={`palette-${i}`} data-i={i} role="option" aria-selected={i === index}
                   className={'palette-item' + (i === index ? ' active' : '')} onMouseEnter={() => setIndex(i)} onClick={() => open(hit)}
                 >
-                  <span className="palette-ico"><Icon name={hit.icon} size={17} /></span>
+                  <span className="palette-ico"><Icon name={hit.icon} size={17} tone={hitTone(hit)} /></span>
                   <span className="palette-text"><strong className="bidi">{hit.label}</strong>{hit.sub && <span className="bidi">{hit.sub}</span>}</span>
                   {i === index && <Icon name="chevron" size={14} className="flip" />}
                 </button>

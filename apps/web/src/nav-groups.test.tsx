@@ -257,7 +257,7 @@ describe('the menu in the app shell', () => {
   });
 
   it('shows the heading’s icon, its name and a chevron; a group with no page this person may see is not shown', () => {
-    expect(app).toContain('<Icon name={g.icon} />\n                          <span>{t(g.group)}</span>\n                          <Icon name="chevronDown" size={16} className="nav-chevron" />');
+    expect(app).toContain('<Icon name={g.icon} tone={groupTone(g.group)} />\n                          <span>{t(g.group)}</span>\n                          <Icon name="chevronDown" size={16} className="nav-chevron" />');
     expect(app).toContain('{NAV.filter((g) => shownItems(g.items).length).map((g) => {');
     expect(app).toContain('const shownItems = (items: NavItem[]) => items.filter((item) => canSee(item, viewer));');
     // the icon rail has no headings: every group's pages show, as before, and nothing glows there

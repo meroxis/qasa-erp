@@ -19,21 +19,31 @@
 
 .pos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
 .pos-tile {
-  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 10px; min-height: 150px;
-  border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); color: inherit; font: inherit;
-  cursor: pointer; text-align: center; transition: transform .06s ease, border-color .1s ease;
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 10px; min-height: 150px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: inherit; font: inherit;
+  cursor: pointer; text-align: center; transition: transform .1s ease, border-color .1s ease, box-shadow .1s ease;
 }
-.pos-tile:hover { border-color: var(--accent); }
-.pos-tile:active { transform: scale(.97); }
+/* (the ring and the press-in of a press: styles.css, press feedback) */
+.pos-tile:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); box-shadow: 0 10px 22px -14px rgba(0, 0, 0, .55); }
+@media (prefers-reduced-motion: no-preference) { .pos-tile:hover { transform: translateY(-2px); } }
 .pos-tile:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.pos-tile.out { opacity: .55; }
+/* out of stock: its picture is faint and its words quieter; what it says (and how many are in this sale) reads as clearly as on the others */
+.pos-tile.out .pos-picture { opacity: .5; }
+.pos-tile.out :is(.pos-tile-name, .pos-tile-price) { color: var(--ink-2); }
 .pos-picture { display: block; flex: none; }
 .pos-img, .pos-initials { width: 64px; height: 64px; border-radius: 12px; flex: none; }
 .pos-img { display: block; }
-.pos-img { object-fit: cover; background: var(--neutral-bg, #eef1f5); }
-.pos-initials { display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-soft-ink); font-weight: 700; font-size: 1.3rem; }
+.pos-img { object-fit: cover; background: #fff; }
+.pos-initials { display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 7%, var(--surface)); color: var(--ink-2); font-weight: 700; font-size: 1.3rem; }
 .pos-tile-name { font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.pos-tile-price { font-weight: 700; color: var(--accent-text); }
+.pos-tile-price { font-weight: 700; color: var(--ink); }
+/* how much of it is in this sale already, on the tile's corner */
+.pos-tile-count {
+  position: absolute; inset-block-start: -7px; inset-inline-end: -5px; z-index: 1; display: grid; place-items: center; min-inline-size: 28px; block-size: 28px; padding-inline: 7px;
+  border: 3px solid var(--layer); border-radius: 999px; background: var(--badge); color: var(--on-badge); font-size: .85rem; font-weight: 700; line-height: 1;
+}
+@media (prefers-reduced-motion: no-preference) { .pos-tile-count { animation: pos-count .18s ease-out; } }
+@keyframes pos-count { from { transform: scale(.6); } }
 .pos-tile-stock { color: var(--ink-3); }
 .pos-tile-stock.bad { color: var(--bad); }
 
@@ -54,6 +64,8 @@
 .pos-line-name select { max-width: 100%; }
 .pos-qty { display: flex; align-items: center; gap: 4px; }
 .pos-qty-btn.btn { min-width: 40px; min-height: 40px; padding: 0; justify-content: center; font-size: 1.2rem; font-weight: 700; }
+/* (quiet on the cart's row: a line around them, their colour when pointed at) */
+.pos-line .btn:is(.pos-qty-btn, .pos-remove):not(:hover, :active) { background: transparent; border-color: var(--line-2); }
 .pos-qty-n { min-width: 34px; text-align: center; font-weight: 700; }
 .pos-line-total { font-weight: 700; min-width: 90px; text-align: end; }
 /* 1.7: what an offer takes off a line, and the offers above the total */
@@ -102,7 +114,8 @@
 /* the till's category buttons (1.1): large enough to tap, wrapping on narrow screens */
 .pos-cats { display: flex; flex-wrap: wrap; gap: 8px; }
 .pos-cats .btn { min-height: 44px; font-size: 1rem; }
-.pos-cats .btn[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+/* chosen as every choice is (styles.css .btn[aria-pressed]); the others quiet, only their name */
+.pos-cats .btn:not([aria-pressed='true'], :hover, :active) { background: transparent; border-color: transparent; }
 
 /* 1.2 offline till: the chips on the bar, the stock note, and the temporary number on the receipt */
 .pos-offline-chip { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-stroke); }
@@ -115,15 +128,14 @@
   border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); color: inherit; font: inherit; cursor: pointer;
   transition: transform .06s ease, border-color .1s ease;
 }
-button.pos-quick-btn:hover { border-color: var(--accent); }
-button.pos-quick-btn:active { transform: scale(.97); }
+button.pos-quick-btn:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
 .pos-quick-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .pos-quick-pic { width: 40px; height: 40px; flex: none; border-radius: 8px; overflow: hidden; background: var(--neutral-bg, #eef1f5); display: grid; place-items: center; }
 .pos-quick-pic img { width: 100%; height: 100%; object-fit: contain; display: block; background: #fff; }
 .pos-quick-pic .pos-initials { width: 40px; height: 40px; font-size: .9rem; border-radius: 8px; }
 .pos-quick-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; text-align: start; min-width: 0; }
 .pos-quick-name { font-weight: 600; font-size: .92rem; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pos-quick-price { font-weight: 700; color: var(--accent-text); font-size: .92rem; }
+.pos-quick-price { font-weight: 700; color: var(--ink); font-size: .92rem; }
 .pos-quick-edit { margin-inline-start: auto; }
 .pos-quick-hint { flex-basis: 100%; }
 /* Edit buttons: the chosen buttons, dashed, with arrows to move each one back or forward */
@@ -133,20 +145,45 @@ button.pos-quick-btn:active { transform: scale(.97); }
 .pos-quick-move:disabled { opacity: .3; cursor: default; }
 .pos-quick-move-back svg { transform: scaleX(-1); }
 html[dir='rtl'] .pos-quick-move-back svg { transform: none; }
-.pos-grid-editing .pos-tile { border-style: dashed; position: relative; }
+.pos-grid-editing .pos-tile { border-style: dashed; }
 .pos-tile.quick-on { border: 2px solid var(--accent); background: var(--accent-soft); }
 .pos-tile-star { position: absolute; inset-block-start: 6px; inset-inline-end: 8px; font-size: 1.3rem; color: var(--accent); line-height: 1; }
 
 /* big pictures (a phone shop by default; Settings → Sales and point of sale): a large picture and a clear price.
    An item without a picture keeps its initials, at the same size */
 .pos-big .pos-grid { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 12px; }
-.pos-big .pos-tile { min-height: 236px; padding: 10px 10px 12px; position: relative; }
+.pos-big .pos-tile { min-height: 236px; padding: 10px 10px 12px; }
 .pos-big .pos-picture { width: 100%; }
 .pos-big .pos-tile .pos-img, .pos-big .pos-tile .pos-initials { width: 100%; height: 132px; border-radius: 10px; }
 .pos-big .pos-tile .pos-img { object-fit: contain; background: #fff; }
 .pos-big .pos-tile .pos-initials { font-size: 2rem; }
 .pos-big .pos-tile-name { font-size: .98rem; }
 .pos-big .pos-tile-price { font-size: 1.2rem; margin-top: auto; }
+
+/* 3D pictures (this PC's choice; industry/till-pictures.ts): the product stands on a line above the tile's name, a little
+   over its top. --ratio: its width for a height of 1. Its soft shadow is drawn into the picture; here only the mark
+   where it touches the ground, so nothing on a tile at rest costs the browser an effect */
+.pos-stand { position: relative; display: grid; place-items: end center; align-content: end; inline-size: 100%; max-inline-size: 136px; block-size: 84px; margin-block-end: 4px; --tall: 94px; --wide: min(100%, calc(var(--tall) * var(--ratio, 1))); }
+.pos-stand > .pos-initials { align-self: center; }
+.pos-stand-img { position: relative; display: block; inline-size: var(--wide); block-size: auto; aspect-ratio: var(--ratio, 1); }
+.pos-stand.cut::before {
+  content: ''; position: absolute; inset-block-end: -2px; inset-inline: 0; margin-inline: auto; inline-size: calc(var(--wide) * .8); block-size: 10px;
+  border-radius: 50%; background: radial-gradient(closest-side, rgba(0, 0, 0, .42), transparent);
+}
+/* a dark product (a black phone, a tyre) would be lost on a dark tile: there it stands before a lighter panel (--stand-back, styles.css) */
+.pos-stand.cut.dark > .pos-stand-img { border-radius: 10px; background: var(--stand-back); }
+@media (forced-colors: active) { .pos-stand.cut.dark > .pos-stand-img { forced-color-adjust: none; background: #7D8797; } }
+.pos-stand.card-picture { --tall: 84px; }
+.pos-stand.card-picture > .pos-stand-img { border-radius: 10px; box-shadow: 0 6px 10px -5px rgba(0, 0, 0, .5), 0 0 0 1px var(--line); background: #fff; }
+.pos-big .pos-stand { max-inline-size: none; block-size: 132px; --tall: 140px; }
+.pos-big .pos-stand.card-picture { --tall: 132px; }
+/* with a mouse and a graphics card (pos-lean: useLean): the product lifts, comes nearer and leans towards the mouse */
+@media (prefers-reduced-motion: no-preference) {
+  .pos-lean .pos-stand-img { transition: transform .18s ease-out; }
+  .pos-lean .pos-tile:is(:hover, :focus-visible) .pos-stand-img { transform: perspective(700px) translateY(-8px) scale(1.14) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); }
+  .pos-lean .pos-stand.cut::before { transition: transform .18s ease-out, opacity .18s ease-out; }
+  .pos-lean .pos-tile:is(:hover, :focus-visible) .pos-stand.cut::before { transform: scale(.8); opacity: .6; }
+}
 
 /* ---------- 2.0: the till for supermarkets (src/pos/Register.tsx) ----------
    Three columns on a till screen: the items, the cart, the payment. At 1366×768 and 1920×1080 the cart and the
@@ -187,13 +224,16 @@ html[dir='rtl'] .pos-quick-move-back svg { transform: none; }
 
 .pos-pay-panel { display: flex; flex-direction: column; gap: 10px; padding: 14px; max-height: calc(100vh - 220px); min-height: 360px; }
 .pos-pay-scroll { flex: 1; min-height: 0; overflow: auto; gap: 10px; }
-.pos-total-box { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 12px 14px; border-radius: 14px; background: var(--accent); color: #fff; }
-.pos-total-label { font-size: .95rem; opacity: .9; }
+.pos-total-box { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 14px; background: color-mix(in srgb, var(--ink) 5%, var(--surface)); color: var(--ink); }
+.pos-total-label { font-size: .95rem; color: var(--ink-2); }
 .pos-total-big { font-size: 2.6rem; line-height: 1.1; text-align: end; letter-spacing: -.01em; }
-.pos-total-box .pos-eq { color: #fff; opacity: .85; margin: 0; padding: 0; }
-.pos-saved { align-self: flex-start; padding: 2px 10px; border-radius: 999px; background: rgba(255, 255, 255, .2); font-weight: 600; font-size: .9rem; }
+.pos-total-box .pos-eq { color: var(--ink-2); margin: 0; padding: 0; }
+.pos-saved { align-self: flex-start; padding: 2px 10px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); font-weight: 600; font-size: .9rem; }
 .pos-methods { display: flex; }
 .pos-methods > button { flex: 1; min-height: 44px; }
+.track.pos-methods > button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-soft-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
+.track.pos-methods > button[aria-pressed='true']:is(:active, [data-pressed]) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 3px color-mix(in srgb, var(--accent) 34%, transparent); }
+@media (forced-colors: active) { .track.pos-methods > button[aria-pressed='true'] { background: Highlight; color: HighlightText; } }
 .pos-wallets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pos-wallet { margin: 0; }
 .pos-cash { gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
@@ -208,6 +248,7 @@ html[dir='rtl'] .pos-quick-move-back svg { transform: none; }
 .pos-v2 .pos-actions { grid-template-columns: 1fr 1fr; }
 .pos-v2 .pos-pay-btn { grid-column: 1 / -1; min-height: 60px; font-size: 1.35rem; }
 .pos-exact { align-self: center; }
+.pos-exact.link-btn { color: var(--ink-2); }
 
 .pos-done { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; border: 2px solid var(--ok, #16a34a); background: var(--surface); }
 .pos-done-head { display: flex; align-items: center; gap: 8px; color: var(--ok, #15803d); font-size: 1.1rem; }
@@ -230,7 +271,7 @@ html[dir='rtl'] .pos-quick-move-back svg { transform: none; }
 .pos-keys td:first-child { white-space: nowrap; width: 1%; }
 .pos-pin-input.input { font-size: 2rem; letter-spacing: .4em; text-align: center; }
 .pos-pic-thumb { position: relative; display: inline-flex; flex-direction: column; gap: 4px; align-items: center; }
-.pos-pic-thumb img { width: 96px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.pos-pic-thumb img { width: 96px; height: 64px; object-fit: cover; background: #fff; border-radius: 8px; border: 1px solid var(--line); }
 .pos-pair-code { font-size: 1.4rem; letter-spacing: .2em; }
 
 /* a gift voucher: hidden on screen, printed alone on the receipt roll */
@@ -276,7 +317,9 @@ html[dir='rtl'] .pos-quick-move-back svg { transform: none; }
    The register measures the room under its bar and gives it to .pos-body (Register.tsx): the three columns fill it
    and each scrolls inside itself, so the page never scrolls and Pay, the total, the customer and the discount stay. */
 .pos-v2 .pos-body[style] { align-items: stretch; min-height: 0; }
-.pos-v2 .pos-body[style] > .pos-items { overflow: auto; min-height: 0; padding-inline-end: 2px; }
+.pos-v2 .pos-body[style] > .pos-items { overflow: auto; min-height: 0; padding-inline-end: 6px; }
+/* (the count on a tile's corner stands out over the top of the first row) */
+.pos-v2 .pos-grid:first-child { padding-block-start: 8px; }
 .pos-v2 .pos-body[style] > .pos-cart, .pos-v2 .pos-body[style] > .pos-pay-panel { max-height: none; min-height: 0; height: 100%; }
 .pos-v2 .pos-body[style] .pos-lines { overflow: auto; }
 .pos-pay-fixed { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
@@ -309,9 +352,7 @@ html[dir='rtl'] .pos-quick-move-back svg { transform: none; }
 /* 2.0.0-beta.3: a sale ends in one of two big buttons side by side (Sale, Sale & print), on both tills */
 .pos-v2 .pos-actions .btn.pos-pay-btn { grid-column: auto; min-height: 60px; font-size: 1.2rem; white-space: normal; line-height: 1.15; gap: 6px; }
 .pos-v2 .pos-actions .pos-pay-btn { padding-inline: 8px; }
-.pos-v2 .pos-pay-print { background: var(--surface); color: var(--accent); border: 2px solid var(--accent); }
-.pos-v2 .pos-pay-print:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
-.pos-v2 .pos-pay-print:disabled { border-color: var(--line); color: var(--ink-3); }
+.pos-v2 .pos-pay-print { font-weight: 600; }
 /* the simple till: the total, cash or credit, the two buttons; a field comes only when it is needed or asked for */
 .pos-pay-simple .pos-total-big { font-size: 3rem; }
 .pos-pay-simple .pos-methods > button { min-height: 52px; font-size: 1.05rem; }

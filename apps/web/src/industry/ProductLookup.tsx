@@ -385,7 +385,7 @@ export function FindPicturesDialog({ onClose, onAdded }: { onClose(): void; onAd
         <ErrorBox error={error} />
         <div className="row">
           {status?.running
-            ? <button type="button" className="btn" disabled={busy} onClick={() => void act('stop')}><Icon name="x" size={16} />{t('plk_stop')}</button>
+            ? <button type="button" className="btn" disabled={busy} onClick={() => void act('stop')}><Icon name="x" size={16} tone="grey" />{t('plk_stop')}</button>
             : <button type="button" className="btn primary" disabled={busy || !status} onClick={() => void act('start')}><Icon name="search" size={16} />{t('plk_start')}</button>}
           <button type="button" className="btn" onClick={onClose}>{t('plk_close')}</button>
         </div>

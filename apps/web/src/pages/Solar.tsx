@@ -88,7 +88,7 @@ export function Solar({ tab = 'home' }: { tab?: SolarTab }) {
       <div className="track no-print" role="tablist" aria-label={t('sl_title')}>
         {TABS.filter((x) => (x !== 'new' && x !== 'electrical') || can('solarSystem')).map((x) => (
           <a key={x} role="tab" aria-selected={tab === x} aria-pressed={tab === x} href={href(x === 'home' ? 'solar' : `solar/${x}`)}
-            className={'btn small' + (tab === x ? ' primary' : '')}>{t(`sl_tab_${x}` as Key)}</a>
+            className="btn small">{t(`sl_tab_${x}` as Key)}</a>
         ))}
       </div>
       {summary && !summary.available && <div className="alert"><PlanNote k="sl_needsPro" /> <a href={href('plans')}>{t('planLicense')}</a></div>}

@@ -48,7 +48,7 @@ describe('text stays inside its box', () => {
     // "Electricity & generator", "Salaries & wages", "مووچە و هەقدەست" ran under the next button
     expect(rule('.btn.wraps')).toMatch(/white-space: normal; text-align: start; min-inline-size: 0; overflow-wrap: break-word;/);
     const expenses = read('./pages/Expenses.tsx');
-    expect(expenses).toContain("className={'btn wraps' + (category === c ? ' primary' : '')}");
+    expect(expenses).toContain('aria-checked={category === c} className="btn wraps"');
     expect(expenses).toContain("gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))'");
     // every other button keeps its label on one line
     expect(rule('.btn')).toContain('white-space: nowrap;');

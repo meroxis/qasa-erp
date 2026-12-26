@@ -4,6 +4,7 @@ import { ApiError, onBusyChange, type AccountView, type Permission, type PlanSta
 import { isKey, useI18n, type I18n, type Key } from './i18n.ts';
 import { may, type Action } from './may.ts';
 import { planForLimit, planPhrase } from './plan-needed.ts';
+import { ICON_TONES, type Tone } from './tones.ts';
 
 /* ---------- shared data ---------- */
 
@@ -363,10 +364,17 @@ export function EmptyState({ icon = 'inbox', picture, title, text, action, secon
   );
 }
 
-/** A line icon; className "flip" mirrors a directional one (chevron, sign out) in Arabic and Kurdish. */
-export function Icon({ name, size = 18, className }: { name: keyof typeof PATHS | string; size?: number; className?: string }) {
+/** Every icon there is, by name. */
+export const ICON_NAMES: readonly string[] = Object.keys(PATHS);
+
+/**
+ * A line icon; className "flip" mirrors a directional one (chevron, sign out) in Arabic and Kurdish. It says its tone
+ * (tones.ts: what its name means, or `tone` where it means something else here), and the style sheet colours it by that
+ * in buttons and menus.
+ */
+export function Icon({ name, size = 18, className, tone = ICON_TONES[name] }: { name: keyof typeof PATHS | string; size?: number; className?: string; tone?: Tone | undefined }) {
   return (
-    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className={className} data-tone={tone} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={PATHS[name] ?? ''} />
     </svg>
   );

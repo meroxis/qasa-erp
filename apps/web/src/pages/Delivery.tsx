@@ -97,7 +97,7 @@ function Board({ available, sales }: { available: boolean; sales: boolean }) {
       <div className="row no-print">
         <span className="muted small">{t('mx_openCount', { n: i18n.int(orders.length) })}</span>
         <span className="spacer" />
-        <button type="button" className="btn" onClick={reload}><Icon name="undo" size={16} />{t('mx_refresh')}</button>
+        <button type="button" className="btn" onClick={reload}><Icon name="undo" size={16} tone="grey" />{t('mx_refresh')}</button>
         {sales && available && (
           <button type="button" className="btn primary" onClick={() => { setDraftFor(emptyDraft()); setEditing({ id: null }); }}><Icon name="plus" size={16} />{t('mx_newOrder')}</button>
         )}
