@@ -19,9 +19,11 @@ and Open Pet Food Facts. It is free, needs no account, and is **off until an adm
 - **Only the barcode number.** Not the company's name, not a user, not a price, a quantity or anything about
   customers. The request names the app ("QasaERP", its version, and Meroxis' contact address), as the databases ask of
   every program that reads them.
-- **Only a barcode a manufacturer printed.** A code the shop made itself is never sent: a scale's label and every
+- **Only a number that can be a manufacturer's barcode.** Never sent: a scale's label and every
   number in the ranges kept for use inside a shop (EAN-13 starting with 2, 02 or 04, which is where the app numbers
   its own variants), anything shorter than 8 digits, anything with letters, and a code whose check digit is wrong.
+  The number is all there is to judge by: a number the shop made up itself, 8, 12, 13 or 14 digits long, is sent when
+  it is outside those ranges and its check digit happens to fit (about one in ten). The setting says that too.
 - **Only to those four databases**, over https: `world.openfoodfacts.org`, `world.openbeautyfacts.org`,
   `world.openproductsfacts.org`, `world.openpetfoodfacts.org`, and their picture hosts (`images.…`). A redirect
   anywhere else is refused.

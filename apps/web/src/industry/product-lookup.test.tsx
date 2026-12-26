@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Lang } from '@qasa/core';
+import { internalBarcode, publicBarcode, type Lang } from '@qasa/core';
 import type { Permission } from '../api.ts';
 import { DataContext } from '../components.tsx';
 import { I18nContext, makeI18n, type Key } from '../i18n.ts';
@@ -39,6 +39,18 @@ const FOUND: ProductLookupResult = {
 };
 const OWN: PreparedPicture = { data: 'T1dO', mime: 'image/webp' };
 const FROM_LOOKUP: PreparedPicture = { data: '/9j/4AAQ', mime: 'image/jpeg', lookupBarcode: COKE, source: 'openfoodfacts' };
+
+describe('what the setting promises about the shop’s own barcodes', () => {
+  it('says never only of scale labels and the app’s own numbers, as the check judges by the number alone', () => {
+    // a scale's label and a variant numbered by the app: never. A number of the shop's own whose check digit fits: sent
+    expect(publicBarcode('2100017012503')).toBeNull();
+    expect(publicBarcode(internalBarcode(17))).toBeNull();
+    expect(publicBarcode('10000007')).toBe('10000007');
+    expect(textOf('en', 'plk_explain')).toContain('Scale labels and the numbers the app makes are never sent; a number of your own that looks like a manufacturer’s barcode may be.');
+    expect(textOf('ar', 'plk_explain')).toContain('أما رقم من عندك يشبه باركود الشركة المصنّعة فقد يُرسَل.');
+    expect(textOf('ku', 'plk_explain')).toContain('ژمارەیەکی خۆت کە لە بارکۆدی کارگە بچێت، لەوانەیە بنێردرێت.');
+  });
+});
 
 describe('what the form shows under the barcode', () => {
   const both = { look: true, setUp: true };
