@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { PICTURE_SOURCE_NAMES } from '@qasa/core';
 import { ErrorBox, Icon, Modal, useMay, useToast } from '../components.tsx';
 import { useI18n, type Key } from '../i18n.ts';
@@ -7,9 +7,10 @@ import { hasCamera, ItemImage, MAX_PICTURE_FILE_BYTES, pictureSaved, preparePict
 import { itemPicturesApi, type FoundPicture, type NoPictureReason, type PictureItem } from './item-pictures-api.ts';
 import { ItemPictureCredit } from './LibraryCredit.tsx';
 import { mediaApi } from './media-api.ts';
-import { PictureDesk, scannedInto, type Asked, type Chosen, type DeskApi } from './picture-desk.ts';
+import { PictureDesk, type Asked, type Chosen, type DeskApi } from './picture-desk.ts';
 import { FindAllPictures, saveLookupSetting, useLookupSettings } from './ProductLookup.tsx';
 import { QuickItemForm } from './QuickItemForm.tsx';
+import { ScanBurst } from './scan-burst.ts';
 import './missing-pictures.css';
 
 /**
@@ -18,11 +19,16 @@ import './missing-pictures.css';
  * scanner never touches the mouse. What happens is in picture-desk.ts; here it is only drawn.
  */
 
-/** What Enter in the scan box means: a code is scanned; the box empty, the picture on the screen is used. */
-export function enterMeans(text: string, msSinceScan: number, ready: boolean): 'scan' | 'use' | 'nothing' {
+/** A picture is confirmed by Enter only after it has been on the screen this long: nobody has looked at it before. */
+export const SEEN_MS = 500;
+
+/**
+ * What Enter in the scan box means: a code is scanned; the box empty, the picture on the screen (for `seenFor` ms) is
+ * used. Not by a key that is held down (`held`), nor by the second Enter some scanners end a code with.
+ */
+export function enterMeans(text: string, seenFor: number, held: boolean): 'scan' | 'use' | 'nothing' {
   if (text.trim()) return 'scan';
-  // some scanners end a code with two Enters: the second one confirms nothing
-  return ready && msSinceScan > 400 ? 'use' : 'nothing';
+  return !held && seenFor >= SEEN_MS ? 'use' : 'nothing';
 }
 
 /** Why a question brought no picture, in plain words. */
@@ -33,12 +39,15 @@ export function whyText(why: NoPictureReason, asked: Asked | null): Key {
     case 'own': return 'mp_own';
     case 'words': return 'mp_noWords';
     case 'busy': return 'plk_busyOne';
-    case 'library_busy': return 'mp_libraryBusy';
+    case 'library_busy': return asked === 'commons' ? 'mp_commonsBusy' : 'mp_libraryBusy';
     case 'used_up': return 'mp_usedUp';
     case 'unreachable': return 'mp_unreachable';
     default: return asked === 'barcode' ? 'plk_noneForItem' : 'mp_noneByName';
   }
 }
+
+/** A search that takes longer than this is told to be a long one. */
+const LONG_MS = 6_000;
 
 const deskApi: DeskApi = {
   missing: (q, after) => itemPicturesApi.missing(q, after), scan: itemPicturesApi.scan, look: itemPicturesApi.look, search: itemPicturesApi.search,
@@ -103,7 +112,7 @@ export function MissingPicturesView({ desk, paused = false, onNewItem, onClose }
   const lookup = useLookupSettings();
   const s = useSyncExternalStore(desk.subscribe, desk.get, desk.get);
   const box = useRef<HTMLInputElement>(null);
-  const scannedAt = useRef(0);
+  const [listKeys] = useState(() => new ScanBurst());
   const [bulk, setBulk] = useState(false);
   const focusBox = () => box.current?.focus({ preventScroll: true });
   // (on a phone or a tablet that would bring the keyboard up over the pictures after every tap: there the first digit
@@ -123,15 +132,23 @@ export function MissingPicturesView({ desk, paused = false, onNewItem, onClose }
     return () => window.removeEventListener('keydown', onKey);
   }, [paused]);
 
-  const scan = (code: string) => { scannedAt.current = Date.now(); void desk.scan(code); toBox(); };
+  const scan = (code: string) => { void desk.scan(code); toBox(); };
   const onScanKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
     // read from the box itself: a scanner is faster than the page is drawn
     const text = e.currentTarget.value;
-    const means = enterMeans(text, Date.now() - scannedAt.current, desk.ready());
+    const means = enterMeans(text, desk.seenFor(), e.repeat);
     if (means === 'scan') { e.currentTarget.value = ''; scan(text); }
     if (means === 'use') void desk.use();
+  };
+  // the cursor is in the list's search box and the next item is scanned: its code goes there, and is a scan all the same
+  const onListKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    const scanned = listKeys.key(e);
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    void desk.enterInList(e.currentTarget.value, scanned);
+    toBox();
   };
 
   const rows = desk.rows();
@@ -152,7 +169,8 @@ export function MissingPicturesView({ desk, paused = false, onNewItem, onClose }
 
       <div className="mp-body">
         <div className="mp-list">
-          <input className="input" type="search" placeholder={t('mp_searchList')} aria-label={t('mp_searchList')} value={s.q} onChange={(e) => void desk.load(e.target.value)} />
+          <input className="input" type="search" placeholder={t('mp_searchList')} aria-label={t('mp_searchList')} value={s.q}
+            onKeyDown={onListKey} onChange={(e) => void desk.load(e.target.value)} />
           <ul aria-label={t('mp_title')}>
             {rows.map((item) => (
               <li key={item.id}>
@@ -273,6 +291,16 @@ function ItemPane({ desk, chosen, toBox, onScan }: { desk: PictureDesk; chosen: 
   const file = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const cards = useRef<HTMLFieldSetElement>(null);
+  const [wordKeys] = useState(() => new ScanBurst());
+  // the first library can be busy for a while: after a few seconds the person is told, and may ask the other one
+  const { looking } = chosen;
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    setLong(false);
+    if (looking !== 'commons') return;
+    const timer = window.setTimeout(() => setLong(true), LONG_MS);
+    return () => window.clearTimeout(timer);
+  }, [looking]);
   // the chosen picture is always one the person sees: Enter would take it
   const { selected } = chosen;
   const shown = selected !== null && !!chosen.previews[selected];
@@ -298,12 +326,14 @@ function ItemPane({ desk, chosen, toBox, onScan }: { desk: PictureDesk; chosen: 
   };
   // after the click has done its own: the next scan or Enter goes to the scan box
   const boxAfterPointer = () => window.setTimeout(toBox, 0);
-  const search = (library: 'commons' | 'openverse') => {
-    const scanned = scannedInto(chosen.words);
-    if (scanned) { onScan(scanned.code); return; }
-    void desk.search(library);
-    toBox();
+  const search = (library: 'commons' | 'openverse') => { void desk.search(library); toBox(); };
+  // the next item scanned while the cursor is in the words: its code is no words, and is sent nowhere
+  const onWordKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    const scanned = wordKeys.key(e);
+    if (scanned) { e.preventDefault(); onScan(scanned); }
   };
+  // the second click of a double click is for the picture before, not for the next item's
+  const use = (e: ReactMouseEvent) => { if (e.detail < 2) void desk.use(); toBox(); };
   const busy = chosen.saving || preparing;
   const byName = chosen.asked === 'commons' || chosen.asked === 'openverse' || chosen.pictures.some((p) => p.by === 'name');
 
@@ -313,10 +343,12 @@ function ItemPane({ desk, chosen, toBox, onScan }: { desk: PictureDesk; chosen: 
       <span className="muted small ltr num">{chosen.item.code}{chosen.item.barcode && ` · ${chosen.item.barcode}`}</span>
     </div>
   );
+  const switchedOff = !chosen.active && <span className="muted small">{t('mp_inactive')}</span>;
   if (chosen.hasPicture && !chosen.replacing) {
     return (
       <div className="stack">
         {head}
+        {switchedOff}
         <ErrorBox error={chosen.error} />
         <div className="mp-has">
           <ItemImage itemId={chosen.item.id} name={name} size={150} />
@@ -335,6 +367,7 @@ function ItemPane({ desk, chosen, toBox, onScan }: { desk: PictureDesk; chosen: 
   return (
     <div className="stack">
       {head}
+      {switchedOff}
       {chosen.pictures.length > 0 && (
         <fieldset className="mp-pictures" ref={cards}>
           <legend className="visually-hidden">{t('mp_choose')}</legend>
@@ -344,13 +377,13 @@ function ItemPane({ desk, chosen, toBox, onScan }: { desk: PictureDesk; chosen: 
         </fieldset>
       )}
       <div role="status" className="mp-status">
-        {chosen.looking && <><span className="spinner small" aria-hidden="true" /> {t('plk_looking')}</>}
-        {!chosen.looking && chosen.why && chosen.why !== 'off' && <span className="muted">{t(whyText(chosen.why, chosen.asked))}</span>}
+        {looking && <><span className="spinner small" aria-hidden="true" /> {t(long ? 'mp_stillLooking' : 'plk_looking')}</>}
+        {!looking && chosen.why && chosen.why !== 'off' && <span className="muted">{t(whyText(chosen.why, chosen.asked))}</span>}
       </div>
-      {!chosen.looking && chosen.why === 'off' && chosen.asked === 'barcode' && <SwitchedOff which="barcode" onTurnedOn={() => { void desk.switchedOn(true); toBox(); }} />}
+      {!looking && chosen.why === 'off' && chosen.asked === 'barcode' && <SwitchedOff which="barcode" onTurnedOn={() => { void desk.switchedOn(true); toBox(); }} />}
       <ErrorBox error={chosen.error} />
       <div className="row mp-actions">
-        <button type="button" className="btn primary" disabled={busy || !desk.ready()} onClick={() => { void desk.use(); toBox(); }}><Icon name="check" size={16} />{t('plk_useThis')}</button>
+        <button type="button" className="btn primary" disabled={busy || !desk.ready()} onClick={use}><Icon name="check" size={16} />{t('plk_useThis')}</button>
         {desk.ready() && !touch && <span className="muted small">{t('mp_enterHint')}</span>}
         {touch && <button type="button" className="btn" disabled={busy} onClick={() => pick(camera.current)}><Icon name="camera" size={16} />{t('plk_takePhoto')}</button>}
         <button type="button" className="btn" disabled={busy} onClick={() => pick(file.current)}><Icon name="upload" size={16} />{t('plk_chooseFile')}</button>
@@ -363,10 +396,11 @@ function ItemPane({ desk, chosen, toBox, onScan }: { desk: PictureDesk; chosen: 
         <form className="mp-search" onSubmit={(e) => { e.preventDefault(); search('commons'); }}>
           <label className="field">
             <span>{t('mp_words')}</span>
-            <input className="input" type="text" dir="auto" maxLength={80} autoComplete="off" value={chosen.words} onChange={(e) => desk.setWords(e.target.value)} />
+            <input className="input" type="text" dir="auto" maxLength={80} autoComplete="off" value={chosen.words}
+              onKeyDown={onWordKey} onChange={(e) => desk.setWords(e.target.value)} />
           </label>
-          <button type="submit" className="btn" disabled={!!chosen.looking}><Icon name="search" size={16} />{t('mp_searchName')}</button>
-          {byName && !can.sample && <button type="button" className="btn" disabled={!!chosen.looking} onClick={() => search('openverse')}>{t('mp_morePictures')}</button>}
+          <button type="submit" className="btn" disabled={!!looking}><Icon name="search" size={16} />{t('mp_searchName')}</button>
+          {byName && !can.sample && <button type="button" className="btn" disabled={!!looking && !long} onClick={() => search('openverse')}>{t('mp_morePictures')}</button>}
           <span className="muted small mp-sent">
             {t(can.sample ? 'mp_sentSample' : 'mp_sent')}{chosen.left !== null && <> {t('mp_left', { n: int(chosen.left) })}</>}
           </span>

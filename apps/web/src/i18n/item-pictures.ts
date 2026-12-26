@@ -33,6 +33,7 @@ export const ITEM_PICTURES_TEXT = {
     'وێنەی خۆت تەنها لە کۆمپانیاکەتدا دەمێنێتەوە. وێنەی کتێبخانەیەکی بێبەرامبەریش ناوی خاوەنەکەی لەگەڵدا دەمێنێتەوە.'
   ],
   mp_has: ['هذه المادة لها صورة.', 'This item already has a picture.', 'ئەم کاڵایە وێنەی هەیە.'],
+  mp_inactive: ['هذه المادة موقوفة، فلا تُحسب هنا.', 'This item is switched off, so it is not counted here.', 'ئەم کاڵایە ناچالاکە، بۆیە لێرە ناژمێردرێت.'],
   mp_replace: ['استبدل الصورة', 'Replace the picture', 'وێنەکە بگۆڕە'],
   mp_saved: ['حُفظت صورة {name}', 'The picture of {name} is saved', 'وێنەی {name} پاشەکەوت کرا'],
   mp_notSaved: ['لم تُحفظ صورة {name}.', 'The picture of {name} was not saved.', 'وێنەی {name} پاشەکەوت نەکرا.'],
@@ -72,6 +73,16 @@ export const ITEM_PICTURES_TEXT = {
   mp_offBarcode: ['البحث عن الصور بالباركود مطفأ.', 'Finding pictures by barcode is switched off.', 'دۆزینەوەی وێنە بە بارکۆد کوژاوەتەوە.'],
   mp_offName: ['البحث عن الصور بالاسم مطفأ.', 'Searching for pictures by name is switched off.', 'گەڕان بەدوای وێنە بە ناو کوژاوەتەوە.'],
   mp_askAdmin: ['يمكن للمدير تشغيله من الإعدادات.', 'An admin can switch it on in Settings.', 'بەڕێوەبەر دەتوانێت لە ڕێکخستنەکان چالاکی بکات.'],
+  mp_commonsBusy: [
+    'مكتبة Wikimedia Commons مشغولة الآن. حاول بعد دقيقة، أو اضغط «صور أكثر» للبحث في Openverse.',
+    'Wikimedia Commons is busy just now. Try again in a minute, or press “More pictures” to look in Openverse.',
+    'Wikimedia Commons ئێستا سەرقاڵە. دوای خولەکێک هەوڵ بدەرەوە، یان «وێنەی زیاتر» دابگرە بۆ گەڕان لە Openverse.'
+  ],
+  mp_stillLooking: [
+    'المكتبة مشغولة الآن وما زلنا نحاول، حتى دقيقة واحدة. يمكنك في الأثناء أن تضغط «صور أكثر» أو تمسح المادة التالية.',
+    'The library is busy just now. Still trying, for up to a minute. Meanwhile you can press “More pictures” or scan the next item.',
+    'کتێبخانەکە ئێستا سەرقاڵە و هێشتا هەوڵ دەدەین، تا یەک خولەک. لەم ماوەیەدا دەتوانیت «وێنەی زیاتر» دابگریت یان کاڵای داهاتوو سکان بکەیت.'
+  ],
   mp_libraryBusy: ['المكتبة مشغولة الآن. حاول بعد دقيقة.', 'The library is busy just now. Try again in a minute.', 'کتێبخانەکە ئێستا سەرقاڵە. دوای خولەکێک هەوڵ بدەرەوە.'],
   mp_usedUp: [
     'انتهت عمليات البحث المجانية في Openverse لهذا اليوم. حاول غداً من جديد.',

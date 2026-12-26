@@ -30,6 +30,8 @@ export interface Chosen {
   /** the code it was scanned by; null: chosen from the list */
   code: string | null;
   hasPicture: boolean;
+  /** false: the item is switched off, so it is not one of those counted here */
+  active: boolean;
   /** the person pressed "Replace the picture" */
   replacing: boolean;
   pictures: readonly FoundPicture[];
@@ -74,13 +76,15 @@ export interface Desk {
 export const firstWords = (item: PictureItem): string => item.name.en || item.name.ar || item.name.ku;
 
 /**
- * A scanner that typed into the words box: its barcode (a manufacturer's, so a number written by hand is not taken for
- * one) at the end of what stood there. Null: the words are words.
+ * A number at the end of a box meant for words, six digits or more: perhaps a barcode a scanner typed there (one too
+ * slow for ScanBurst, or one pasted). `sure`: as long as a printed barcode, or a manufacturer's with its check digit.
+ * One that is not sure (a phone number, a model) is a scan only when an item has it. Null: the words are words.
  */
-export function scannedInto(text: string): { words: string; code: string } | null {
-  const m = /^(.*?)([0-9٠-٩۰-۹]{8,14})\s*$/s.exec(text);
-  const code = m ? western(m[2]!) : '';
-  return m && publicBarcode(code) ? { words: m[1]!.trim(), code } : null;
+export function numberAtEnd(text: string): { code: string; sure: boolean } | null {
+  const m = /[0-9٠-٩۰-۹]{6,64}\s*$/.exec(text);
+  if (!m) return null;
+  const code = western(m[0].trim());
+  return { code, sure: /^\d{12,14}$/.test(code) || publicBarcode(code) !== null };
 }
 
 const START: Desk = {
@@ -96,18 +100,26 @@ export class PictureDesk {
   /** the question about that item: goes up with every search */
   private ask = 0;
   private list = 0;
+  /** the picture Enter would take now (null: none), and since when it is on the screen */
+  private seen: { picture: string | null; since: number } = { picture: null, since: 0 };
+  /** items scanned here that are switched off: a picture for one of them changes no number */
+  private readonly off = new Set<string>();
   private readonly api: DeskApi;
   private readonly onSaved: (item: PictureItem, saved: SavedPicture) => void;
+  private readonly now: () => number;
 
-  constructor(api: DeskApi, onSaved: (item: PictureItem, saved: SavedPicture) => void = () => {}) {
+  constructor(api: DeskApi, onSaved: (item: PictureItem, saved: SavedPicture) => void = () => {}, now: () => number = () => performance.now()) {
     this.api = api;
     this.onSaved = onSaved;
+    this.now = now;
   }
 
   readonly get = (): Desk => this.state;
   readonly subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private set(patch: Partial<Desk>): void {
     this.state = { ...this.state, ...patch };
+    const picture = this.ready() ? `${this.turn} ${this.state.chosen!.selected}` : null;
+    if (picture !== this.seen.picture) this.seen = { picture, since: this.now() };
     for (const l of this.listeners) l();
   }
   private setChosen(patch: Partial<Chosen>): void {
@@ -171,8 +183,7 @@ export class PictureDesk {
     }
     if (turn !== this.turn) return;
     if (answer.found && answer.item) {
-      const { hasPicture, ...item } = answer.item;
-      this.show(item, code, hasPicture);
+      this.showScanned(answer.item, code);
     } else if (looksLikeBarcode(code)) {
       this.set({ scanning: null, unknown: code });
     } else {
@@ -182,20 +193,47 @@ export class PictureDesk {
     }
   }
 
+  /**
+   * Enter in the list's search box. `scanned`: the code, when a scanner typed it there (ScanBurst). A scan opens its
+   * item, as from the scan box, and the list is whole again; a number written by hand does so only when an item has it.
+   */
+  async enterInList(text: string, scanned: string | null): Promise<void> {
+    const number = numberAtEnd(text);
+    const code = scanned ?? (number?.sure ? number.code : null);
+    if (code) { void this.load(''); await this.scan(code); return; }
+    if (!number) return;
+    const turn = this.turn;
+    const answer = await this.api.scan(number.code).catch(() => null);
+    if (turn !== this.turn || !answer?.found || !answer.item) return;
+    void this.load('');
+    this.openScanned(answer.item, number.code);
+  }
+
   /** One from the list. */
   choose(item: PictureItem): void {
     this.turn++;
     this.set({ lost: null, error: null });
-    this.show(item, null, this.state.marks[item.id] === 'added');
+    this.show(item, null, this.state.marks[item.id] === 'added', true);
   }
 
-  private show(item: PictureItem, code: string | null, hasPicture: boolean): void {
+  private showScanned({ hasPicture, active, ...item }: NonNullable<ScannedItem['item']>, code: string): void {
+    this.show(item, code, hasPicture, active);
+  }
+  /** The same for a code that was looked for before it was known to be a scan. */
+  private openScanned(item: NonNullable<ScannedItem['item']>, code: string): void {
+    this.turn++;
+    this.set({ lost: null, error: null });
+    this.showScanned(item, code);
+  }
+
+  private show(item: PictureItem, code: string | null, hasPicture: boolean, active: boolean): void {
+    if (active) this.off.delete(item.id); else this.off.add(item.id);
     const known = this.rows().some((i) => i.id === item.id);
     this.set({
       scanning: null, unknown: null,
-      extra: known || hasPicture ? this.state.extra : [item, ...this.state.extra],
+      extra: known || hasPicture || !active ? this.state.extra : [item, ...this.state.extra],
       chosen: {
-        item, code, hasPicture, replacing: false, pictures: [], previews: {}, selected: null, looking: null, why: null, asked: null,
+        item, code, hasPicture, active, replacing: false, pictures: [], previews: {}, selected: null, looking: null, why: null, asked: null,
         words: firstWords(item), left: null, saving: false, error: null
       }
     });
@@ -226,10 +264,30 @@ export class PictureDesk {
 
   setWords(words: string): void { this.setChosen({ words }); }
 
-  /** The words as they stand in the box, sent because the person pressed the button. */
+  /**
+   * The words as they stand in the box, sent because the person pressed the button. Unless they end in a barcode: then
+   * the next item was scanned while the cursor was here. That item is opened, and nothing is sent.
+   */
   async search(library: LibrarySource): Promise<void> {
     const chosen = this.state.chosen;
     if (!chosen || !this.state.can.name) return;
+    const number = numberAtEnd(chosen.words);
+    if (number?.sure) { await this.scan(number.code); return; }
+    if (number) {
+      const turn = this.turn;
+      const ask = ++this.ask;
+      this.setChosen({ looking: library, asked: library, why: null, error: null });
+      let answer: ScannedItem;
+      try {
+        answer = await this.api.scan(number.code);
+      } catch (error) {
+        // it can't be said whose number it is: not sent
+        if (turn === this.turn && ask === this.ask) this.setChosen({ looking: null, error });
+        return;
+      }
+      if (turn !== this.turn || ask !== this.ask) return;
+      if (answer.found && answer.item && answer.item.id !== chosen.item.id) { this.openScanned(answer.item, number.code); return; }
+    }
     await this.question(library, () => this.api.search(chosen.item.id, chosen.words, library));
   }
 
@@ -277,6 +335,9 @@ export class PictureDesk {
     return !!c && !c.saving && !!c.selected && !!c.previews[c.selected] && (!c.hasPicture || c.replacing);
   }
 
+  /** How long that picture is on the screen (ms), so that nothing confirms one nobody has looked at; 0: there is none. */
+  seenFor(): number { return this.seen.picture === null ? 0 : this.now() - this.seen.since; }
+
   async use(): Promise<void> {
     const c = this.state.chosen;
     if (!c || !this.ready()) return;
@@ -303,7 +364,7 @@ export class PictureDesk {
     }
     this.set({
       marks: { ...this.state.marks, [item.id]: 'added' },
-      ...(replaced ? {} : { added: this.state.added + 1, total: this.state.total === null ? null : Math.max(0, this.state.total - 1) })
+      ...(replaced || this.off.has(item.id) ? {} : { added: this.state.added + 1, total: this.state.total === null ? null : Math.max(0, this.state.total - 1) })
     });
     this.onSaved(item, saved);
     if (here()) this.goOn(item);

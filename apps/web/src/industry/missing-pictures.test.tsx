@@ -10,7 +10,7 @@ import { ITEM_PICTURES_TEXT } from '../i18n/item-pictures.ts';
 import { may } from '../may.ts';
 import type { FoundPicture, NoPictureReason, PictureCan, PictureItem } from './item-pictures-api.ts';
 import { LibraryCredit } from './LibraryCredit.tsx';
-import { enterMeans, MissingPicturesButton, MissingPicturesView, whyText } from './MissingPictures.tsx';
+import { enterMeans, MissingPicturesButton, MissingPicturesView, SEEN_MS, whyText } from './MissingPictures.tsx';
 import { PictureDesk, type DeskApi } from './picture-desk.ts';
 import { LookupSettingView } from './ProductLookup.tsx';
 
@@ -39,12 +39,12 @@ const PICTURES: FoundPicture[] = [
 ];
 const ALL: PictureCan = { barcode: true, name: true, sample: false };
 /** A desk whose office answers at once. */
-async function deskWith(options: { can?: PictureCan; pictures?: FoundPicture[]; reason?: NoPictureReason; hasPicture?: boolean; unknown?: boolean; items?: PictureItem[]; left?: number } = {}) {
+async function deskWith(options: { can?: PictureCan; pictures?: FoundPicture[]; reason?: NoPictureReason; hasPicture?: boolean; inactive?: boolean; unknown?: boolean; items?: PictureItem[]; left?: number } = {}) {
   const answer = { itemId: 'tea', pictures: options.pictures ?? [], ...(options.reason ? { reason: options.reason } : {}), ...(options.left !== undefined ? { left: options.left } : {}) };
   const items = options.items ?? [TEA, SERVICE];
   const api: DeskApi = {
     missing: async () => ({ total: items.length, items, next: null, can: options.can ?? ALL }),
-    scan: async (code) => (options.unknown ? { found: false, code } : { found: true, code, item: { ...TEA, hasPicture: options.hasPicture === true } }),
+    scan: async (code) => (options.unknown ? { found: false, code } : { found: true, code, item: { ...TEA, hasPicture: options.hasPicture === true, active: options.inactive !== true } }),
     look: async () => answer, search: async () => answer, found: async (id) => ({ mime: 'image/jpeg', data: id }), use: async () => ({ itemId: 'tea', updatedAt: 'x' }),
     saveOwn: async () => { throw new ApiError(409, 'picture_there', null); }
   };
@@ -100,7 +100,15 @@ describe('the window', () => {
     }
     expect(whyText('not_found', 'commons')).toBe('mp_noneByName');
     expect(whyText('used_up', 'openverse')).toBe('mp_usedUp');
-    expect(whyText('library_busy', 'commons')).toBe('mp_libraryBusy');
+    // the first library busy: the other one is named, with the button that asks it; that one busy: only "in a minute"
+    expect(whyText('library_busy', 'commons')).toBe('mp_commonsBusy');
+    expect(whyText('library_busy', 'openverse')).toBe('mp_libraryBusy');
+    const busy = await deskWith({ reason: 'library_busy' });
+    await busy.search('commons');
+    const html = view(busy, lang);
+    expect(html).toContain(textOf(lang, 'mp_commonsBusy'));
+    expect(html).toMatch(new RegExp(`<button type="button" class="btn">${textOf(lang, 'mp_morePictures')}</button>`));
+    for (const key of ['mp_commonsBusy', 'mp_stillLooking'] as const) expect(i18nOf(lang).t(key), key).toContain(i18nOf(lang).t('mp_morePictures'));
     expect(whyText('words', 'commons')).toBe('mp_noWords');
   });
 
@@ -125,6 +133,15 @@ describe('the window', () => {
     expect(html).toContain(textOf(lang, 'mp_replace'));
     expect(html).not.toContain(textOf(lang, 'plk_useThis'));
     expect(html).not.toContain('type="radio"');
+  });
+
+  it.each(LANGS)('%s: an item that is switched off says that it is not counted', async (lang) => {
+    for (const hasPicture of [false, true]) {
+      const desk = await deskWith({ hasPicture, inactive: true });
+      expect(view(desk, lang)).not.toContain(textOf(lang, 'mp_inactive'));
+      await desk.scan('5449000000996');
+      expect(view(desk, lang)).toContain(textOf(lang, 'mp_inactive'));
+    }
   });
 
   it.each(LANGS)('%s: a barcode no item has: said with its number, and "New item" for whoever may add one', async (lang) => {
@@ -154,18 +171,46 @@ describe('the window', () => {
 });
 
 describe('Enter, the focus and the keys', () => {
-  it('Enter scans what is in the box; in the empty box it takes the picture on the screen, but not a scanner’s second Enter', () => {
-    expect(enterMeans('5449000000996', 0, true)).toBe('scan');
-    expect(enterMeans('  ', 5000, true)).toBe('use');
-    expect(enterMeans('', 5000, false)).toBe('nothing');
-    expect(enterMeans('', 120, true)).toBe('nothing');
+  it('Enter scans what is in the box; in the empty box it takes a picture that was on the screen long enough to be looked at', () => {
+    expect(enterMeans('5449000000996', 0, false)).toBe('scan');
+    expect(enterMeans('  ', 5000, false)).toBe('use');
+    expect(enterMeans('', SEEN_MS, false)).toBe('use');
+    // none there, or only for a moment (a scanner's second Enter, a key pressed twice)
+    expect(enterMeans('', 0, false)).toBe('nothing');
+    expect(enterMeans('', 120, false)).toBe('nothing');
+    // a key held down confirms nothing, however long the picture is there
+    expect(enterMeans('', 60_000, true)).toBe('nothing');
+  });
+
+  it('a held Enter over a list whose pictures come at once saves one item, not the next ones', async () => {
+    const saved: string[] = [];
+    const items = ['a', 'b', 'c', 'd'].map((id): PictureItem => ({ ...TEA, id }));
+    const clock = { ms: 0 };
+    const desk = new PictureDesk({
+      missing: async () => ({ total: 4, items, next: null, can: ALL }), scan: async (code) => ({ found: false, code }),
+      look: async (itemId) => ({ itemId, pictures: [{ ...PICTURES[0]!, id: `p-${itemId}` }] }), search: async (itemId) => ({ itemId, pictures: [] }),
+      found: async (id) => ({ mime: 'image/jpeg', data: id }), use: async (itemId) => { saved.push(itemId); return { itemId, updatedAt: 'x' }; }, saveOwn: async (itemId) => ({ itemId, updatedAt: 'x' })
+    }, () => {}, () => clock.ms);
+    await desk.open();
+    await new Promise((r) => { setTimeout(r, 0); });
+    const press = async (held: boolean) => { if (enterMeans('', desk.seenFor(), held) === 'use') await desk.use(); await new Promise((r) => { setTimeout(r, 0); }); };
+    clock.ms = 2_000;
+    await press(false);
+    for (let i = 0; i < 45; i++) { clock.ms += 33; await press(true); }
+    expect(saved).toEqual(['a']);
+    // pressed again and again without looking: one for each half second at most
+    for (let i = 0; i < 10; i++) { clock.ms += 90; await press(false); }
+    expect(saved).toEqual(['a', 'b', 'c']);
   });
 
   it('the scan box takes the focus when the window opens, after every step and before a key typed elsewhere', () => {
     const source = read('./MissingPictures.tsx');
     expect(source).toContain('useEffect(() => { if (!paused) toBox(); }, [paused, s.chosen?.item.id, s.unknown]);');
     expect(source).toContain('box.current?.focus({ preventScroll: true })');
-    for (const step of ['desk.choose(item); toBox();', 'void desk.use(); toBox();', 'desk.skip(); toBox();', 'desk.replace(); toBox();', 'void desk.scan(code); toBox();']) expect(source, step).toContain(step);
+    for (const step of ['desk.choose(item); toBox();', 'if (e.detail < 2) void desk.use(); toBox();', 'void desk.enterInList(e.currentTarget.value, scanned);\n    toBox();', 'void desk.search(library); toBox();', 'desk.skip(); toBox();', 'desk.replace(); toBox();', 'void desk.scan(code); toBox();']) expect(source, step).toContain(step);
+    // both boxes for words listen for a scanner that types into them
+    expect(source).toContain('onKeyDown={onListKey}');
+    expect(source).toContain('onKeyDown={onWordKey}');
     // what is scanned is read from the box itself, not from the page's last drawing of it
     expect(source).toContain('const text = e.currentTarget.value;');
     // a form open over it gets its own keys
@@ -229,6 +274,6 @@ describe('where it is wired in', () => {
       const holes = texts.map((s) => (s.match(/\{\w+\}/g) ?? []).sort().join());
       expect(new Set(holes).size, key).toBe(1);
     }
-    for (const file of ['./MissingPictures.tsx', './picture-desk.ts', './item-pictures-api.ts', './LibraryCredit.tsx']) expect(read(file), file).not.toMatch(/https?:\/\//);
+    for (const file of ['./MissingPictures.tsx', './picture-desk.ts', './scan-burst.ts', './item-pictures-api.ts', './LibraryCredit.tsx']) expect(read(file), file).not.toMatch(/https?:\/\//);
   });
 });

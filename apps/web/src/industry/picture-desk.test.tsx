@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api.ts';
 import type { FoundPicture, MissingPage, PictureAnswer, PictureItem, ScannedItem } from './item-pictures-api.ts';
-import { firstWords, PictureDesk, scannedInto, type DeskApi } from './picture-desk.ts';
+import { firstWords, numberAtEnd, PictureDesk, type DeskApi } from './picture-desk.ts';
+import { ScanBurst } from './scan-burst.ts';
 
 // The window "Items without a picture" as it works, without the page: every answer comes when the test lets it, so a
 // slow internet and a fast scanner can be played in any order. The one rule above all: never a picture on another item.
@@ -20,7 +21,9 @@ function office(page: Partial<MissingPage> = {}) {
   });
   const api = Object.fromEntries(['missing', 'scan', 'look', 'search', 'found', 'use', 'saveOwn'].map((k) => [k, call(k)])) as unknown as DeskApi;
   const saved: string[] = [];
-  const desk = new PictureDesk(api, (i) => saved.push(i.id));
+  /** the clock the desk reads, moved by the test */
+  const clock = { ms: 1_000 };
+  const desk = new PictureDesk(api, (i) => saved.push(i.id), () => clock.ms);
   /** the oldest unanswered question of this kind */
   const next = (what: string): Asked => {
     const at = asked.findIndex((a) => a.what === what);
@@ -28,11 +31,11 @@ function office(page: Partial<MissingPage> = {}) {
     return asked.splice(at, 1)[0]!;
   };
   const list: MissingPage = { total: 3, items: [item('tea'), item('rice'), item('salt')], next: null, can: { barcode: true, name: true, sample: false }, ...page };
-  return { desk, asked, next, saved, list, waiting: (what: string) => asked.filter((a) => a.what === what).length };
+  return { desk, asked, next, saved, list, clock, waiting: (what: string) => asked.filter((a) => a.what === what).length };
 }
 const bytes = (id: string) => ({ mime: 'image/jpeg', data: `data-of-${id}` });
 const answer = (itemId: string, ...pictures: FoundPicture[]): PictureAnswer => ({ itemId, pictures, ...(pictures.length ? {} : { reason: 'not_found' as const }) });
-const scanned = (i: PictureItem, hasPicture = false): ScannedItem => ({ found: true, code: i.barcode ?? '', item: { ...i, hasPicture } });
+const scanned = (i: PictureItem, hasPicture = false, active = true): ScannedItem => ({ found: true, code: i.barcode ?? '', item: { ...i, hasPicture, active } });
 
 /** The window open, the first item of the list with its picture on the screen. */
 async function opened(page: Partial<MissingPage> = {}) {
@@ -93,6 +96,57 @@ describe('going through the items', () => {
     // one that was skipped can be chosen again
     desk.choose(item('tea'));
     expect(desk.get().chosen).toMatchObject({ item: { id: 'tea' }, hasPicture: false });
+  });
+
+  it('a picture is known to be on the screen only since it is there: each item’s, and each chosen one, from the beginning', async () => {
+    const { desk, next, clock } = await opened();
+    clock.ms += 5_000;
+    expect(desk.seenFor()).toBe(0);
+    await next('look').answer(answer('tea', picture('p1'), picture('p2')));
+    clock.ms += 5_000;
+    expect(desk.seenFor()).toBe(0); // found, not here yet
+    await next('found').answer(bytes('p1'));
+    expect(desk.seenFor()).toBe(0);
+    clock.ms += 700;
+    expect(desk.seenFor()).toBe(700);
+    await next('found').answer(bytes('p2'));
+    expect(desk.seenFor()).toBe(700); // another card beside it changes nothing
+    desk.select('p2');
+    expect(desk.seenFor()).toBe(0);
+    clock.ms += 600;
+    // saved, and the next item of the list is there with its picture a moment later: that one counts from now
+    void desk.use();
+    expect(desk.seenFor()).toBe(0);
+    await next('use').answer({ itemId: 'tea', updatedAt: 'x' });
+    await next('look').answer(answer('rice', picture('p3')));
+    await next('found').answer(bytes('p3'));
+    clock.ms += 60;
+    expect(desk.ready()).toBe(true);
+    expect(desk.seenFor()).toBe(60);
+  });
+
+  it('an item that is switched off opens from a scan, is not put into the list, and changes no number', async () => {
+    const { desk, next } = await opened();
+    void desk.scan('777777');
+    await next('scan').answer(scanned(item('old'), false, false));
+    expect(desk.get().chosen).toMatchObject({ item: { id: 'old' }, active: false });
+    expect(desk.rows().map((i) => i.id)).toEqual(['tea', 'rice', 'salt']);
+    next('look');
+    await next('look').answer(answer('old', picture('p1')));
+    await next('found').answer(bytes('p1'));
+    void desk.use();
+    await next('use').answer({ itemId: 'old', updatedAt: 'x' });
+    expect(desk.get()).toMatchObject({ added: 0, total: 3, marks: { old: 'added' } });
+    // its own photo, saved after the next item was scanned: no number either
+    void desk.useOwn(item('old'), 'photo', false);
+    await next('saveOwn').answer({ itemId: 'old', updatedAt: 'x' });
+    expect(desk.get()).toMatchObject({ added: 0, total: 3 });
+    // switched on again meanwhile: counted like any other
+    void desk.scan('777777');
+    await next('scan').answer(scanned(item('old')));
+    void desk.useOwn(item('old'), 'photo', false);
+    await next('saveOwn').answer({ itemId: 'old', updatedAt: 'x' });
+    expect(desk.get()).toMatchObject({ added: 1, total: 2 });
   });
 
   it('the next page is asked for when this one is done', async () => {
@@ -299,14 +353,146 @@ describe('searching by name', () => {
     expect(firstWords(item('x', { name: { ar: 'شاي', en: '', ku: 'چا' } }))).toBe('شاي');
   });
 
-  it('a barcode scanned into the words is taken as a scan; a size or a phone number is not', () => {
-    expect(scannedInto('Green tea5449000000996')).toEqual({ words: 'Green tea', code: '5449000000996' });
-    expect(scannedInto('٥٤٤٩٠٠٠٠٠٠٩٩٦')).toEqual({ words: '', code: '5449000000996' });
-    for (const text of ['Green tea', 'Tea 500', 'Paper 07501234567', 'Tea 5449000000997', '']) expect(scannedInto(text), text).toBeNull();
+  it('a number at the end of the words: a barcode’s length or a true check digit is surely a scan, six digits perhaps, a size never', () => {
+    expect(numberAtEnd('Green tea5449000000996')).toEqual({ code: '5449000000996', sure: true });
+    expect(numberAtEnd('٥٤٤٩٠٠٠٠٠٠٩٩٦')).toEqual({ code: '5449000000996', sure: true });
+    // the shop's own, with no manufacturer's number in it
+    expect(numberAtEnd('Tea2000000000015 ')).toEqual({ code: '2000000000015', sure: true });
+    expect(numberAtEnd('Tea 96385074')).toEqual({ code: '96385074', sure: true });
+    for (const [text, code] of [['Paper 07501234567', '07501234567'], ['Filter 123456', '123456'], ['Tea2100017', '2100017']] as const) expect(numberAtEnd(text), text).toEqual({ code, sure: false });
+    for (const text of ['Green tea', 'Tea 500', 'Power bank 20000', 'Tea 5449000000996 box', '']) expect(numberAtEnd(text), text).toBeNull();
+  });
+
+  it('the next item scanned into the words: it is opened, and nothing is sent; the shop’s own barcode too', async () => {
+    const { desk, next, waiting } = await opened();
+    next('look');
+    desk.setWords('Tea2000000000015');
+    void desk.search('commons');
+    // the item before is put away at once: no picture can land on it any more
+    expect(desk.get()).toMatchObject({ scanning: '2000000000015', chosen: null });
+    await next('scan').answer(scanned(item('bread')));
+    expect(desk.get().chosen!.item.id).toBe('bread');
+    expect(waiting('search')).toBe(0);
+    // a shorter number: only the office can say whether it is a barcode of the shop's
+    desk.setWords('Bread2100017');
+    void desk.search('openverse');
+    expect(waiting('search')).toBe(0);
+    const ask = next('scan');
+    expect(ask.args).toEqual(['2100017']);
+    await ask.answer(scanned(item('cheese')));
+    expect(desk.get().chosen).toMatchObject({ item: { id: 'cheese' }, code: '2100017' });
+    expect(waiting('search')).toBe(0);
+  });
+
+  it('a number no item has is part of the words, and so is this item’s own; without an answer nothing is sent', async () => {
+    const { desk, next, waiting } = await opened();
+    desk.setWords('Filter 123456');
+    void desk.search('commons');
+    await next('scan').answer({ found: false, code: '123456' });
+    const ask = next('search');
+    expect(ask.args).toEqual(['tea', 'Filter 123456', 'commons']);
+    await ask.answer(answer('tea', picture('n1', 'name')));
+    void desk.search('commons');
+    await next('scan').answer(scanned(item('tea')));
+    expect(next('search').args[1]).toBe('Filter 123456');
+    void desk.search('commons');
+    await next('scan').fail(new Error('offline'));
+    expect(desk.get().chosen).toMatchObject({ looking: null, error: expect.any(Error) });
+    expect(waiting('search')).toBe(0);
+    // another item was scanned before the office said it: the words stay unsent
+    void desk.search('commons');
+    const late = next('scan');
+    void desk.scan('222222');
+    await next('scan').answer(scanned(item('rice')));
+    await late.answer({ found: false, code: '123456' });
+    expect(waiting('search')).toBe(0);
+    expect(desk.get().chosen!.item.id).toBe('rice');
+  });
+
+  it('while the first library is slow the other one can be asked; the first one’s answer, late, is not mixed in', async () => {
+    const { desk, next } = await opened();
+    void desk.search('commons');
+    const slow = next('search');
+    void desk.search('openverse');
+    await next('search').answer(answer('tea', picture('o1', 'name')));
+    await slow.answer({ itemId: 'tea', pictures: [], reason: 'library_busy' });
+    expect(desk.get().chosen).toMatchObject({ looking: null, why: null, selected: 'o1' });
+  });
+});
+
+describe('a scanner in a box meant for words', () => {
+  /** The keys as they come, `gap` ms apart, Enter last. */
+  const type = (text: string, gap: number, burst = new ScanBurst(), from = 1_000) => {
+    let at = from;
+    for (const key of text) { expect(burst.key({ key, timeStamp: at })).toBeNull(); at += gap; }
+    return burst.key({ key: 'Enter', timeStamp: at });
+  };
+
+  it('keys in a run with Enter behind them are a scan, whatever the code is', () => {
+    for (const code of ['5449000000996', '2000000000015', '4711', 'ABC-12', '٤٧١١٠']) for (const gap of [1, 12, 35]) expect(type(code, gap), `${code} ${gap}`).toBe(code);
+  });
+
+  it('what a person typed before it is not part of the code, and what a person types is no scan', () => {
+    const burst = new ScanBurst();
+    let at = 0;
+    for (const key of 'tea') burst.key({ key, timeStamp: at += 140 });
+    expect(type('2000000000015', 8, burst, at + 900)).toBe('2000000000015');
+    for (const gap of [70, 120, 400]) expect(type('123456', gap), String(gap)).toBeNull();
+    // typed fast by hand, Enter after a moment
+    const hand = new ScanBurst();
+    for (const [i, key] of [...'the'].entries()) hand.key({ key, timeStamp: i * 40 });
+    expect(hand.key({ key: 'Enter', timeStamp: 400 })).toBeNull();
+  });
+
+  it('a held key, a shortcut or an arrow between ends the run; the Shift of a capital letter does not', () => {
+    const run = (...keys: { key: string; repeat?: boolean; ctrlKey?: boolean }[]) => { const burst = new ScanBurst(); return keys.map((k, i) => burst.key({ ...k, timeStamp: i * 5 })).at(-1); };
+    const [a, b, c, enter] = [{ key: 'a' }, { key: 'b' }, { key: 'c' }, { key: 'Enter' }];
+    expect(run({ key: 'Shift' }, a!, { key: 'Shift' }, b!, c!, enter!)).toBe('abc');
+    expect(run(a!, b!, c!, { key: 'c', repeat: true }, enter!)).toBeNull();
+    expect(run(a!, b!, c!, { key: 'v', ctrlKey: true }, enter!)).toBeNull();
+    expect(run(a!, b!, c!, { key: 'Backspace' }, enter!)).toBeNull();
+    expect(run(a!, b!, c!, { key: 'Enter', repeat: true })).toBeNull();
+    expect(run(a!, b!, enter!)).toBeNull();
   });
 });
 
 describe('the list and its search', () => {
+  it('a scan that went into the list’s search opens its item, and the list is whole again', async () => {
+    const { desk, next, waiting } = await opened();
+    next('look');
+    void desk.load('mi6260000000028');
+    await next('missing').answer({ total: 3, items: [], next: null, can: { barcode: true, name: true, sample: false } });
+    void desk.enterInList('mi6260000000028', null);
+    // the item before is gone from the screen at once: no photo can go to it
+    expect(desk.get()).toMatchObject({ q: '', scanning: '6260000000028', chosen: null });
+    await next('missing').answer({ total: 3, items: [item('tea'), item('rice')], next: null, can: { barcode: true, name: true, sample: false } });
+    await next('scan').answer(scanned(item('milk')));
+    expect(desk.get().chosen!.item.id).toBe('milk');
+    // a scanner's run is a scan whatever its code is, one no item has too
+    void desk.enterInList('mi4711', '4711');
+    expect(next('missing').args[0]).toBe('');
+    await next('scan').answer({ found: false, code: '4711' });
+    expect(desk.get()).toMatchObject({ unknown: '4711', chosen: null });
+    expect(waiting('scan')).toBe(0);
+  });
+
+  it('words and Enter stay a search; a number by hand opens an item only when one has it', async () => {
+    const { desk, next, waiting } = await opened();
+    await desk.enterInList('milk', null);
+    await desk.enterInList('626', null);
+    expect(waiting('scan')).toBe(0);
+    expect(desk.get().chosen!.item.id).toBe('tea');
+    void desk.enterInList('626000', null);
+    await next('scan').answer({ found: false, code: '626000' });
+    expect(desk.get()).toMatchObject({ unknown: null, chosen: { item: { id: 'tea' } } });
+    void desk.enterInList('626000', null);
+    await next('scan').fail(new Error('offline'));
+    expect(desk.get().chosen!.item.id).toBe('tea');
+    void desk.enterInList('626000', null);
+    await next('scan').answer(scanned(item('rice')));
+    expect(desk.get()).toMatchObject({ q: '', chosen: { item: { id: 'rice' }, code: '626000' } });
+  });
+
   it('an older answer never replaces a newer one, and a closed window changes nothing', async () => {
     const { desk, next } = await opened();
     void desk.load('t');

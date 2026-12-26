@@ -7,7 +7,8 @@ import type { ImageMime, ItemImageSource } from './media-api.ts';
 export interface PictureItem { id: string; code: string; name: Names; barcode: string | null; publicBarcode: boolean }
 export interface PictureCan { barcode: boolean; name: boolean; sample: boolean }
 export interface MissingPage { total: number; items: PictureItem[]; next: string | null; can: PictureCan }
-export interface ScannedItem { found: boolean; code: string; item?: PictureItem & { hasPicture: boolean } }
+/** `active` false: switched off, so neither in the list nor in the number */
+export interface ScannedItem { found: boolean; code: string; item?: PictureItem & { hasPicture: boolean; active: boolean } }
 export interface FoundPicture {
   id: string;
   by: 'barcode' | 'name';

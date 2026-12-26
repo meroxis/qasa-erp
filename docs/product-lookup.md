@@ -13,6 +13,9 @@ and Open Pet Food Facts. It is free, needs no account, and is **off until an adm
 
 ## What is sent, and to whom
 
+- **When:** an item is added by its barcode; "Find a picture" is pressed; an item is shown in the window "Items without a
+  picture" (the first one as soon as the window opens, then each next one, scanned or not); and for every item without a
+  picture when an admin starts "Find them all automatically". The setting says so in the same words.
 - **Only the barcode number.** Not the company's name, not a user, not a price, a quantity or anything about
   customers. The request names the app ("QasaERP", its version, and Meroxis' contact address), as the databases ask of
   every program that reads them.
@@ -57,9 +60,9 @@ and Open Pet Food Facts. It is free, needs no account, and is **off until an adm
 ## Limits the app keeps
 
 The databases allow 15 product reads a minute from one internet address. The app asks at most 10 a minute, for each
-company and for the whole office server, gives up on a request after three seconds, takes a picture only when its
-bytes really are a JPEG, PNG or WebP that fits an item's picture, and stops the search over every item when the
-databases do not answer three times in a row.
+company and for the whole office server (what one company is refused is not counted for the server), gives up on a
+request after three seconds, takes a picture only when its bytes really are a JPEG, PNG or WebP that fits an item's
+picture, and stops the search over every item when the databases do not answer three times in a row.
 
 ## Items without a picture (2.0.3)
 
@@ -69,11 +72,18 @@ always has the focus, the list of items without a picture, and the item being do
 1. Scan the item (any barcode it has: its own, a unit's, a scale label, or type its code) or pick it from the list.
 2. The pictures the open product databases have for its barcode are shown at once, one of them chosen.
 3. **Use this picture** or Enter saves it and goes to the next item. Or **Choose a file**, **Take a photo** (on a phone or
-   tablet), or **Skip**.
+   tablet), or **Skip**. Enter saves only a picture that has been on the screen for half a second, and a key held down
+   saves nothing more: no picture is confirmed that nobody could see.
+
+A scan works in every box of the window. A scanner types like a keyboard, so a barcode scanned into "Search the list" or
+into the words of "Search by name" is told from typing by its speed, or by a number at the end of the text that is a
+barcode: the scanned item opens, and nothing is sent to a library. After Enter in either box the cursor is in the scan
+box again.
 
 An item that has a picture already is shown with it, and only **Replace the picture** goes on. A barcode nobody has
 offers **New item**. The number and the list come from the server a page at a time, active items only, and are quick with
-100,000 items. The window works without internet and with both switches off: then the photo and the file are there.
+100,000 items; a switched-off item that is scanned opens all the same, says that it is not counted, and changes no
+number. The window works without internet and with both switches off: then the photo and the file are there.
 
 An answer that comes late never lands on the next item: every picture found is kept on the server under a random
 number for the item it was looked for, and is refused for any other. If someone else has given the item a picture
@@ -88,8 +98,10 @@ point of sale → Search for item pictures by name** (an admin; off by default; 
 
 - **Only the words in the search box, and only when somebody presses "Search by name" or "More pictures".** The app puts
   the item's name there (the English one when there is one, because the libraries are mostly written in English) and the
-  person can change it first. Letters and digits only, at most 80 characters; a number alone is never sent. Not the
-  company, a user, a price, a customer or anything else of the item.
+  person can change it first. Letters and digits only, at most 80 characters; a number alone is never sent, and the
+  server takes out every number of seven digits or more (a barcode, a phone number), also one stuck to a word, and any
+  shorter one from four digits on that is the barcode of an item in this company. Not the company, a user, a price, a
+  customer or anything else of the item.
 - **"Search by name" asks [Wikimedia Commons](https://commons.wikimedia.org)** (`commons.wikimedia.org`, its pictures from
   `upload.wikimedia.org` and `thumb.wikimedia.org`). **"More pictures" asks [Openverse](https://openverse.org)**
   (`api.openverse.org`, its pictures through the same address, never from the site it points at). Over https only; a
@@ -100,9 +112,20 @@ point of sale → Search for item pictures by name** (an admin; off by default; 
 ### Which pictures are shown
 
 Only pictures whose own machine-readable licence fields say, all of them alike, **CC0, public domain or CC BY** (any
-version). ShareAlike, NonCommercial, NoDerivatives, "fair use", GFDL alone, a missing or unknown licence, and fields that
-contradict each other are left out. So are pictures with a person's or an emblem's own rights noted, pictures Openverse
-marks as not for everybody, very small pictures, strips, and a CC BY picture whose author field names nobody.
+version). ShareAlike, NonCommercial, NoDerivatives, "fair use", GFDL, a missing or unknown licence, and fields that
+contradict each other are left out.
+
+On Commons the fields alone are not enough. For a photo of an old bottle or a painting they describe **the old object**
+("Public domain"), while the photo itself may be CC BY-SA. So the app also asks which licence templates are on the file's
+page, and shows it only when they bear the fields out: the layout template of CC BY, the one of CC0, or, for public
+domain, one that says the maker of the file gave it away (`PD-self`, `PD-user`, `PD-author`) or that a United States
+government office made it. A file that carries a ShareAlike, GFDL, Free Art or "attribution only" template as well, or one
+for a photo of somebody else's work (`Art Photo`, `Licensed-PD…`), is left out, whatever else it says; an answer in which
+the templates are not complete is not used at all. Some good pictures are lost to this, and that is the safe side. The
+lists are in `picture-library.ts`.
+
+Also left out are pictures with a person's or an emblem's own rights noted, pictures Openverse marks as not for
+everybody, very small pictures, strips, and a CC BY picture whose author field names nobody.
 
 The libraries do not promise that what a contributor wrote is right. The person looks at the picture before using it,
 and "Replace the picture" is always there.
@@ -132,12 +155,17 @@ Read on 26 December 2026.
 | Rule | Where | In the app |
 |---|---|---|
 | A User-Agent with the app's name, version and a contact | [Wikimedia's User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy) | `QasaERP/<version> (info@qasaerp.com; https://qasaerp.com)` |
-| Requests one after another; wait when told "later" (`Retry-After`, else at least 5 seconds) | [API:Etiquette](https://www.mediawiki.org/wiki/API:Etiquette), [Robot policy](https://wikitech.wikimedia.org/wiki/Robot_policy) | One search at a time; at 429, 503 or "too busy" one more try after the wait, then the library is left alone for a while |
-| At most 200 requests a minute with such a User-Agent | [Rate limits](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits) | 10 searches a minute for a company, 20 for the server |
-| Pictures: at most two at once, in the widths Commons keeps ready | [Robot policy](https://wikitech.wikimedia.org/wiki/Robot_policy), [Common thumbnail sizes](https://www.mediawiki.org/wiki/Common_thumbnail_sizes) | Two at once, 250 to 500 wide, never the original; kept in memory for an hour, not fetched twice |
+| Requests one after another; after an answer that took more than a second, 5 seconds of rest; wait when told "later" (`Retry-After`, else at least 5 seconds) | [API:Etiquette](https://www.mediawiki.org/wiki/API:Etiquette), [Robot policy](https://wikitech.wikimedia.org/wiki/Robot_policy) | One search at a time for the whole server, 5 seconds of rest after a slow one; at 429 or 503 the wait it names; at "too busy" up to four more tries, 5 to 10 seconds apart, a minute in all |
+| At most 200 requests a minute with such a User-Agent | [Rate limits](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits) | 10 searches a minute for a company, 20 for the server; what one company is refused is not counted for the server |
+| Pictures: at most two at once, in the widths Commons keeps ready | [Robot policy](https://wikitech.wikimedia.org/wiki/Robot_policy), [Common thumbnail sizes](https://www.mediawiki.org/wiki/Common_thumbnail_sizes) | Two at once, 250 to 500 wide (a file that is itself narrower comes as it is, from `upload.wikimedia.org`); kept in memory for an hour, not fetched twice |
 | The licence is in the file's own fields; name the author and the licence | [CommonsMetadata](https://www.mediawiki.org/wiki/Extension:CommonsMetadata), [Reusing content](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia) | As above |
 | Openverse: keep to its limits, no copying of the collection, name the authors, say plainly that the app uses Openverse and is not endorsed or certified by it | [Terms of service](https://docs.openverse.org/terms_of_service.html) | A search only when a person presses the button, one page of results; the sentence is in the window and in About & legal |
 | Openverse without an account: a small number of searches a day for one internet address | [Throttling](https://docs.openverse.org/api/reference/authentication_and_throttling.html), the answer's own `x-ratelimit` headers | The window says how many are left; at none it says "try again tomorrow" and asks no more that day |
+
+**The search of Commons is often busy.** It then answers "too busy", or takes half a minute (on 26 December 2026 more than
+half of the searches made by hand did). The app keeps trying for up to a minute; after six seconds the
+window says so, and "More pictures" (Openverse) can be pressed meanwhile or afterwards. The next item can be scanned at
+any time: a late answer never lands on it.
 
 **Openverse's daily number is small (about ten when this was written) and belongs to the internet address.** Many Iraqi
 providers put many customers behind one address, and those share it. That is why Commons is asked first and Openverse only
@@ -150,7 +178,8 @@ raises the number, but the key would have to be a secret on every shop's PC, so 
   `found/:id`, `use`; "add items" permission, all through the office's server), reading the libraries' answers and their
   licences `packages/server/src/picture-library.ts`, the credit line and the names of the libraries
   `packages/core/src/product-lookup.ts`, where a picture came from `packages/server/src/media.ts`. Web:
-  `apps/web/src/industry/MissingPictures.tsx` (the window) and `picture-desk.ts` (what it does, without drawing).
+  `apps/web/src/industry/MissingPictures.tsx` (the window), `picture-desk.ts` (what it does, without drawing) and
+  `scan-burst.ts` (a scanner's keys told from a person's).
 - The website demo talks to nobody: `apps/web/src/demo/sample-pictures.ts` draws made-up packets and bottles in place of
   found pictures, and says "Sample picture".
 - Server: `packages/server/src/product-lookup.ts` (`POST /api/items/lookup`, the setting, the search over every
