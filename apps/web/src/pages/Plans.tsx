@@ -203,6 +203,7 @@ export function Plans() {
   const license = plan.license;
   const planName = (id: string) => t(`plan_${id}` as Key);
 
+  const registerFirst = !demo && ['notice', 'due'].includes(plan.freeRegistration?.state ?? '');
   return (
     <div className="stack" style={{ maxWidth: 1000 }}>
       <div className="card pad stack">
@@ -248,7 +249,8 @@ export function Plans() {
 
         <div className="row">
           {plan.trialAvailable && (
-            <button type="button" className="btn primary" disabled={busy} onClick={() => void act(() => api.startTrial(), t('trialStarted'))}>
+            /* one green button: while this PC waits for its registration, that is it */
+            <button type="button" className={'btn' + (registerFirst ? '' : ' primary')} disabled={busy} onClick={() => void act(() => api.startTrial(), t('trialStarted'))}>
               <Icon name="star" size={16} />{t('startTrial', { n: TRIAL_DAYS })}
             </button>
           )}
