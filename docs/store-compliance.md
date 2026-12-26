@@ -1,6 +1,7 @@
 # Store compliance answers
 
-> Note for Meroxis: these answers match what the software does as of 7 November 2026. Re-check them whenever a release
+> Note for Meroxis: these answers match what the software does as of 7 November 2026, and what is
+> said of the Free plan's registration and of item pictures what 2.0.3 does. Re-check them whenever a release
 > changes what the app sends, and have a lawyer licensed in Iraq review the public policies before publishing. The
 > public texts are on qasaerp.com: `/privacy/`, `/terms/`, `/eula/`, `/refunds/`, `/acceptable-use/`, `/data/`,
 > `/third-party/` (and the same under `/en/` and `/ku/`).
@@ -17,7 +18,7 @@ when an app sends anything over the network):
 | Anonymous usage ping: random installation number, version, OS, language, plan, business types, number of companies and users, update channel, first report or not, a one-time nonce (not stored; never the licence number) | Daily; switchable off in Settings | my.qasaerp.com | No; never linked to a licence or a portal account |
 | Licence activation: licence key, hashed PC ID, PC name, app version, invoice public key | Once per PC, then about monthly | my.qasaerp.com (IP and country kept with the activation) | Yes (PC name, IP) |
 | Free plan registration of the PC: a one-time random secret, the hashed PC ID, the app version. The person signs in on my.qasaerp.com in their own browser (Google or email); the app itself never sees or sends the name, the email or a password | Once per PC, only while the person registers (the app asks about every 3 seconds for at most 30 minutes, then never again) | my.qasaerp.com (kept with the customer's account there: the registration number, the hashed PC ID, the date; name and email come from the account) | Yes (linked to the portal account the person chose; IP as for any web request) |
-| Cloud backup (optional): encrypted backup files | Daily when connected | The customer's own Google Drive / OneDrive | Encrypted; Meroxis never receives it |
+| Cloud backup (optional): encrypted backup files | Daily when connected | The customer's own Google Drive (OneDrive is not switched on in any release yet) | Encrypted; Meroxis never receives it |
 | Qasa Relay (optional): encrypted office-network traffic | When switched on | Meroxis relay server (cannot read it) | IP addresses and times |
 | Product pictures and names from the barcode (optional): the barcode number of an item, never a shop's own number | When switched on and an item is added or its picture looked for | Open Food Facts and its sister databases (`docs/product-lookup.md`) | No (IP address as for any web request) |
 | Item pictures by name (optional, from 2.0.3): the words in the search box, the item's name unless the person changes it | When switched on and somebody presses "Search by name" or "More pictures" | Wikimedia Commons; with "More pictures" Openverse (`docs/product-lookup.md`) | No (IP address as for any web request) |
