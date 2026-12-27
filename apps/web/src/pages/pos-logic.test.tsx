@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { tillSource } from '../till-source.ts';
 import { expect, it } from 'vitest';
-import { addRefusal, canPrice, creditPartyNote, partyAskedAfter, parseScan, priceIn, priceRateFor, tilePrice } from './pos-logic.ts';
+import { addRefusal, canPrice, creditPartyNote, onTheGrid, partyAskedAfter, parseScan, priceIn, priceRateFor, tilePrice } from './pos-logic.ts';
 
 const dollarItem = { saleCurrency: 'USD' as const, salePrice: 50000 }; // $500.00
 const dinarItem = { saleCurrency: 'IQD' as const, salePrice: 710000 };
@@ -79,4 +79,13 @@ it('shows a tile\'s picture the way the Items screen does: no address that answe
   expect(till).toMatch(/<span className="num ltr">\{i18n\.date\(invoice\.date\)\} /);
   // on credit the customer box says to choose one, not "walk-in customer"
   expect(till).toContain("placeholder={onCredit ? t('chooseCustomer') : t('pos_walkIn')}");
+});
+
+it("a restaurant's till shows its menu, not what the kitchen cooks with; any other shop shows every item", () => {
+  const items = [{ code: 'KEBAB', salePrice: 8_000 }, { code: 'RICE', salePrice: 0 }, { code: 'TEA', salePrice: 500 }];
+  expect(onTheGrid(items, true).map((x) => x.code)).toEqual(['KEBAB', 'TEA']);
+  expect(onTheGrid(items, false)).toEqual(items);
+  // typed for, everything is found: only the grid before a search leaves them out
+  expect(tillSource()).toContain('if (!n) return onTheGrid(shown, restaurant)');
+  expect(tillSource()).toContain("settings?.businessTypes?.includes('restaurant')");
 });

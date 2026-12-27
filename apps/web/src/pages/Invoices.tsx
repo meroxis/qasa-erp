@@ -1030,9 +1030,10 @@ export function InvoiceDetail({ id, openReturn = false }: { id: string; openRetu
                   <td>{i18n.name(l.itemName)}{l.description && <div className="muted small">{l.description}</div>}
                     {batches.map((b, n) => (
                       <div key={n} className="muted small">
-                        {b.number && <>{t('ex_batch')}: <span className="ltr">{b.number}</span></>}{b.number && b.expiry && ' · '}
-                        {b.expiry && <>{t('ex_expiry')}: <span className="ltr">{i18n.date(b.expiry)}</span></>}
-                        {batches.length > 1 && <> ({qtyText(i18n, b.qtyMilli)} {unitName(i18n, l.unit)})</>}
+                        {/* (each part stays whole: a narrow page breaks the line between them, not inside a date) */}
+                        {b.number && <span style={{ whiteSpace: 'nowrap' }}>{t('ex_batch')}: <span className="ltr">{b.number}</span></span>}{b.number && b.expiry && ' · '}
+                        {b.expiry && <span style={{ whiteSpace: 'nowrap' }}>{t('ex_expiry')}: <span className="ltr">{i18n.date(b.expiry)}</span></span>}
+                        {batches.length > 1 && <> <span style={{ whiteSpace: 'nowrap' }}>({qtyText(i18n, b.qtyMilli)} {unitName(i18n, l.unit)})</span></>}
                       </div>
                     ))}</td>
                   <td className="amount">
@@ -1228,7 +1229,16 @@ function ReturnModal({ invoice: v, onClose }: { invoice: InvoiceView; onClose():
             {lines.map((l) => (
               <tr key={l.lineNo}>
                 {/* (the lines as the books have them: a bonus is returned on its own line) */}
-                <td>{i18n.name(l.itemName)}<div className="muted small">{i18n.money(l.unitPrice, v.currency)}</div>{isFreeLine(l) && <div className="muted small">{t('bns_freeLine')}</div>}</td>
+                <td>{i18n.name(l.itemName)}<div className="muted small">{i18n.money(l.unitPrice, v.currency)}</div>{isFreeLine(l) && <div className="muted small">{t('bns_freeLine')}</div>}
+                  {v.kind === 'sale' && (l.batches?.length ?? 0) > 1 && (
+                    <select className="input small" style={{ marginTop: 4 }} aria-label={t('ex_batch')} value={batchOf[l.lineNo] ?? ''} onChange={(e) => setBatchOf((b) => ({ ...b, [l.lineNo]: e.target.value }))}>
+                      <option value="">{t('ex_backAuto')}</option>
+                      {l.batches!.filter((b) => b.id && b.qtyMilli > (b.backMilli ?? 0)).map((b) => (
+                        <option key={b.id} value={b.id!}>{[b.number || t('ex_noNumber'), b.expiry && i18n.date(b.expiry), `${qtyText(i18n, b.qtyMilli - (b.backMilli ?? 0))} ${unitName(i18n, l.unit)}`, b.held && t('ex_held')].filter(Boolean).join(' · ')}</option>
+                      ))}
+                    </select>
+                  )}
+                </td>
                 <td className="amount">{shown(l, l.qtyMilli)}</td>
                 <td className="amount">{shown(l, l.left)}</td>
                 <td>
@@ -1240,14 +1250,6 @@ function ReturnModal({ invoice: v, onClose }: { invoice: InvoiceView; onClose():
                         {unitName(i18n, inBase[l.lineNo] ? l.unit : unitOf(l)!.unit)}
                       </button>
                     </div>
-                  )}
-                  {v.kind === 'sale' && (l.batches?.length ?? 0) > 1 && (
-                    <select className="input small" style={{ marginTop: 4 }} aria-label={t('ex_batch')} value={batchOf[l.lineNo] ?? ''} onChange={(e) => setBatchOf((b) => ({ ...b, [l.lineNo]: e.target.value }))}>
-                      <option value="">{t('ex_backAuto')}</option>
-                      {l.batches!.filter((b) => b.id && b.qtyMilli > (b.backMilli ?? 0)).map((b) => (
-                        <option key={b.id} value={b.id!}>{[b.number || t('ex_noNumber'), b.expiry && i18n.date(b.expiry), `${qtyText(i18n, b.qtyMilli - (b.backMilli ?? 0))} ${unitName(i18n, l.unit)}`, b.held && t('ex_held')].filter(Boolean).join(' · ')}</option>
-                      ))}
-                    </select>
                   )}
                 </td>
               </tr>

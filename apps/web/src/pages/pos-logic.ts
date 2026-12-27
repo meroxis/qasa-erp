@@ -185,6 +185,13 @@ export function quickIdsFor(fromSettings: readonly string[] | undefined, lastKno
   return [...(fromSettings ?? lastKnown ?? [])];
 }
 
+/**
+ * What the grid shows before anything is typed. A restaurant (2.1) shows its menu: what has no price is what the kitchen
+ * cooks with (rice, meat, oil), as on the Restaurant page and the waiters' phones. Typed or scanned, it is still found.
+ */
+export const onTheGrid = <I extends Pick<ItemView, 'salePrice'>>(items: readonly I[], restaurant: boolean): readonly I[] =>
+  (restaurant ? items.filter((it) => it.salePrice > 0) : items);
+
 /** The quick buttons' items, in the list's order; an id of an item the till does not list (deleted, inactive) has none. */
 export function quickRowItems<I extends { id: string }>(ids: readonly string[], items: readonly I[]): I[] {
   const byId = new Map(items.map((it) => [it.id, it] as const));

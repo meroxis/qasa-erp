@@ -199,7 +199,7 @@ export function RecallReport({ view, onNote }: { view: RecallView; onNote(c: Rec
               <tr>
                 <td colSpan={2}>
                   <strong>{c.partyId ? <a href={href(`party/${c.partyId}`)}>{c.partyName ?? '—'}</a> : t('rcl_noName')}</strong>
-                  {c.phone && <span className="muted small ltr"> {displayPhone(c.phone)}</span>}
+                  {c.phone && <>{' '}<span className="muted small ltr">{displayPhone(c.phone)}</span></>}
                 </td>
                 <td className="amount"><strong>{i18n.qty(c.soldMilli)}</strong></td>
                 <td className="amount"><strong>{i18n.qty(c.returnedMilli)}</strong></td>
@@ -278,7 +278,7 @@ export function ReturnNote({ view, customer: c }: { view: RecallView; customer: 
   const left = c.invoices.filter((s) => s.netMilli > 0);
   return (
     <Paper title={t('rcl_note')} sub={i18n.dateTime(new Date().toISOString())}>
-      <div><strong>{c.partyName ?? '—'}</strong>{c.phone && <span className="ltr"> {displayPhone(c.phone)}</span>}</div>
+      <div><strong>{c.partyName ?? '—'}</strong>{c.phone && <>{' '}<span className="ltr">{displayPhone(c.phone)}</span></>}</div>
       <div>{i18n.name(b.itemName)} <span className="ltr">{b.itemCode}</span></div>
       <div>{t('ex_batch')}: <strong className="ltr">{b.number || t('ex_noNumber')}</strong>{b.expiry && <> · {t('ex_expiry')}: <span className="num">{i18n.date(b.expiry)}</span></>}</div>
       <p>{t('rcl_noteText')}</p>

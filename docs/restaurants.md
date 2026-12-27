@@ -25,6 +25,8 @@ Server: `packages/server/src/restaurant.ts` (schema 23: `rs_areas`, `rs_tables`,
   price in dinars when the dish is added (a dollar price at the company's rate, as the till reckons it). Each line may
   carry a note for the kitchen ("no onion"). An item on an open order can't be removed, nor its base unit changed; one
   switched off meanwhile leaves the menu and is still paid on the orders that have it.
+- The menu is the items with a price. What has none (rice, meat, oil) is what the kitchen cooks with: it is not on the
+  Restaurant page, the waiters' phones or the till's grid (at the till it is still found by its name or barcode).
 - On the order screen, tapping the menu builds the new dishes on this PC; **Send to the kitchen** saves them and sends
   everything not sent yet (others' too). Leaving the screen saves them without sending.
 

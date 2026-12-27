@@ -15,7 +15,7 @@ import { useOutbox } from '../industry/OutboxBanner.tsx';
 import { baseQtyOf, offlineReceipt, offlineRefusal, payTillSale, rememberTill, shortStock, takeFromStock, tillCache } from '../industry/offline-till.ts';
 import '../pos.css';
 import {
-  addRefusal, cartShortNote, changeLineUnit, chosenMethod, creditNeedsCustomer, moveQuick, parseScan, pickAfterLink, posSaleLine, priceIn, priceRateFor, quickIdsFor, quickRowItems,
+  addRefusal, cartShortNote, changeLineUnit, chosenMethod, creditNeedsCustomer, moveQuick, onTheGrid, parseScan, pickAfterLink, posSaleLine, priceIn, priceRateFor, quickIdsFor, quickRowItems,
   salePayments, tillMethods, toggleQuick, type TillMethod, cashPartOf, changeInDinars, splitPayments, type SplitMethod
 } from '../pages/pos-logic.ts';
 import { salePriceFor, unitChoices, type LineUnit } from '../industry/units.ts';
@@ -64,6 +64,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
   const toast = useToast();
   const { settings, permissions, reloadSettings } = useData();
   const market = !!settings?.businessTypes?.includes('market');
+  const restaurant = !!settings?.businessTypes?.includes('restaurant');
   const bigTiles = posBigTiles(settings ?? {});
   const mayEditQuick = may(permissions, 'companyDetails');
   usePageNav({ key: 'pos_title', group: 'gSales' });
@@ -260,12 +261,12 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
   const qGrid = useDeferredValue(q);
   const matches = useMemo(() => {
     const n = normalizeForSearch(qGrid);
-    if (!n) return shown.slice(0, cat ? 120 : 40);
+    if (!n) return onTheGrid(shown, restaurant).slice(0, cat ? 120 : 40);
     const words = n.split(/\s+/).filter(Boolean);
     const direct = searchable.filter((s) => words.every((w) => s.key.includes(w))).map((s) => s.item).filter((it) => !cat || inCategory(catList, it.categoryId, cat));
     const generic = pharmacy ? shown.filter((it) => !direct.includes(it) && normalizeForSearch(medicines.get(it.id)?.genericName ?? '').includes(n)) : [];
     return [...direct, ...generic].slice(0, 40);
-  }, [qGrid, shown, cat, catList, searchable, pharmacy, medicines]);
+  }, [qGrid, shown, cat, catList, searchable, pharmacy, medicines, restaurant]);
   // the keys as one list, made when the items change: made again at every typed letter, a scanner's thirteen digits each
   // built a list as long as the shop's items (100,000) before anything was looked up
   const searchKeys = useMemo(() => searchable.map((s) => s.key), [searchable]);
