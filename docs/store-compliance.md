@@ -77,7 +77,7 @@ policies don't apply).
 ## Google Play (Qasa phone app, package `iq.qasaerp.mobile`)
 
 The phone app is not in 1.0 (owner decision), and nothing has been submitted to Google Play since: phones get it as a
-signed APK from qasaerp.com/phone/ (1.1.0 today; 1.3.0 comes with Qasa ERP 2.1, and 1.2.0 was never built or released).
+signed APK from qasaerp.com/phone/ (1.3.0 with Qasa ERP 2.1; 1.1.0 before it, and 1.2.0 was never built or released).
 Keep this section for the day it goes to Google Play; the answers are 1.3.0's.
 
 **Privacy policy URL:** https://qasaerp.com/en/privacy/ (Arabic: https://qasaerp.com/privacy/, Kurdish:

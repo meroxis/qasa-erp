@@ -1564,15 +1564,16 @@ export const PHONE_APP_READY = true;
  * asks for the PIN that can't be turned off: an admin, the owner, a user who sees the figures); 1.0.2 (with 1.4.3)
  * sends Google no usage reports from its barcode scanner and tells this PC its version; 1.1.0 (with 1.5.0) has the
  * features this office's phone link offers from 1.5.0 (approvals, the rate, the end of day, expenses with a receipt
- * photo, PDFs, moving and receiving stock). Phones with an older app see a note in the list of phones
- * (phoneAppOutdated), nothing more.
+ * photo, PDFs, moving and receiving stock); 1.3.0 (with 2.1) has a waiter's tables, counting a shelf at a time and a new
+ * item's picture (1.2.0 was never built). Phones with an older app see a note in the list of phones (phoneAppOutdated),
+ * nothing more.
  */
 export const PHONE_APP = {
   url: 'https://qasaerp.com/phone/',
   urls: { ar: 'https://qasaerp.com/phone/', en: 'https://qasaerp.com/en/phone/', ku: 'https://qasaerp.com/ku/phone/' } as Record<Lang, string>,
-  version: '1.1.0',
-  // qasa-erp-mobile-1.1.0.apk (versionCode 5), 97,501,572 bytes
-  apkSha256: '624eddd35fd30ac3e5f816ef3ed232f84aebd71d3a37aef8a29c0ba9f69c9067',
+  version: '1.3.0',
+  // qasa-erp-mobile-1.3.0.apk (versionCode 7), 97,651,425 bytes
+  apkSha256: '79538d985cf9bec484a13589a1f6c1053b44c7639fddbf1f55795af87d4647b8',
   // what `apksigner verify --print-certs` shows as "certificate SHA-256 digest" (CN=Meroxis, O=Meroxis, C=IQ)
   certSha256: '6d8fb6a65d85d9f82b026b5ef6aa00acfd956cef63d555cf6fffd3596a4b3129'
 } as const;

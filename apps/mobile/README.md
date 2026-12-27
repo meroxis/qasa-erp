@@ -10,7 +10,7 @@ on the office Wi-Fi only; on Pro and Business they also reach it from anywhere t
 
 Expo (SDK 58) and React Native, TypeScript. Android first; iOS builds from the same code. It works with the office
 PC on Qasa ERP 1.4.2 or later with the Pro module (the first release whose Settings → Office network → Phones (Qasa
-app) pairs a phone; the routes it calls and the rules below are those of 1.4.1). Version 1.1.0 is offered as a signed
+app) pairs a phone; the routes it calls and the rules below are those of 1.4.1). Version 1.3.0 is offered as a signed
 APK on https://qasaerp.com/phone/ (Google Play later) and by the desktop (`PHONE_APP` in
 apps/web/src/pages/Settings.tsx). From 1.0.2 on the app no longer sends ML Kit's own usage reports to Google (the codes
 scanned never go to Google; see "Scanning and Google") and tells the office its version; 1.0.1 keeps working (the PC
@@ -24,7 +24,7 @@ am I" what its phone link offers (`phoneLink`: its version, the features, the la
 Qasa ERP on the office PC needs the latest version for the rest. Phone 1.0.x keeps working with the newer office (its
 routes and answers are unchanged; the new fields are read past).
 
-### What 1.3.0 has (versionCode 7, not built or released yet)
+### What 1.3.0 has (versionCode 7, built 2026-12-28 for Qasa ERP 2.1)
 
 1.3.0 is the first build after 1.1.0. **1.2.0 was never built or released**: what was made for it goes to phones with
 1.3.0, so a phone goes from 1.1.0 (or 1.0.x) straight to 1.3.0.
@@ -51,7 +51,9 @@ working with the newer office: it calls none of the new routes, sends counts and
 `lookupBarcode` are optional), and reads past what it doesn't know. A batch refusal it can't put into words shows as
 its general text ("The PC refused the details").
 
-What the 1.3.0 build needs before it goes to phones (nothing here was built: the steps of "Build" below, plus):
+The 1.3.0 build (qasa-erp-mobile-1.3.0.apk, 97,651,425 bytes, SHA-256
+`79538d985cf9bec484a13589a1f6c1053b44c7639fddbf1f55795af87d4647b8`; `scripts/check-release-apk.mjs` says OK) was made as
+"Build" below says. What it needed on top, and what is left before it goes to phones:
 - `npm ci`, then `npx expo prebuild`: since 1.1.0 there is one more native module, `expo-image-picker` (the gallery,
   through the system's own picker). Look at the permissions scripts/check-release-apk.mjs prints: still only those of
   1.1.0 (docs/store-compliance.md lists them); no storage, media or microphone permission (app.json blocks them, and the
@@ -67,7 +69,7 @@ What the 1.3.0 build needs before it goes to phones (nothing here was built: the
   - a transfer to a rep's van of an item whose batch is on hold (refused in words; the PC releases it, and the same
     transfer goes through), and one of it to another warehouse (it goes through while on hold).
 - Offer it with or after the office release it belongs to (2.1), so the update the phone asks for exists: `PHONE_APP`
-  in apps/web/src/pages/Settings.tsx (version, size, SHA-256) and qasaerp.com/phone/, as for 1.1.0.
+  in apps/web/src/pages/Settings.tsx (version, size, SHA-256; done) and qasaerp.com/phone/, as for 1.1.0.
 
 ## What it does
 
@@ -311,7 +313,7 @@ Or with a USB cable and USB debugging on: `adb install -r qasa-erp-mobile-<versi
    Internal testing first (see the checklist below), then Production.
 7. Done in 1.4.2 for the direct download: the desktop's Settings → Office network → Phones (Qasa app) offers the app
    (`PHONE_APP` and `PHONE_APP_READY` in apps/web/src/pages/Settings.tsx, tested by
-   apps/web/src/pages/phones-app.test.tsx), 1.1.0 today. When the app is in the store, add the Google Play link
+   apps/web/src/pages/phones-app.test.tsx), 1.3.0 today. When the app is in the store, add the Google Play link
    there and on qasaerp.com/phone/.
 
 ### Checklist: the first internal-testing build

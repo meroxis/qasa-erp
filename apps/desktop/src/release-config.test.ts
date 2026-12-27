@@ -1234,8 +1234,8 @@ describe('the release notes of 1.4.3 (never released on its own: What\'s new sho
   });
 
   it('offers phone app 1.0.2, and says plainly what goes to Google: never the codes scanned, maybe the scanner\'s statistics', () => {
-    // (Settings offers 1.1.0 from 1.5.0, with the office's phone link that has its features; 1.0.2 was 1.4.3's; 1.2.0 and
-    // 1.3.0 (2.1) are app.json's next builds, not offered yet)
+    // (Settings offers 1.1.0 from 1.5.0 and 1.3.0 from 2.1, each with the office's phone link that has its features; 1.0.2
+    // was 1.4.3's; 1.2.0 was never built)
     const mobile = JSON.parse(read('apps/mobile/app.json')) as { expo: { version: string } };
     expect(['1.0.2', '1.1.0', '1.2.0', '1.3.0']).toContain(mobile.expo.version);
     for (const lang of ['ar', 'en', 'ku'] as const) expect(section(lang), lang).toMatch(/1\.0\.2[\s\S]*SHA-256/);
@@ -1358,13 +1358,12 @@ describe('the release notes of 1.5.0 (kept as shipped; the Store "What\'s new" o
     expect(section('ku')).toContain('قاسە ERP 1.4.3 و وەشانەکانی پێشتر فایلێک ناکەنەوە کە 1.5.0 بەرزی کردبێتەوە');
   });
 
-  it('offers phone app 1.1.0 as Settings does and app.json has it, and says truly that a phone on 1.0.x keeps working without the new features', () => {
+  it('offered phone app 1.1.0 (from 2.1 Settings offers 1.3.0, as app.json has it), and says truly that a phone on 1.0.x keeps working without the new features', () => {
     const mobile = JSON.parse(read('apps/mobile/app.json')) as { expo: { version: string; android: { versionCode: number } } };
-    // app.json is at the build Settings offers or ahead of it (1.2.0, code 6, is written but not built yet: Settings
-    // offers a newer phone app only from the office release that comes with it)
+    // Settings offers a newer phone app only from the office release that comes with it, and what it offers is app.json's
     expect(mobile.expo.version).toMatch(/^1\.[1-9]\d*\.\d+$/);
     expect(mobile.expo.android.versionCode).toBeGreaterThanOrEqual(5);
-    expect(read('apps/web/src/pages/Settings.tsx')).toContain("version: '1.1.0',");
+    expect(read('apps/web/src/pages/Settings.tsx')).toContain(`version: '${mobile.expo.version}',`);
     for (const lang of ['ar', 'en', 'ku'] as const) expect(section(lang), lang).toMatch(/1\.1\.0[\s\S]*SHA-256/);
     expect(section('en')).toContain('A phone still on 1.0.x keeps working with 1.5.0 as before, without the new features.');
     expect(section('en')).toContain('1.1 installs over 1.0.x and the phone stays paired');
