@@ -13,8 +13,8 @@ law, or how a medicine is used.
 |---|---|---|
 | Orders, vans, visits, collections, the licence rule | Industry → Wholesale | `packages/server/src/wholesale.ts`, `medicine-rules.ts` |
 | Medicine cards, the controlled log and register, the controlled rule | Industry → Pharmacy | `pro/src/pharmacy` |
-| Near expiry, expired, batch stock, Hold and Release | Stock → Expiry & batches (every company) | `packages/server/src/batches.ts` |
-| Batch recall | Stock → Batch recall (medicine warehouses, pharmacies and wholesale) | `packages/server/src/batch-recall.ts` |
+| Near expiry, expired, batch stock, Hold and Release | Inventory → Expiry & batches (every company) | `packages/server/src/batches.ts` |
+| Batch recall | Inventory → Batch recall (medicine warehouses, pharmacies and wholesale) | `packages/server/src/batch-recall.ts` |
 | Bonus and Supplier prices | Accounting → Management reports | `packages/server/src/bonus-reports.ts` |
 
 A sample company for trying it: the browser demo opened with `?medicine` (`seedMedicineWarehouseDemo` in
