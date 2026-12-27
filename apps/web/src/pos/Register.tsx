@@ -446,6 +446,8 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
   };
   /** F4 / Clear: a basket of two lines or more is asked about first ("Clear N items?"), then voided as below. */
   const clear = async () => {
+    // (a sale on its way is not voided under itself)
+    if (busy) return;
     if (askBeforeClear(cart.length)) { setDialog('clear'); return; }
     await clearConfirmed();
   };
@@ -623,10 +625,29 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
   // 2.1: the answer to the question about controlled medicines, for the second try of the same Pay only (an approval
   // that ran out is asked for again; the patient is not). In memory, and taken back at once.
   const askedOnce = useRef<readonly ControlledAtPost[] | null>(null);
-  const pay = async (exact = false, have?: readonly HeldApproval[], print = false): Promise<void> => {
+  // One Pay at a time, from the press until the sale is booked or given up and the page shows it (`payEnded`): the
+  // wait for the list of controlled medicines comes before anything is sent, and a second press in it would sell twice.
+  const paying = useRef(false);
+  const [payEnded, setPayEnded] = useState(0);
+  useEffect(() => { paying.current = false; }, [payEnded]);
+  const cartNow = useRef(cart);
+  cartNow.current = cart;
+  const pay = async (exact = false, print = false): Promise<void> => {
+    if (!canPay || paying.current) return;
+    paying.current = true;
+    setBusy(true);
+    try {
+      await payOnce(exact, undefined, print);
+    } finally {
+      setBusy(false);
+      setPayEnded((n) => n + 1);
+    }
+  };
+  // what was typed about a patient is for this basket and this customer only
+  useEffect(() => { if (!cart.length) before.forget(); }, [cart.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const payOnce = async (exact: boolean, have: readonly HeldApproval[] | undefined, print: boolean): Promise<void> => {
     const asked = askedOnce.current;
     askedOnce.current = null;
-    if (!canPay) return;
     printNext.current = print;
     // a dollar rate far from the day's is a slip of a digit: said here, before anything is sent or kept for later
     // (the server says the same; a till that is cut off checks with the rate it last had)
@@ -643,12 +664,13 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     // 2.1: who each controlled medicine goes to, asked before the sale is sent. A till that is cut off asks nothing and
     // sends nothing: the sale is kept on this PC without any patient's name, and its lines show as missing in the log.
     const cutOff = !!outboxClient() && (!serverReachable() || waitingMine > 0);
-    const records = asked ?? (cutOff ? [] : await before.ask({ lines: controlledSaleLines(cart), partyLicenceNo: customers.find((p) => p.id === partyId)?.licenceNo ?? null }));
+    const records = asked ?? (cutOff ? [] : await before.ask({ lines: controlledSaleLines(cart), partyLicenceNo: customers.find((p) => p.id === partyId)?.licenceNo ?? null, buyer: partyId }));
     // the question was closed: nothing is sent, and the basket stays as it is
     if (records === null) { focusSearch(); return; }
+    // (an item scanned while the list was waited for is not in this sale: the total is looked at again)
+    if (cartNow.current !== cart) { toast(t('tu_basketChanged')); focusSearch(); return; }
     const tokens = held.map((a) => a.token);
     let again: HeldApproval[] | null = null;
-    setBusy(true);
     setError(null);
     setShortNote('');
     const handedNow = exact && currency === 'IQD' && !onCredit && cashDue > 0 ? cashRounded : handed;
@@ -679,7 +701,8 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
         askExpired: (e) => expired.ask(e)
       });
       if (done.kind === 'unsure' && done.error) throw done.error;
-      if (done.kind !== 'sold') return;
+      // (stock past its date, not agreed to: the basket stays as it was, with what was typed about the patient)
+      if (done.kind !== 'sold') { before.refused(); return; }
       const res = done.result as { invoice: InvoiceView; shift: ShiftView; rounding?: number };
       setShift(res.shift);
       rememberTill(tillWho(), { shift: res.shift });
@@ -707,12 +730,13 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
       // dropped, and asked for again, once
       again = have ? null : dropDead(held, e);
       if (again) setApprovals(again); else setError(e);
+      // refused for another reason: the basket stays, and what was typed about the patient with it
+      if (!again && e instanceof ApiError && e.status >= 400 && e.status < 500) before.refused();
     } finally {
       setUnsure(!!saleKey.current?.lost);
-      setBusy(false);
     }
     if (again) askedOnce.current = records;
-    if (again) await pay(exact, again, print);
+    if (again) await payOnce(exact, again, print);
   };
 
   /** A price typed for a line; a lower one than the item's own needs a supervisor when the company says so. */
@@ -781,6 +805,8 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     const onKey = (e: KeyboardEvent) => {
       // a dialog over the sale (closing the shift, a new item, any other) keeps the keys to itself
       if (closing || addingItem !== null || dialog !== null || document.querySelector('.backdrop')) return;
+      // a key held down pays (or prints) once
+      if (e.repeat && (e.key === 'F9' || e.key === 'F10' || (e.key === 'Enter' && e.ctrlKey))) { e.preventDefault(); return; }
       if (e.key === 'F1') { e.preventDefault(); setDialog('help'); }
       else if (e.key === 'F2') { e.preventDefault(); search.current?.focus(); }
       else if (e.key === 'F3') { e.preventDefault(); revealRef.current('customer'); }
@@ -790,7 +816,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
       else if (e.key === 'F8') { e.preventDefault(); revealRef.current('discount'); }
       else if (e.key === 'F9') { e.preventDefault(); void payRef.current(); }
       // F10: a basket is sold and its receipt printed; with no basket, the last receipt prints again
-      else if (e.key === 'F10' && cartRef.current) { e.preventDefault(); void payRef.current(false, undefined, true); }
+      else if (e.key === 'F10' && cartRef.current) { e.preventDefault(); void payRef.current(false, true); }
       else if (e.key === 'F10' && receipt) { e.preventDefault(); void printReceipt(); }
       else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); void payRef.current(true); }
       else if (e.key === 'Delete' && e.ctrlKey) { e.preventDefault(); removeLastRef.current(); }
@@ -986,7 +1012,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
             </div>
           ) : null}
           loyalty={<LoyaltyUse partyId={partyId} total={total} currency={currency} value={points.points} onChange={(n, v) => setPoints({ points: n, value: v })} />}
-          canPay={canPay} busy={busy} onPay={() => void pay()} onPayPrint={() => void pay(false, undefined, true)} onExact={() => void pay(true)} onClear={() => void clear()} onHold={hold} cartEmpty={cart.length === 0}
+          canPay={canPay} busy={busy} onPay={() => void pay()} onPayPrint={() => void pay(false, true)} onExact={() => void pay(true)} onClear={() => void clear()} onHold={hold} cartEmpty={cart.length === 0}
           simple={simple} show={show}
           keypad={prefs.touch ? (
             <div className="stack" style={{ gap: 6 }}>

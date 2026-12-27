@@ -50,24 +50,29 @@ export function BatchPick({ item, warehouseId, value, heldUsable = true, onChang
 }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const [rows, setRows] = useState<BatchReportRow[]>([]);
+  // null: not read (yet)
+  const [rows, setRows] = useState<BatchReportRow[] | null>(null);
   useEffect(() => {
-    if (!item?.trackBatches || !warehouseId) { setRows([]); return; }
+    setRows(null);
+    if (!item?.trackBatches || !warehouseId) return;
     let alive = true;
     batchesApi.ofItem(item.id, warehouseId).then((r) => { if (alive) setRows(r.filter((b) => b.qtyMilli > 0)); }, () => {});
     return () => { alive = false; };
   }, [item?.id, item?.trackBatches, warehouseId]);
   if (!item?.trackBatches) return null;
-  return <BatchSelect rows={rows} value={value} heldUsable={heldUsable} onChange={onChange} />;
+  return <BatchSelect rows={rows ?? []} value={value} gone={!!rows && !!value && !rows.some((b) => b.batchId === value)} heldUsable={heldUsable} onChange={onChange} />;
 }
 
-/** The list itself, once its batches are here. */
-export function BatchSelect({ rows, value, heldUsable = true, onChange }: { rows: readonly BatchReportRow[]; value: string; heldUsable?: boolean; onChange(batchId: string): void }) {
+/** The list itself, once its batches are here. `gone`: the batch chosen has nothing left in this warehouse; it is said, so that another can be chosen. */
+export function BatchSelect({ rows, value, gone = false, heldUsable = true, onChange }: {
+  rows: readonly BatchReportRow[]; value: string; gone?: boolean; heldUsable?: boolean; onChange(batchId: string): void;
+}) {
   const i18n = useI18n();
   const { t } = i18n;
   return (
     <select className="input small" style={{ marginTop: 4 }} value={value} aria-label={t('ex_batch')} onChange={(e) => onChange(e.target.value)}>
       <option value="">{t('ex_auto')}</option>
+      {gone && <option value={value} disabled>{t('ex_gone')}</option>}
       {rows.map((b) => (
         <option key={b.batchId} value={b.batchId} disabled={b.held && !heldUsable}>
           {(b.batch || t('ex_noNumber'))}{b.expiry ? ` · ${i18n.date(b.expiry)}` : ''} · {i18n.qty(b.qtyMilli)}{b.state === 'expired' ? ` · ${t('ex_state_expired')}` : ''}{b.held ? ` · ${t('ex_held')}` : ''}

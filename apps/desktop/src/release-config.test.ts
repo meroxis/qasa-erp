@@ -2399,16 +2399,14 @@ describe('the release checklist (docs/releasing.md) and the handoff notes (docs/
   });
 });
 
-describe('the release notes of this version (2.1.0: restaurants and cafés, recipes, waiters\' phones, counting a shelf at a time; schema 24)', () => {
-  // the app's number: 2.1.0, or one of its betas (2.1.0-beta.N). The 2.1.0 notes are kept ready while a beta is out
+describe('the release notes of this version (2.1.0: restaurants and cafés, medicine warehouses, waiters\' phones, counting a shelf at a time; schema 24)', () => {
   const appVersion = (JSON.parse(read('apps/desktop/package.json')) as { version: string }).version;
-  const version = appVersion.split('-')[0]!;
-  const files = [`apps/desktop/release-notes/${version}.md`, ...(appVersion.includes('-') ? [`apps/desktop/release-notes/${appVersion}.md`] : [])];
+  const version = '2.1.0';
+  const files = [`apps/desktop/release-notes/${version}.md`];
   const sectionOf = (notes: string, lang: 'ar' | 'en' | 'ku') => new RegExp(`^::: ${lang}\\n([\\s\\S]*?)^:::$`, 'm').exec(notes)?.[1] ?? '';
 
-  it('is 2.1.0 (or its beta), the same in the app, the core and the lock file, with notes in Arabic, English and Kurdish', () => {
-    expect(version).toBe('2.1.0');
-    expect(appVersion).toMatch(/^2\.1\.0(-beta\.[1-9]\d?)?$/);
+  it('is 2.1.0, the same in the app, the core and the lock file, with notes in Arabic, English and Kurdish', () => {
+    expect(appVersion).toBe(version);
     expect(read('packages/core/src/version.ts')).toContain(`APP_VERSION = '${appVersion}'`);
     const lock = JSON.parse(read('package-lock.json')) as { packages: Record<string, { version?: string }> };
     expect(lock.packages['apps/desktop']?.version).toBe(appVersion);
@@ -2431,6 +2429,13 @@ describe('the release notes of this version (2.1.0: restaurants and cafés, reci
     expect(sectionOf(notes, 'en')).toContain('Restaurants and cafés');
     expect(sectionOf(notes, 'ar')).toContain('المطاعم والمقاهي');
     expect(sectionOf(notes, 'ku')).toContain('چێشتخانە و کافێ');
+    for (const [lang, words] of Object.entries({
+      en: ['Medicine warehouses', 'Batch recall', '10 + 2', 'Supplier prices', 'Website API', '**Settings → Backups**'],
+      ar: ['مذاخر الأدوية', 'سحب وجبة', '10 + 2', 'أسعار المجهزين', 'ربط المواقع الإلكترونية', '**الإعدادات ← النسخ الاحتياطية**'],
+      ku: ['کۆگای دەرمان', 'کێشانەوەی وەجبە', '10 + 2', 'نرخی دابینکەران', 'بەستنەوەی ماڵپەڕ', '**ڕێکخستنەکان ← باکئەپەکان**']
+    })) for (const w of words) expect(sectionOf(notes, lang as 'ar'), `${lang}: ${w}`).toContain(w);
+    // the website's changelog takes no list inside a list
+    expect(notes).not.toMatch(/^\s+- /m);
     for (const lang of ['ar', 'en', 'ku'] as const) expect(sectionOf(notes, lang), lang).toContain('1.3');
     expect(JSON.parse(read('apps/mobile/app.json')).expo.version).toBe('1.3.0');
   });
@@ -2443,10 +2448,9 @@ describe('the release notes of this version (2.1.0: restaurants and cafés, reci
     }
   });
 
-  it('has release-day steps: 2.0.0 first, a beta, phone app 1.3.0, then 2.1.0', () => {
+  it('has release-day steps: everything on one day, phone app 1.3.0, and no beta', () => {
     const day = read('docs/releasing.md').split(/^(?=## )/m).find((d) => d.startsWith('## Release day for 2.1.0 ')) ?? '';
-    expect(day).toContain('**2.1.0 first.**'.replace('2.1.0', '2.0.0'));
-    expect(day).toContain('`2.1.0-beta.1` sorts above every `2.0.0-beta.N`');
+    expect(day).toContain('no beta, no tag, no Store package, no website');
     expect(day).toContain('**The phone app 1.3.0**');
   });
 });

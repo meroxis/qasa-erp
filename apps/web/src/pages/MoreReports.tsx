@@ -502,7 +502,7 @@ function SupplierPricesOf() {
   const priceUnit = (r: SupplierPriceRow) => unitName(i18n, r.lineUnit ?? data!.item.unit);
   const csv = () => data && downloadCsv(`supplier-prices_${data.item.code}.csv`, [
     [data.item.code, i18n.name(data.item.name)],
-    [t('date'), t('number'), t('br_supplier'), t('unit'), t('bns_paid'), t('bns_free'), t('returnedQty'), t('bns_price'), t('currency'), t('bns_priceUnit'), t('bns_costIqd'), t('bns_costPerUnit')],
+    [t('date'), t('number'), t('br_supplier'), t('unit'), t('bns_paid'), t('bns_free'), t('returnedQty'), t('bns_price'), t('currency'), t('bns_priceUnit'), t('bns_costIqd'), `${t('bns_costPerUnit')} (${unitName(i18n, data.item.unit)})`],
     ...rows.map((r) => [r.date, r.number, r.partyName, unitName(i18n, data.item.unit), r.paidQtyMilli / 1000, r.freeQtyMilli / 1000, r.returnedMilli / 1000,
       formatAmount(r.unitPrice, r.currency), r.currency, priceUnit(r), formatAmount(r.costIqd, 'IQD'), formatAmount(r.costPerUnitIqd, 'IQD')])
   ]);
@@ -553,7 +553,7 @@ export function SupplierPricesTable({ data, from, to }: { data: SupplierPrices; 
                   <td className="amount">{r.freeQtyMilli ? qty(i18n, r.freeQtyMilli) : '—'}</td>
                   <td className="amount">{i18n.money(r.unitPrice, r.currency)}<div className="muted small">{t('bns_per', { u: unitName(i18n, r.lineUnit ?? item.unit) })}</div></td>
                   <td className="amount">{i18n.money(r.costIqd, 'IQD')}</td>
-                  <td className="amount"><strong>{i18n.money(r.costPerUnitIqd, 'IQD')}</strong></td>
+                  <td className="amount"><strong>{i18n.money(r.costPerUnitIqd, 'IQD')}</strong><div className="muted small">{t('bns_per', { u: unit })}</div></td>
                 </tr>
               ))}
               <MoreRows hidden={list.hidden} columns={8} onMore={list.more} onAll={list.all} />

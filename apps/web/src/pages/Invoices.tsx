@@ -134,12 +134,12 @@ const NOT_POSTED = new Error('not posted');
  * numbers are the ones the server keeps the answers under. A paid line and its bonus are asked about once, and both get
  * the answer. `rxSeen`: the lines whose "prescription seen" box was ticked in the editor. Null: do not post.
  */
-async function askControlled(v: Pick<InvoiceView, 'lines' | 'partyLicenceNo'>, ask: ReturnType<typeof useControlledBefore>['ask'], rxSeen: ReadonlySet<number> = new Set()): Promise<ControlledAtPost[] | null> {
+async function askControlled(v: Pick<InvoiceView, 'lines' | 'partyId' | 'partyLicenceNo'>, ask: ReturnType<typeof useControlledBefore>['ask'], rxSeen: ReadonlySet<number> = new Set()): Promise<ControlledAtPost[] | null> {
   // (the pairs the server makes: core/bonus.ts, whatever is written on the free line)
   const rows = pairBonus(v.lines.map((l) => ({ lineNo: l.lineNo, itemId: l.itemId, itemName: l.itemName, unitPrice: l.unitPrice, qtyMilli: l.qtyMilli, unit: l.lineUnit })));
   const answers = await ask({
     lines: rows.map((r) => (r.paid ?? r.free)!).map((l) => ({ lineNo: l.lineNo, itemId: l.itemId, itemName: l.itemName, ...(rxSeen.has(l.lineNo) ? { rxSeen: true } : {}) })),
-    partyLicenceNo: v.partyLicenceNo ?? null
+    partyLicenceNo: v.partyLicenceNo ?? null, buyer: v.partyId
   });
   if (!answers) return null;
   return [...answers, ...rows.flatMap(({ paid, free }) => {
@@ -385,7 +385,12 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
     const price = catalogPrice(it, unit);
     const filled = price ?? rows.find((r) => r.key === key)?.unitPrice ?? null;
     setRows((rs) => {
-      const next = rs.map((r) => (r.key === key ? { ...r, itemId, unitPrice: filled, unit, ...(typeof weighed === 'number' ? { qtyMilli: weighed } : {}) } : r));
+      // (another item: the batch chosen and the prescription seen were for the one before it; a batch number typed on a
+      // purchase stays where the box for it stays)
+      const next = rs.map((r) => (r.key === key ? {
+        ...r, itemId, unitPrice: filled, unit, ...(typeof weighed === 'number' ? { qtyMilli: weighed } : {}),
+        ...(r.itemId !== itemId ? { batchId: '', rxSeen: false, ...(it?.trackBatches ? {} : { batchNo: '', expiry: '' }) } : {})
+      } : r));
       return next[next.length - 1]?.itemId ? [...next, emptyRow()] : next;
     });
     askPrice(key, itemId, filled, it);
@@ -548,7 +553,11 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
       go(`invoice/${saved.id}`);
     } catch (e) {
       if (e === NOT_POSTED) toast(t('bns_notPosted'));
-      else setError(atRows(e, rowOfLine));
+      else {
+        // the invoice stays open: what was typed about the patient is not typed again
+        before.refused();
+        setError(atRows(e, rowOfLine));
+      }
     } finally {
       running.current = false;
       setBusy(false);
@@ -630,7 +639,11 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
           <label className="field"><span>{t('date')}</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
           <label className="field">
             <span>{t('warehouse')}</span>
-            <select className="input" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
+            <select className="input" value={warehouseId} onChange={(e) => {
+              setWarehouseId(e.target.value);
+              // a batch chosen for a line is one of the other warehouse's: the lines go back to "Automatic"
+              setRows((rs) => rs.map((r) => (r.batchId ? { ...r, batchId: '' } : r)));
+            }}>
               {(warehouses.data ?? []).filter((w) => w.active || w.id === warehouseId).map((w) => <option key={w.id} value={w.id}>{i18n.name(w.name)}</option>)}
             </select>
           </label>
@@ -848,9 +861,12 @@ export function InvoiceDetail({ id, openReturn = false }: { id: string; openRetu
     try {
       await api.postInvoice(id, sent);
     } catch (e) {
+      // (refused: what was typed about the patient is in the next question)
+      before.refused();
       if (!(await expired.ask(e))) throw e;
       await api.postInvoice(id, { allowExpired: true, ...sent });
     }
+    before.forget();
     setPoints({ points: 0, value: 0 });
     if (data.kind === 'sale') controlled.check(id);
   };
@@ -1005,15 +1021,21 @@ export function InvoiceDetail({ id, openReturn = false }: { id: string; openRetu
               const qtys = (of: (x: InvoiceLine) => number) => (both[1]
                 ? <span className="ltr">{bonusQtyText(qtyText(i18n, of(l)), qtyText(i18n, of(both[1])))}</span> : qtyText(i18n, of(l)));
               // (the free goods may have come out of another batch, and one line out of several: then how much of each)
-              const batches = lineBatches(both).map((b, _i, all) => [b.number, b.expiry && i18n.date(b.expiry), all.length > 1 && `× ${qtyText(i18n, b.qtyMilli)}`].filter(Boolean).join(' · '));
+              const batches = lineBatches(both);
               const returned = both.reduce((sum, x) => sum + x.returnedQtyMilli, 0);
               return (
                 <tr key={l.lineNo}>
                   <td className="num">{i18n.int(i + 1)}</td>
                   <td><span className="ltr">{l.itemCode}</span></td>
-                  <td>{i18n.name(l.itemName)}{l.description && <div className="muted small">{l.description}</div>}</td>
+                  <td>{i18n.name(l.itemName)}{l.description && <div className="muted small">{l.description}</div>}
+                    {batches.map((b, n) => (
+                      <div key={n} className="muted small">
+                        {b.number && <>{t('ex_batch')}: <span className="ltr">{b.number}</span></>}{b.number && b.expiry && ' · '}
+                        {b.expiry && <>{t('ex_expiry')}: <span className="ltr">{i18n.date(b.expiry)}</span></>}
+                        {batches.length > 1 && <> ({qtyText(i18n, b.qtyMilli)} {unitName(i18n, l.unit)})</>}
+                      </div>
+                    ))}</td>
                   <td className="amount">
-                    {batches.map((b) => <div key={b} className="muted small ltr">{b}</div>)}
                     {l.lineUnit && l.unitQtyMilli !== null
                       ? <>{qtys(typedQty)} <span className="muted small">{unitName(i18n, l.lineUnit)}</span><div className="muted small">{qtys((x) => x.qtyMilli)} {unitName(i18n, l.unit)}</div></>
                       : <>{qtys((x) => x.qtyMilli)} <span className="muted small">{unitName(i18n, l.unit)}</span></>}
@@ -1154,6 +1176,8 @@ function ReturnModal({ invoice: v, onClose }: { invoice: InvoiceView; onClose():
   const [qty, setQty] = useState<Record<number, number | null>>({});
   // lines sold in another unit: typed in the base unit instead (single tablets of a box)
   const [inBase, setInBase] = useState<Record<number, boolean>>({});
+  // 2.1: a line that took more than one batch: which one the goods are of (none: the server's order)
+  const [batchOf, setBatchOf] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const refundPin = useRefundPin();
@@ -1176,7 +1200,7 @@ function ReturnModal({ invoice: v, onClose }: { invoice: InvoiceView; onClose():
     setBusy(true);
     setError(null);
     try {
-      const back = chosen.map((l) => ({ lineNo: l.lineNo, qtyMilli: baseOf(l)! }));
+      const back = chosen.map((l) => ({ lineNo: l.lineNo, qtyMilli: baseOf(l)!, ...(batchOf[l.lineNo] ? { batchId: batchOf[l.lineNo]! } : {}) }));
       // a supervisor's PIN is asked for here when the server wants one (cash back out of a till's safe)
       const ret = await refundPin.run(v.id, back, () => sendReturn(v.id, {
         date, payment, lines: back,
@@ -1216,6 +1240,14 @@ function ReturnModal({ invoice: v, onClose }: { invoice: InvoiceView; onClose():
                         {unitName(i18n, inBase[l.lineNo] ? l.unit : unitOf(l)!.unit)}
                       </button>
                     </div>
+                  )}
+                  {v.kind === 'sale' && (l.batches?.length ?? 0) > 1 && (
+                    <select className="input small" style={{ marginTop: 4 }} aria-label={t('ex_batch')} value={batchOf[l.lineNo] ?? ''} onChange={(e) => setBatchOf((b) => ({ ...b, [l.lineNo]: e.target.value }))}>
+                      <option value="">{t('ex_backAuto')}</option>
+                      {l.batches!.filter((b) => b.id && b.qtyMilli > (b.backMilli ?? 0)).map((b) => (
+                        <option key={b.id} value={b.id!}>{[b.number || t('ex_noNumber'), b.expiry && i18n.date(b.expiry), `${qtyText(i18n, b.qtyMilli - (b.backMilli ?? 0))} ${unitName(i18n, l.unit)}`, b.held && t('ex_held')].filter(Boolean).join(' · ')}</option>
+                      ))}
+                    </select>
                   )}
                 </td>
               </tr>

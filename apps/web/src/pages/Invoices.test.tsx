@@ -14,6 +14,8 @@ const fixture = vi.hoisted(() => ({
   // what the signed-in person may change (undefined: not known, as before these tests)
   permissions: undefined as string[] | undefined,
   steps: [] as string[],
+  // how often what was typed about the patient was kept for the next try, and dropped after the sale
+  kept: 0, forgotten: 0,
   toasts: [] as string[],
   reloads: 0,
   // each wait for the paper to be ready (its design, barcode and balance loaded): how many steps had been taken by then
@@ -66,7 +68,7 @@ vi.mock('../industry/PartyPicker.tsx', () => ({ PartyPicker: 'PartyPicker' }));
 vi.mock('../industry/QuickItemForm.tsx', () => ({ ItemPicker: 'ItemPicker', withAdded: (list: unknown[] | null, added: unknown[]) => [...(list ?? []), ...added], focusLineQty: (key: number) => { fixture.focused.push(key); } }));
 vi.mock('../industry/PharmacyPrompts.tsx', () => ({
   RxTick: 'RxTick', usePharmacyOn: () => false, useRxItems: () => fixture.rx,
-  useControlledBefore: () => ({ dialog: null, ask: async (sale: (typeof fixture.asked)[number]) => { fixture.asked.push(sale); fixture.askedAfter.push(fixture.steps.length); return fixture.answer; } }),
+  useControlledBefore: () => ({ dialog: null, ask: async (sale: (typeof fixture.asked)[number]) => { fixture.asked.push(sale); fixture.askedAfter.push(fixture.steps.length); return fixture.answer; }, refresh: () => {}, refused: () => { fixture.kept += 1; }, forget: () => { fixture.forgotten += 1; } }),
   askControlledOnOpen: (id: string) => { fixture.askOnOpen.push(id); },
   useControlledPrompt: (openedId?: string) => { fixture.promptFor.push(openedId); return { dialog: null, check: (id: string) => { fixture.checked.push(id); } }; }
 }));
@@ -141,7 +143,7 @@ function leavePage() { fixture.states = []; fixture.first = true; fixture.effect
 
 beforeEach(() => {
   fixture.states = []; fixture.cursor = 0; fixture.first = true; fixture.effects = [];
-  fixture.permissions = undefined; fixture.steps = []; fixture.toasts = []; fixture.reloads = 0;
+  fixture.permissions = undefined; fixture.steps = []; fixture.kept = 0; fixture.forgotten = 0; fixture.toasts = []; fixture.reloads = 0;
   fixture.checked = []; fixture.askOnOpen = []; fixture.promptFor = []; fixture.waits = []; fixture.focused = [];
   fixture.asked = []; fixture.askedAfter = []; fixture.answer = []; fixture.parties = []; fixture.licencePolicy = 'off'; fixture.rx = new Set();
   vi.clearAllMocks();
@@ -669,7 +671,7 @@ describe('the invoice\'s own page', () => {
     const rows = cells(page(view()));
     expect(rows).toHaveLength(2);
     // (both batches it came out of, with how much of each; here an amount is the plain number)
-    expect(rows[0]!.map((c) => c.replace(/\s+/g, ' ').trim())).toEqual(['1', 'I1', 'meroxis', 'A · × 10B · × 210 + 2 piecereturnedQty: 1', '1500', '15000']);
+    expect(rows[0]!.map((c) => c.replace(/\s+/g, ' ').trim())).toEqual(['1', 'I1', 'meroxisex_batch: A (10 piece)ex_batch: B (2 piece)', '10 + 2 piecereturnedQty: 1', '1500', '15000']);
     expect(rows[1]![0]).toBe('2');
   });
 
@@ -694,6 +696,21 @@ describe('the invoice\'s own page', () => {
     const inside = flatten((opened.type as (p: unknown) => unknown)(opened.props));
     expect(inside.filter((n) => n.type === 'QtyInput')).toHaveLength(3);
     expect(inside.filter((n) => text(n.props.children) === 'bns_freeLine' && n.type === 'div')).toHaveLength(1);
+  });
+
+  it('offers the batch of what comes back when the line took more than one, and only what is still out of each', () => {
+    const two = view({ lines: [
+      line(1, { returnedQtyMilli: 4_000, batches: [{ id: 'a', number: 'A', expiry: null, qtyMilli: 6_000, backMilli: 4_000, held: true }, { id: 'b', number: 'B', expiry: null, qtyMilli: 4_000, backMilli: 0, held: false }] }),
+      line(2, { batches: [{ id: 'a', number: 'A', expiry: null, qtyMilli: 10_000 }] })
+    ] });
+    const modal = page(two, true).find((n) => typeof n.type === 'function' && (n.type as { name: string }).name === 'ReturnModal')!;
+    fixture.cursor = 100;
+    const inside = flatten((modal.type as (p: unknown) => unknown)(modal.props));
+    const picks = inside.filter((n) => n.type === 'select' && n.props['aria-label'] === 'ex_batch');
+    expect(picks).toHaveLength(1); // (the second line took one batch: nothing to choose)
+    expect(picks[0]!.props.value).toBe('');
+    const options = flatten(picks[0]!.props.children).filter((n) => n.type === 'option');
+    expect(options.map((o) => [o.props.value, text(o)])).toEqual([['', 'ex_backAuto'], ['a', 'A · 2 piece · ex_held'], ['b', 'B · 4 piece']]);
   });
 
   it('asks about a draft\'s controlled medicines before posting it, and stops when the question is closed', async () => {

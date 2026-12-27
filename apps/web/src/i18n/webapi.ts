@@ -83,6 +83,17 @@ export const WEBAPI_TEXT = {
     'نهێنیی واژۆی نوێ بۆ ئەم ئاگادارکردنەوەیە دروست بکرێت؟ ماڵپەڕەکە نامەکان وەرناگرێت تا نهێنییە نوێیەکە دەخەیتە ناو ڕێکخستنەکانی.'
   ],
   wa_needsSecret: ['يحتاج سرّاً جديداً', 'Needs a new secret', 'پێویستی بە نهێنیی نوێیە'],
+  wa_secretOpen: ['غيّر السرّ', 'Change the secret', 'نهێنییەکە بگۆڕە'],
+  wa_noticeStopped: [
+    'لا تصل إلى موقعك تغييرات المخزون والأسعار والطلبات: هذا الحاسوب لا يستطيع قراءة سرّ التوقيع لأحد الإشعارات، لأن الدفاتر جاءت من حاسوب آخر. أنشئ سرّاً جديداً وضعه في إعدادات الموقع.',
+    'Your website is not told about changes in stock, prices or orders: this PC can’t read a webhook’s signing secret, because the books came from another PC. Make a new secret and put it in the website’s settings.',
+    'گۆڕانکارییەکانی کۆگا و نرخ و داواکارییەکان ناگەنە ماڵپەڕەکەت: ئەم کۆمپیوتەرە ناتوانێت نهێنیی واژۆی ئاگادارکردنەوەیەک بخوێنێتەوە، چونکە دەفتەرەکان لە کۆمپیوتەرێکی ترەوە هاتوون. نهێنییەکی نوێ دروست بکە و بیخەرە ناو ڕێکخستنەکانی ماڵپەڕەکە.'
+  ],
+  wa_noticeOpen: [
+    'قبل الإصدار 2.1 كان سرّ التوقيع لأحد الإشعارات محفوظاً في ملف الشركة دون حماية، وقد يظهر في نسخة قديمة منه. أنشئ سرّاً جديداً وضعه في إعدادات الموقع.',
+    'Before version 2.1 a webhook’s signing secret was kept in the company file unprotected, and an old copy of the file may show it. Make a new secret and put it in the website’s settings.',
+    'پێش وەشانی 2.1 نهێنیی واژۆی ئاگادارکردنەوەیەک بێ پاراستن لە فایلی کۆمپانیادا هەڵگیرابوو، و لەوانەیە لە کۆپییەکی کۆنی فایلەکەدا دیار بێت. نهێنییەکی نوێ دروست بکە و بیخەرە ناو ڕێکخستنەکانی ماڵپەڕەکە.'
+  ],
   wa_copy: ['نسخ', 'Copy', 'لەبەرگرتنەوە'],
   wa_copied: ['تم النسخ', 'Copied', 'لەبەرگیرایەوە'],
   wa_done: ['تم', 'Done', 'تەواو'],

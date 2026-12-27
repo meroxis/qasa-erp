@@ -38,7 +38,7 @@ function books(): Db {
   return db;
 }
 
-/** The same books in a company file of version 23 (2.1.0-beta.1's), without what 24 adds. */
+/** The same books in a company file of version 23 (of 2.1 before it was released), without what 24 adds. */
 function asVersion23(full: Db, file: string): void {
   const old = new DatabaseSync(file);
   migrate(old as unknown as Db, 23);

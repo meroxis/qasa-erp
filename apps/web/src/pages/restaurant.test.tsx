@@ -368,7 +368,7 @@ describe('what the pages reach', () => {
     const win = (text: string) => text.split('\n').filter((l) => l.includes('بردنەوە'));
     expect(win(read('../i18n/restaurant.ts'))).toEqual([]);
     expect(win(read('../../../mobile/src/staff/i18n.ts'))).toEqual([]);
-    for (const v of ['2.1.0', '2.1.0-beta.1']) expect(win(read(`../../../desktop/release-notes/${v}.md`)), v).toEqual([]);
+    expect(win(read('../../../desktop/release-notes/2.1.0.md'))).toEqual([]);
   });
   it('never shows a raw error on the kitchen screen', () => {
     expect(read('./Kitchen.tsx')).not.toContain('e.message');

@@ -162,7 +162,7 @@ const returnSchema = z.object({
   payment: z.enum(['cash', 'credit']),
   cashAccountCode: z.string().max(12).optional(),
   notes: z.string().max(1000).optional(),
-  lines: z.array(z.object({ lineNo: z.number().int().positive(), qtyMilli: z.number().int() })).max(500)
+  lines: z.array(z.object({ lineNo: z.number().int().positive(), qtyMilli: z.number().int(), batchId: z.string().min(1).max(64).optional() })).max(500)
 });
 
 const stockDocSchema = z.object({

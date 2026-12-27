@@ -37,6 +37,7 @@ export const TILL_UI_TEXT = {
   tu_padCash: ['النقد المستلم', 'Cash handed over', 'پارەی وەرگیراو'],
   tu_padQty: ['كمية السطر الأخير', 'Last line quantity', 'بڕی دوایین دێڕ'],
   tu_padOk: ['تم', 'OK', 'باشە'],
+  tu_basketChanged: ['تغيّرت السلة قبل إتمام البيع. راجع المجموع ثم اضغط «دفع» مرة أخرى', 'The basket changed before the sale was made. Check the total, then press Pay again', 'سەبەتەکە پێش تەواوبوونی فرۆشتنەکە گۆڕا. کۆی گشتی بپشکنە و دووبارە «پارەدان» دابگرە'],
   tu_added: ['أُضيف {name}. المجموع {total}', '{name} added. Total {total}', '{name} زیادکرا. کۆی گشتی {total}'],
   tu_saleDone: ['تم البيع', 'Sale done', 'فرۆشتن تەواو بوو'],
   tu_changeDue: ['الباقي للزبون', 'Change to give', 'باقی بۆ کڕیار'],

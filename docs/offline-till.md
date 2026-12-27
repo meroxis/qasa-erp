@@ -77,6 +77,9 @@ why, and only then removed from the PC, so discarding needs the server.
   balance, `pos_offline_voucher`), selling a gift voucher, and any sale that needs a supervisor's approval (a discount
   beyond the limit, a typed price: `pos_offline_supervisor`; a PIN is never checked on the cashier's PC). The till
   hides these or holds the basket until the server answers, and the server refuses them from a till that was offline.
+- **A batch put on hold meanwhile** (2.1): the kept sale waits with that reason and is booked once a supervisor approves it.
+  **A controlled medicine** is not asked about while the till is cut off, and no patient's name is ever kept on the till: the
+  line shows as Missing in the pharmacy log until it is recorded there.
 - **Dinar rounding** is applied by the rule the till last had from the server; the server works it out again when the
   sale arrives.
 - **Stock** is checked against the stock last known, less what was sold offline since. A sale beyond it is not

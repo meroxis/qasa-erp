@@ -54,13 +54,27 @@ export const controlledOf = <L extends Pick<ControlledLine, 'invoiceId'>>(lines:
 /** A sale about to be posted, as far as its controlled medicines matter. */
 export interface ControlledSale {
   /** the sale's lines in their order; `lineNo` is the line's place in the invoice (1 on) */
-  lines: readonly { lineNo: number; itemId: string; itemName: Names; rxSeen?: boolean }[];
+  lines: readonly { lineNo: number; itemId: string; itemName: Names; rxSeen?: boolean; typed?: Omit<ControlledAtPost, 'lineNo'> }[];
   /** the customer's licence number: a buyer with one is named by it, so no patient is asked for */
   partyLicenceNo: string | null;
+  /** the customer's id: what was typed for one buyer is never put to another */
+  buyer?: string | null;
 }
 
 /** A controlled line of the sale, as the question shows it. */
 export type ControlledAskLine = ControlledSale['lines'][number];
+
+/** What was typed for a sale that was then refused for another reason: the item each record was for. */
+export interface TypedRecord { itemId: string; record: Omit<ControlledAtPost, 'lineNo'> }
+
+/** The lines of the next try, each with what was typed for its item before (`typed`), in the order it was typed. */
+export function withTyped(lines: ControlledSale['lines'], typed: readonly TypedRecord[]): ControlledSale['lines'] {
+  const left = [...typed];
+  return lines.map((l) => {
+    const at = left.findIndex((r) => r.itemId === l.itemId);
+    return at < 0 ? l : { ...l, typed: left.splice(at, 1)[0]!.record };
+  });
+}
 
 /** What the question needs to know, each read when it is needed. Null: it could not be read. */
 export interface ControlledKnown {
@@ -119,13 +133,16 @@ export const controlledReady = (values: readonly Pick<ControlledValues, 'patient
 /**
  * The question itself, over the sale: the fields of each controlled line (the "prescription seen" tick starts as the
  * line's own). Enter records and the sale goes on; Escape goes back to the sale, which is not posted. "Later" (only
- * while the company's rule is a warning) posts the sale with no record. Nothing typed here is kept anywhere on this
- * PC: it goes with the sale to the server, or is gone when the window closes.
+ * while the company's rule is a warning) posts the sale with no record. Nothing typed here is written anywhere on this
+ * PC: it goes with the sale to the server, or is gone when the window closes. (A sale the server then refused for
+ * another reason asks again with the fields as they were: `typed`, from this screen's memory.)
  */
 export function ControlledAsk({ lines, block, onDone }: { lines: readonly ControlledAskLine[]; block: boolean; onDone(records: ControlledAtPost[] | null): void }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const [values, setValues] = useState<ControlledValues[]>(() => lines.map((l) => ({ patient: '', prescriber: '', prescriptionNo: '', rxSeen: !!l.rxSeen })));
+  const [values, setValues] = useState<ControlledValues[]>(() => lines.map((l) => ({
+    patient: l.typed?.patient ?? '', prescriber: l.typed?.prescriber ?? '', prescriptionNo: l.typed?.prescriptionNo ?? '', rxSeen: !!l.rxSeen || !!l.typed?.rxSeen
+  })));
   const ready = controlledReady(values, block);
   // one buyer for the whole sale is the usual case: the first line's details go to the lines still empty
   const sameForAll = () => setValues((vs) => vs.map((v, i) => (i === 0 || v.patient.trim() ? v : { ...v, patient: vs[0]!.patient, prescriber: vs[0]!.prescriber, prescriptionNo: vs[0]!.prescriptionNo })));
@@ -175,11 +192,17 @@ const ANSWER_HOLDS_MS = 2 * 60_000;
  * when the screen opens and kept in memory. A list or a rule that cannot be read (or takes over a few seconds) never
  * holds a sale up: nothing is asked, and the sale's lines show as missing in the log, to be recorded afterwards.
  * `refresh`: reads the list again (a sale the server refused for want of a patient the screen did not ask for).
+ * `refused`: the server refused the sale for another reason, and it stays on the screen: the next question for the same
+ * buyer opens with what was typed. In this screen's memory only, and dropped by that question, or by `forget`.
  */
-export function useControlledBefore(): { dialog: ReactNode; ask(sale: ControlledSale): Promise<ControlledAtPost[] | null>; refresh(): void } {
+export function useControlledBefore(): {
+  dialog: ReactNode; ask(sale: ControlledSale): Promise<ControlledAtPost[] | null>; refresh(): void; refused(): void; forget(): void;
+} {
   const on = usePharmacyOn();
   const [open, setOpen] = useState<{ lines: ControlledAskLine[]; block: boolean } | null>(null);
   const answer = useRef<((records: ControlledAtPost[] | null) => void) | null>(null);
+  const last = useRef<{ buyer: string; records: TypedRecord[] } | null>(null);
+  const typed = useRef<{ buyer: string; records: TypedRecord[] } | null>(null);
   const known = useRef<{ ids: ReadonlySet<string> | null; at: number; loading: Promise<ReadonlySet<string> | null> | null; policy: ControlledPolicy | null }>({ ids: null, at: 0, loading: null, policy: null });
   const load = useCallback((): Promise<ReadonlySet<string> | null> => {
     const k = known.current;
@@ -202,7 +225,11 @@ export function useControlledBefore(): { dialog: ReactNode; ask(sale: Controlled
     answeredAt = 0;
     if (!on) return [];
     const k = known.current;
-    return controlledQuestion(sale, {
+    const buyer = sale.buyer ?? '';
+    const before = typed.current?.buyer === buyer ? typed.current.records : [];
+    typed.current = null;
+    last.current = null;
+    const records = await controlledQuestion({ ...sale, lines: withTyped(sale.lines, before) }, {
       ids: async () => {
         // the list in memory answers at once; an old one is read again behind the sale
         if (k.ids) { if (Date.now() - k.at > IDS_FRESH_MS) void load(); return k.ids; }
@@ -219,9 +246,17 @@ export function useControlledBefore(): { dialog: ReactNode; ask(sale: Controlled
       answer.current = resolve;
       setOpen({ lines, block });
     }));
+    if (records?.length) {
+      last.current = {
+        buyer, records: records.flatMap(({ lineNo, ...record }) => { const line = sale.lines.find((l) => l.lineNo === lineNo); return line ? [{ itemId: line.itemId, record }] : []; })
+      };
+    }
+    return records;
   }, [on, load]);
+  const refused = useCallback(() => { typed.current = last.current; last.current = null; }, []);
+  const forget = useCallback(() => { typed.current = null; last.current = null; }, []);
   const refresh = useCallback(() => { if (on) { known.current.at = 0; void load(); } }, [on, load]);
-  return { dialog: open ? <ControlledAsk lines={open.lines} block={open.block} onDone={finish} /> : null, ask, refresh };
+  return { dialog: open ? <ControlledAsk lines={open.lines} block={open.block} onDone={finish} /> : null, ask, refresh, refused, forget };
 }
 
 // a sale posted from the invoice editor, whose page opens next: that page asks (the editor is gone by then)

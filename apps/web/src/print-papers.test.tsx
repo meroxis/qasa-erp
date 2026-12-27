@@ -20,6 +20,8 @@ const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 // 2.0.0 (the product review): nothing of wholesale, delivery or consignment could be printed
 it('prints the wholesale papers, the delivery slip and the consignment statement alone', () => {
   const ws = src('./pages/Wholesale.tsx');
+  // (2.1: the order's paper has the customer's licence, as its window has)
+  expect(ws).toMatch(/<PrintPart id=\{`ws-order-\$\{o\.id\}`\}>[\s\S]{0,260}<LicenceLine number=\{o\.partyLicenceNo\} expiry=\{o\.partyLicenceExpiry\} \/>\s+<OrderTable/);
   for (const tag of ['<PrintPart id="ws-route">', '<PrintPart id={`ws-order-${o.id}`}>', '<PrintPart id="ws-van">', '<PrintPart id={`ws-col-${c.id}`}>']) expect(ws, tag).toContain(tag);
   expect(src('./pages/Delivery.tsx')).toContain('<PrintPart id={`dl-${o.id}`}>');
   const cg = src('./pages/Consignment.tsx');
@@ -148,7 +150,7 @@ describe('the reports of the bonus and of the suppliers\' prices (2.1)', () => {
     const price: SupplierPriceRow = { invoiceId: 'v1', number: 'PUR-1', date: '2026-11-07', partyId: 's1', partyName: 'Las', currency: 'USD', rateX100: 150_000, lineUnit: 'box', paidQtyMilli: 120_000, freeQtyMilli: 24_000, unitPrice: 1_200, costIqd: 180_000, costPerUnitIqd: 1_250, returnedMilli: 0 };
     const item = { id: 'i1', code: 'I1', name: three('Tea'), unit: 'piece' as const };
     const html = draw(<SupplierPricesTable from="" to="" data={{ item, rows: [price] }} />);
-    for (const said of ['PUR-1', 'Las', '$12.00', 'per box', '180,000', '1,250', '120', '24']) expect(html.toLowerCase(), said).toContain(said.toLowerCase());
+    for (const said of ['PUR-1', 'Las', '$12.00', 'per box', '180,000', '1,250', 'per piece', '120', '24']) expect(html.toLowerCase(), said).toContain(said.toLowerCase());
     expect(html).not.toContain('newest');
     expect(draw(<SupplierPricesTable from="" to="" data={{ item, rows: Array.from({ length: 500 }, (_, i) => ({ ...price, invoiceId: `v${i}` })) }} />)).toContain('Only the newest invoices are shown (limit 500)');
     expect(draw(<SupplierPricesTable from="" to="" data={{ item, rows: [] }} />)).toContain('There is no posted purchase invoice for this item.');

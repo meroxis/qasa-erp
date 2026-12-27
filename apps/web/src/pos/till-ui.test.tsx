@@ -198,17 +198,30 @@ describe('the payment panel', () => {
 
   it('prints straight after "Sale & print", takes F10 for it, and keeps the tools of the simple till under More', () => {
     const register = tillPart('Register.tsx');
-    expect(register).toContain('onPayPrint={() => void pay(false, undefined, true)}');
-    expect(register).toContain("else if (e.key === 'F10' && cartRef.current) { e.preventDefault(); void payRef.current(false, undefined, true); }");
+    expect(register).toContain('onPayPrint={() => void pay(false, true)}');
+    expect(register).toContain("else if (e.key === 'F10' && cartRef.current) { e.preventDefault(); void payRef.current(false, true); }");
     expect(register).toContain("else if (e.key === 'F10' && receipt) { e.preventDefault(); void printReceipt(); }");
     // the receipt is printed once it is on the page, for a sale sent and for one kept while the office is away
     expect(register).toMatch(/if \(!receipt \|\| !printNext\.current\) return;\s+printNext\.current = false;\s+const timer = window\.setTimeout\(\(\) => \{ void printReceipt\(\); \}, 60\);/);
     expect(register).toContain('printNext.current = print;');
-    expect(register).toContain('if (again) await pay(exact, again, print);');
+    expect(register).toContain('if (again) await payOnce(exact, again, print);');
     const more = register.slice(register.indexOf("{dialog === 'more' && ("), register.indexOf('{showHeld && ('));
     for (const tool of ["reveal('discount')", "reveal('customer')", "reveal('cash')", "setDialog('voucherPay')", 'hold();', 'checked={prefs.full}']) expect(more, tool).toContain(tool);
     // and they go away again with the basket
     expect(register).toMatch(/const clearNow = \(\) => \{\s+setShow\(\{ customer: false, discount: false, cash: false \}\);/);
+  });
+
+  it('one press of Pay is one sale: a second press, or a key held down, does nothing until the first has ended', () => {
+    const register = tillPart('Register.tsx');
+    const pay = register.slice(register.indexOf('const paying = useRef(false);'), register.indexOf('const payOnce ='));
+    expect(pay).toContain('if (!canPay || paying.current) return;');
+    // taken before anything is waited for, and given back only once the till has drawn the end of it
+    expect(pay.indexOf('paying.current = true;')).toBeLessThan(pay.indexOf('await payOnce('));
+    expect(pay).toContain('useEffect(() => { paying.current = false; }, [payEnded]);');
+    expect(pay.match(/paying\.current = false/g)).toHaveLength(1);
+    // every way to pay goes through it
+    expect(register.match(/\bpayOnce\(/g)).toHaveLength(2);
+    expect(register).toContain('e.repeat');
   });
 
   it('the full till shows the change big, or what is short, and the rounding of the cash', () => {

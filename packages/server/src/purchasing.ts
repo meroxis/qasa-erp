@@ -129,20 +129,38 @@ function loadLines(db: Db, id: string): PoLineRow[] {
 /** A line's amount: the price is per the line's unit, so it goes with the quantity typed in that unit. */
 const poLineAmount = (l: PoLineRow) => lineAmount(l.unit && l.unit_qty_milli !== null ? Number(l.unit_qty_milli) : l.qty_milli, l.unit_price);
 
-/** Quantities that arrived, per item: lines of POSTED purchase invoices linked to the order. */
-function receivedByItem(db: Db, orderId: string): Map<string, number> {
+/**
+ * Quantities that arrived, per item: lines of POSTED purchase invoices linked to the order. Goods received free beside
+ * paid ones ("10 + 2") are a bonus and no part of what was ordered (2.1), except where the order itself asks for free
+ * goods beside paid ones: then up to that many.
+ */
+function receivedByItem(db: Db, orderId: string, ordered: readonly PoLineRow[]): Map<string, number> {
   const rows = db.prepare(`
-    SELECT il.item_id AS item_id, SUM(il.qty_milli) AS qty FROM purchase_order_receipts r
-    JOIN invoices i ON i.id = r.invoice_id JOIN invoice_lines il ON il.invoice_id = i.id
+    SELECT il.invoice_id AS invoice_id, il.item_id AS item_id, CASE WHEN il.unit_price = 0 THEN 1 ELSE 0 END AS free, SUM(il.qty_milli) AS qty
+    FROM purchase_order_receipts r JOIN invoices i ON i.id = r.invoice_id JOIN invoice_lines il ON il.invoice_id = i.id
     WHERE r.order_id = ? AND i.status = 'posted' AND i.kind = 'purchase' AND il.item_id IS NOT NULL
-    GROUP BY il.item_id`).all(orderId) as { item_id: string; qty: number }[];
-  return new Map(rows.map((r) => [r.item_id, Number(r.qty)]));
+    GROUP BY il.invoice_id, il.item_id, CASE WHEN il.unit_price = 0 THEN 1 ELSE 0 END`)
+    .all(orderId) as { invoice_id: string; item_id: string; free: number; qty: number }[];
+  const paid = new Set(rows.filter((r) => !Number(r.free)).map((r) => `${r.invoice_id}|${r.item_id}`));
+  const out = new Map<string, number>();
+  const bonus = new Map<string, number>();
+  for (const r of rows) {
+    const into = Number(r.free) && paid.has(`${r.invoice_id}|${r.item_id}`) ? bonus : out;
+    into.set(r.item_id, (into.get(r.item_id) ?? 0) + Number(r.qty));
+  }
+  for (const [itemId, qty] of bonus) {
+    const mine = ordered.filter((l) => l.item_id === itemId);
+    const asked = mine.some((l) => l.unit_price > 0) ? mine.reduce((s, l) => s + (l.unit_price > 0 ? 0 : l.qty_milli), 0) : 0;
+    out.set(itemId, (out.get(itemId) ?? 0) + Math.min(qty, asked));
+  }
+  return out;
 }
 
 /** Spreads what arrived over the order's lines (an item may be on more than one line), first line first. */
 function progress(db: Db, orderId: string): (PoLineRow & { received: number; remaining: number })[] {
-  const got = receivedByItem(db, orderId);
-  return loadLines(db, orderId).map((l) => {
+  const lines = loadLines(db, orderId);
+  const got = receivedByItem(db, orderId, lines);
+  return lines.map((l) => {
     const left = got.get(l.item_id) ?? 0;
     const received = Math.min(left, l.qty_milli);
     got.set(l.item_id, left - received);

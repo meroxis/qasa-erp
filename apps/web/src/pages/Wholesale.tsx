@@ -261,6 +261,13 @@ export function LicenceChip({ state, expiry, policy }: { state: OrderView['licen
   return <span className={'chip ' + (policy === 'block' ? 'bad' : 'warn')}>{i18n.t(`ws_licence_${state}`)}{state === 'ended' && expiry ? ` · ${i18n.date(expiry)}` : ''}</span>;
 }
 
+/** The customer's licence as it is recorded, for whoever looks over an order: its number and last day (nothing without one). */
+export function LicenceLine({ number, expiry }: { number: string | null | undefined; expiry: string | null | undefined }) {
+  const i18n = useI18n();
+  if (!number) return null;
+  return <span className="muted small">{i18n.t('bns_licencePaper')}: <span className="ltr">{number}</span>{expiry && <> · {i18n.t('bns_licenceEnds', { d: i18n.date(expiry) })}</>}</span>;
+}
+
 function useCustomerList(): PartyView[] {
   const parties = useLoad(() => api.parties({ type: 'customer', active: '1' }), []);
   return useMemo(() => parties.data ?? [], [parties.data]);
@@ -339,6 +346,7 @@ export function OrderForm({ reps, licencePolicy, repId, partyId, date, order, on
             {' '}{t('ws_balance')}: {i18n.money(credit.data.balance, 'IQD')}{credit.data.limit !== null ? ` · ${t('ws_limit')}: ${i18n.money(credit.data.limit, 'IQD')}` : ''}
           </div>
         )}
+        <LicenceLine number={customer ? customer.licenceNo : order?.partyLicenceNo} expiry={customer ? customer.licenceExpiry : order?.partyLicenceExpiry} />
         {licencePolicy !== 'off' && licence && licence !== 'ok' && <div><LicenceChip state={licence} expiry={customer ? customer.licenceExpiry : order?.partyLicenceExpiry} policy={licencePolicy} /></div>}
         <div className="table-wrap">
           <table className="table">
@@ -549,6 +557,7 @@ export function OrderWindow({ order, licencePolicy, onClose }: { order: OrderVie
           <span className={orderChip(order.status)}>{t(`ws_status_${order.status}`)}</span>
           <LicenceChip state={order.licence} expiry={order.partyLicenceExpiry} policy={licencePolicy} />
         </div>
+        <LicenceLine number={order.partyLicenceNo} expiry={order.partyLicenceExpiry} />
         <div className="table-wrap"><OrderTable order={order} className="table" /></div>
         {order.notes && <p style={{ margin: 0 }}>{order.notes}</p>}
         <div className="row"><button type="button" className="btn" onClick={onClose}>{t('back')}</button></div>
@@ -614,6 +623,7 @@ function Orders({ reps, licencePolicy }: { reps: RepView[]; licencePolicy: Licen
                     <div className="row" style={{ gap: 6 }}><OrderActions order={o} onDone={list.reload} /><PrintPartButton id={`ws-order-${o.id}`} /></div>
                     <PrintPart id={`ws-order-${o.id}`}>
                       <Paper title={`${t('ux_salesOrder')} ${o.number}`} sub={`${o.partyName} · ${i18n.date(o.date)}${o.repName ? ` · ${o.repName}` : ''}`}>
+                        <LicenceLine number={o.partyLicenceNo} expiry={o.partyLicenceExpiry} />
                         <OrderTable order={o} />
                         {o.notes && <p>{o.notes}</p>}
                       </Paper>

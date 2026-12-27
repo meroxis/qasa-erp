@@ -222,7 +222,7 @@ export function WebsiteApi() {
             <tbody>
               {data.webhooks.map((h) => (
                 <tr key={h.id}>
-                  <td className="ltr" style={{ textAlign: 'start', wordBreak: 'break-all' }}>{h.url}{!h.active && <span className="chip warn" style={{ marginInlineStart: 6 }}>{t('wa_paused')}</span>}{h.needsSecret && <span className="chip bad" style={{ marginInlineStart: 6 }}>{t('wa_needsSecret')}</span>}</td>
+                  <td className="ltr" style={{ textAlign: 'start', wordBreak: 'break-all' }}>{h.url}{!h.active && <span className="chip warn" style={{ marginInlineStart: 6 }}>{t('wa_paused')}</span>}{h.needsSecret && <span className="chip bad" style={{ marginInlineStart: 6 }}>{t('wa_needsSecret')}</span>}{!h.needsSecret && h.secretWasOpen && <span className="chip warn" style={{ marginInlineStart: 6 }} title={t('wa_noticeOpen')}>{t('wa_secretOpen')}</span>}</td>
                   <td>{h.events.map((e) => <span key={e} className="chip" style={{ marginInlineEnd: 4 }}>{t(EVENT_KEYS[e])}</span>)}</td>
                   <td>
                     {h.lastStatus === null ? '—' : (

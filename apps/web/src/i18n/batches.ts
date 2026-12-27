@@ -34,6 +34,8 @@ export const BATCH_TEXT = {
     'The expiry date {date} is before the document date: these goods arrive already expired.',
     'بەرواری بەسەرچوونی {date} پێش بەرواری بەڵگەنامەکەیە: ئەم کاڵایە بەسەرچوو دەگات.'
   ],
+  ex_backAuto: ['الوجبة: تلقائي (الموقوفة أولاً، ثم آخر ما بيع)', 'Batch: automatic (on hold first, then the last sold)', 'وەجبە: خۆکار (یەکەم ئەوەی ڕاگیراوە، پاشان دوایین فرۆشراو)'],
+  ex_gone: ['الوجبة المختارة لم تعد في هذا المخزن', 'The chosen batch is no longer in this warehouse', 'وەجبە هەڵبژێردراوەکە چیتر لەم کۆگایەدا نییە'],
   ex_auto: ['تلقائي (الأقرب انتهاءً)', 'Automatic (earliest expiry)', 'خۆکار (نزیکترین بەسەرچوون)'],
   ex_batchNo: ['رقم الوجبة', 'Batch no.', 'ژمارەی وەجبە'],
   ex_confirmExpired: [

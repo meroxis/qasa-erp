@@ -15,7 +15,7 @@ law, or how a medicine is used.
 | Medicine cards, the controlled log and register, the controlled rule | Industry → Pharmacy | `pro/src/pharmacy` |
 | Near expiry, expired, batch stock, Hold and Release | Stock → Expiry & batches (every company) | `packages/server/src/batches.ts` |
 | Batch recall | Stock → Batch recall (medicine warehouses, pharmacies and wholesale) | `packages/server/src/batch-recall.ts` |
-| Bonus and Supplier prices | Reports → More reports | `packages/server/src/bonus-reports.ts` |
+| Bonus and Supplier prices | Accounting → Management reports | `packages/server/src/bonus-reports.ts` |
 
 A sample company for trying it: the browser demo opened with `?medicine` (`seedMedicineWarehouseDemo` in
 `packages/server/src/demo-samples.ts`).
@@ -67,6 +67,9 @@ One batch: where it is, who bought it and where it came from (`GET /api/batches/
   number, and sales from before the item kept batches.
 - **On paper:** the recall list, and a **batch return note** for a customer to sign. The note moves nothing: the goods
   come back with a sales return from their invoice.
+- **Which batch a return goes to:** a line that took more than one batch puts what comes back into those on hold first,
+  then the last taken, so called-back goods never become free stock of another batch. The return window lets the person
+  choose the batch instead (`batchId` on the return's line: one the line took, and no more than it took).
 - It reads posted documents only, changes nothing, shows no cost, and tells no authority and no customer by itself. A
   user limited to branches sees their own warehouses, and the page says that there may be more.
 
@@ -106,7 +109,8 @@ One batch: where it is, who bought it and where it came from (`GET /api/batches/
   on wholesale orders. The free quantity is a line of its own at price 0 right after the paid one
   (`packages/core/src/bonus.ts`); on paper and on the screen the two read as one: 10 + 2.
 - **Given:** it leaves the stock and adds nothing to the amount, so the cost of sales rises and that line shows a loss.
-  **Received:** it enters the stock and lowers the cost of a unit.
+  **Received:** it enters the stock and lowers the cost of a unit. On a purchase order it is no part of what was ordered:
+  10 + 2 received of 20 leaves 10 to come, unless the order itself has a free line, which is then waited for.
 - **Bonus** (`GET /api/bonus/report`): what was given to customers and received from suppliers in a period, less what came
   back, with its cost. **Supplier prices** (`GET /api/bonus/supplier-prices`): one item on every purchase invoice: paid,
   free, the price, and what a unit came to after the discount and the bonus.

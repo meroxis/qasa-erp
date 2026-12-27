@@ -500,6 +500,35 @@ describe('a batch on hold', () => {
     invariant();
   });
 
+  it('takes back what a customer returns of a sale out of two batches, before the free batch does; the return may name the batch', async () => {
+    await buyTwo();
+    const [a, b] = [await idOf('A-2701'), await idOf('B-2706')];
+    const sale = (await sell(25_000)).json(); // 20 out of A, all there is of it, then 5 out of B
+    const back = (lines: object[], id = sale.id) => call('POST', `/api/invoices/${id}/returns`, { date: '2026-10-07', payment: 'credit', lines });
+    // nothing on hold: the last taken first, as ever
+    expect((await back([{ lineNo: 1, qtyMilli: 1_000 }])).statusCode).toBeLessThan(300);
+    expect(await byNumber()).toEqual({ 'B-2706': 26_000 });
+    await hold(a);
+    // called back: what comes home is on hold, not free stock of the other batch
+    expect((await back([{ lineNo: 1, qtyMilli: 6_000 }])).statusCode).toBeLessThan(300);
+    expect(await byNumber()).toEqual({ 'A-2701': 6_000, 'B-2706': 26_000 });
+    // the box in hand says which one it is
+    expect((await back([{ lineNo: 1, qtyMilli: 3_000, batchId: b }])).statusCode).toBeLessThan(300);
+    expect(await byNumber()).toEqual({ 'A-2701': 6_000, 'B-2706': 29_000 });
+    const line = (await call('GET', `/api/invoices/${sale.id}`)).json().lines[0];
+    expect(line.batches).toEqual([
+      { id: a, number: 'A-2701', expiry: expect.any(String), qtyMilli: 20_000, backMilli: 6_000, held: true },
+      { id: b, number: 'B-2706', expiry: expect.any(String), qtyMilli: 5_000, backMilli: 4_000, held: false }
+    ]);
+    // no more of a batch than the sale took of it, and only one it took
+    const over = await back([{ lineNo: 1, qtyMilli: 2_000, batchId: b }]);
+    expect(over.statusCode).toBe(400);
+    expect(over.json().details).toMatchObject([{ code: 'batch_insufficient', line: 1, available: 1_000 }]);
+    expect((await back([{ lineNo: 1, qtyMilli: 1_000, batchId: 'other' }])).json().details).toMatchObject([{ code: 'batch_invalid', line: 1 }]);
+    expect(await byNumber()).toEqual({ 'A-2701': 6_000, 'B-2706': 29_000 });
+    invariant();
+  });
+
   it('goes back to the supplier, comes back from a customer, and is joined by more of the same number, still on hold', async () => {
     const purchase = await buyTwo();
     const sale = (await sell(5_000)).json(); // out of A, before the hold

@@ -1,5 +1,5 @@
 /** The Qasa ERP version the app shows. Kept equal to apps/desktop/package.json, which names the installer and the release tag. */
-export const APP_VERSION = '2.1.0-beta.1';
+export const APP_VERSION = '2.1.0';
 
 /** A version as the app names it: 1.4.2, or a beta such as 1.5.0-beta.1. */
 const VERSION = /^(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:-([0-9A-Za-z.]{1,32}))?$/;

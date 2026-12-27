@@ -11,7 +11,7 @@ export { freeRegistrationViewOnly, readFreeRegistration, type FreeRegistrationSt
 export { FREE_REGISTRATION_CLOCK_GRACE_DAYS, notePortalTime, saveFreeRegistrationDays, USE_DAY_RUN_MS } from './free-registration-days.ts';
 // for the Pro module: who is asking, the plan, settings, the audit log, and routes of its own (ApiExtension)
 export { ApiReply, requestActor, type ApiExtension, type ApiRequest, type HttpMethod, type Route } from './routes.ts';
-export { adminUsernames, auditUnconfirmedReset, recoverAdminWithCode, resetAdminOnThisPc, SESSION_COOKIE, signInRequired, type Actor, type Permission } from './auth.ts';
+export { adminUsernames, auditUnconfirmedReset, recoverAdminWithCode, resetAdminOnThisPc, seesBooks, SESSION_COOKIE, signInRequired, type Actor, type Permission } from './auth.ts';
 export { planStatus, readLicenseKey } from './license.ts';
 export { configureLicensing, keyHash, licensingToday, machineId, noteFirstStart, noteFirstStartBeforeCarry, readActivationToken } from './activation.ts';
 export { getSettings, readSetting, writeSetting } from './settings.ts';

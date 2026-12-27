@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nContext, makeI18n, type Key } from '../i18n.ts';
 import { WEBAPI_TEXT } from '../i18n/webapi.ts';
 import { ConnectCard } from './WebsiteApi.tsx';
+import { webhookNotice } from '../industry/WebhookNotice.tsx';
 
 // Settings → Website API: over the internet a website takes the office ID and the office key (requests sealed for this
 // office, through Cloudflare); on the office network the address and the certificate code it pins.
@@ -69,5 +70,17 @@ describe('how a website reaches this office', () => {
     expect(WEBAPI_TEXT.wa_shopsHelp[1]).not.toContain('certificate code');
     expect(WEBAPI_TEXT.wa_connectHelp[1]).toMatch(/sealed/);
     expect(JSON.stringify(WEBAPI_TEXT)).not.toMatch(/8790|relay-direct/);
+  });
+});
+
+describe('the notice on the home page about a webhook\'s secret', () => {
+  const hook = (over: Partial<Parameters<typeof webhookNotice>[0][number]> = {}) => ({ active: true, needsSecret: false, secretWasOpen: false, ...over });
+
+  it('is said for one that tells the website nothing first, then for one whose secret was once open, and not for a paused one', () => {
+    expect(webhookNotice([])).toBeNull();
+    expect(webhookNotice([hook()])).toBeNull();
+    expect(webhookNotice([hook({ secretWasOpen: true })])).toBe('wa_noticeOpen');
+    expect(webhookNotice([hook({ secretWasOpen: true }), hook({ needsSecret: true })])).toBe('wa_noticeStopped');
+    expect(webhookNotice([hook({ active: false, needsSecret: true }), hook({ active: false, secretWasOpen: true })])).toBeNull();
   });
 });

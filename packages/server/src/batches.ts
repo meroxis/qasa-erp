@@ -311,16 +311,31 @@ export function batchColumns(line: { batchNo?: string | null | undefined; expiry
  * A sale return: back into the batches the original line took, the last taken first, less what earlier returns of
  * the same line put back already.
  */
-export function saleReturnPicks(db: Db, originalId: string, sourceLine: number, qtyMilli: number): BatchPick[] {
-  const taken = (db.prepare("SELECT batch_id, qty_milli FROM stock_batch_moves WHERE source_type = 'sale' AND source_id = ? AND line_no = ? ORDER BY id")
-    .all(originalId, sourceLine) as { batch_id: string; qty_milli: number }[]).map((r) => ({ id: r.batch_id, qtyMilli: -Number(r.qty_milli) }));
-  if (!taken.length) return [];
-  const back = new Map((db.prepare(`SELECT m.batch_id, SUM(m.qty_milli) AS qty FROM stock_batch_moves m
+export function saleReturnPicks(
+  db: Db, originalId: string, sourceLine: number, qtyMilli: number, named: readonly BatchPick[] = []
+): BatchPick[] | Omit<BatchError, 'itemId'> {
+  const moved = (db.prepare(`SELECT m.batch_id, m.qty_milli, b.held_at FROM stock_batch_moves m JOIN item_batches b ON b.id = m.batch_id
+                             WHERE m.source_type = 'sale' AND m.source_id = ? AND m.line_no = ? ORDER BY m.id`)
+    .all(originalId, sourceLine) as { batch_id: string; qty_milli: number; held_at: string | null }[]);
+  // (returnToBatches starts from the end: the batches on hold, then the last taken)
+  const taken = [...moved.filter((r) => !r.held_at), ...moved.filter((r) => r.held_at)].map((r) => ({ id: r.batch_id, qtyMilli: -Number(r.qty_milli) }));
+  if (!taken.length) return named.length ? { code: 'batch_invalid', line: sourceLine, available: 0 } : [];
+  const back = new Map<string, number>((db.prepare(`SELECT m.batch_id, SUM(m.qty_milli) AS qty FROM stock_batch_moves m
                                     JOIN invoices r ON r.id = m.source_id
                                     JOIN invoice_lines rl ON rl.invoice_id = r.id AND rl.line_no = m.line_no
                                     WHERE m.source_type = 'sale_return' AND r.return_of = ? AND r.status = 'posted' AND rl.source_line = ?
                                     GROUP BY m.batch_id`).all(originalId, sourceLine) as { batch_id: string; qty: number }[]).map((r) => [r.batch_id, Number(r.qty)]));
-  return returnToBatches(taken, back, qtyMilli).map((p) => ({ batchId: p.id, qtyMilli: p.qtyMilli }));
+  const picks: BatchPick[] = [];
+  for (const n of named) {
+    const sold = taken.reduce((s, x) => s + (x.id === n.batchId ? x.qtyMilli : 0), 0);
+    if (sold <= 0) return { code: 'batch_invalid', line: sourceLine, available: 0 };
+    const room = Math.max(0, sold - (back.get(n.batchId) ?? 0));
+    if (n.qtyMilli > room) return { code: 'batch_insufficient', line: sourceLine, available: room };
+    back.set(n.batchId, (back.get(n.batchId) ?? 0) + n.qtyMilli);
+    picks.push({ batchId: n.batchId, qtyMilli: n.qtyMilli });
+  }
+  const rest = qtyMilli - picks.reduce((s, p) => s + p.qtyMilli, 0);
+  return [...picks, ...returnToBatches(taken, back, rest).map((p) => ({ batchId: p.id, qtyMilli: p.qtyMilli }))];
 }
 
 /** A purchase return: from the batch(es) the purchase line brought in; refused when they no longer hold enough. */

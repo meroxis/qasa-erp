@@ -12,7 +12,7 @@ import { payTillSale } from '../industry/offline-till.ts';
 import type { HeldKey, OutboxEntry } from '../industry/outbox.ts';
 import type { ControlledLine, ControlledRegister } from '../industry/pharmacy-api.ts';
 import type { SaleInput } from '../industry/pos-api.ts';
-import { ControlledAsk, controlledAnswer, controlledOf, controlledQuestion, controlledReady, RxTick } from '../industry/PharmacyPrompts.tsx';
+import { ControlledAsk, controlledAnswer, controlledOf, controlledQuestion, controlledReady, RxTick, withTyped } from '../industry/PharmacyPrompts.tsx';
 import { may } from '../may.ts';
 import { controlledSaleLines, type CartLine } from '../pos/shared.ts';
 import { heldReview, OutboxRow, supervisorReview } from './Outbox.tsx';
@@ -213,6 +213,16 @@ describe('the question before a sale that has a controlled medicine', () => {
     expect(tillSource()).toContain('if (records === null) { focusSearch(); return; }');
   });
 
+  it('has what was typed ready again when the sale was refused for another reason, each for its own medicine', () => {
+    const mer = { patient: 'Mer', prescriber: 'Raz', rxSeen: true };
+    const las = { patient: 'Las' };
+    const lines = [{ lineNo: 1, itemId: 'para', itemName: paracetamol }, { lineNo: 2, itemId: 'tram2', itemName: tramadol }, { lineNo: 3, itemId: 'tram', itemName: tramadol }, { lineNo: 4, itemId: 'tram', itemName: tramadol }];
+    // (the lines have moved since: a record belongs to the medicine, not to the line's number)
+    const again = withTyped(lines, [{ itemId: 'tram', record: mer }, { itemId: 'tram2', record: las }]);
+    expect(again.map((l) => l.typed?.patient)).toEqual([undefined, 'Las', 'Mer', undefined]);
+    expect(withTyped(lines, [])).toEqual(lines);
+  });
+
   it('does not ask a buyer who has a licence number, and reads nothing for them', async () => {
     const k = knowing();
     expect(await controlledQuestion(sale(['tram'], 'PH-2291'), k.known, k.show)).toEqual([]);
@@ -281,7 +291,7 @@ describe('the till and the question about controlled medicines', () => {
     for (const l of controlledSaleLines(after)) expect(sent[l.lineNo - 1]!.itemId).toBe(l.itemId);
     expect(controlledSaleLines(after).filter((l) => l.itemId === 'tram').map((l) => l.lineNo)).toEqual([1, 3]);
     const register = tillSource();
-    expect(register).toContain('before.ask({ lines: controlledSaleLines(cart), partyLicenceNo: customers.find((p) => p.id === partyId)?.licenceNo ?? null })');
+    expect(register).toContain('before.ask({ lines: controlledSaleLines(cart), partyLicenceNo: customers.find((p) => p.id === partyId)?.licenceNo ?? null, buyer: partyId })');
     expect(register).toContain('controlled: records,');
     expect(register).toContain('{before.dialog}');
   });
@@ -349,6 +359,11 @@ describe('the till and the question about controlled medicines', () => {
     const sale = wrap(<BatchSelect rows={held} value="" heldUsable={false} onChange={() => {}} />);
     expect(sale).toMatch(/<option value="b1" disabled="">[^<]*On hold/);
     expect(sale).not.toMatch(/<option value="b2" disabled/);
+    // a batch the line names that has none left says so, instead of looking like Automatic
+    const gone = wrap(<BatchSelect rows={held} value="b9" gone onChange={() => {}} />);
+    expect(gone).toMatch(/<option value="b9" disabled="" selected="">[^<]+<\/option>/);
+    expect(sale).not.toContain(en.t('ex_gone'));
+    expect(gone).toContain(en.t('ex_gone'));
     const refused = new ApiError(400, 'validation', [{ code: 'batch_held', line: 1, itemId: 'tram', available: 2_000 }]);
     expect(isHeldRefusal(refused)).toBe(true);
     for (const lang of ['ar', 'en', 'ku'] as const) {

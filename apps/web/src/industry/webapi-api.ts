@@ -14,6 +14,8 @@ export interface WebhookView {
   id: string; url: string; events: WebEvent[]; active: boolean; lastStatus: number | null; lastDeliveryAt: string | null; createdBy: string; createdAt: string;
   /** 2.1: this PC can't read its signing secret (the books came from another PC); nothing is sent until a new one is made */
   needsSecret?: boolean;
+  /** 2.1: its secret was in the company file as given before 2.1: a new one is asked for (it still works until then) */
+  secretWasOpen?: boolean;
 }
 export interface WebApiOverview {
   available: boolean; keys: ApiKeyView[]; webhooks: WebhookView[]; scopes: WebScope[]; events: WebEvent[];

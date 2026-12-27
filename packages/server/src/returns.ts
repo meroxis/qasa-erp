@@ -26,8 +26,12 @@ export interface ReturnInput {
   payment: PaymentMode;
   cashAccountCode?: string;
   notes?: string;
-  /** Lines of the original invoice and how much of each comes back. */
-  lines: { lineNo: number; qtyMilli: number }[];
+  /**
+   * Lines of the original invoice and how much of each comes back. `batchId` (2.1, a sale's line that took more than
+   * one batch): the batch the goods are of. Not named: those on hold first (goods called back from customers are on
+   * hold, and must not end up as free stock of another batch), then the last taken.
+   */
+  lines: { lineNo: number; qtyMilli: number; batchId?: string | undefined }[];
 }
 
 interface ReturnLine {
@@ -115,6 +119,8 @@ export function createReturn(db: Db, originalId: string, input: ReturnInput, use
     if (!Number.isSafeInteger(l.qtyMilli) || l.qtyMilli < 0) errors.push({ code: 'line_qty_invalid', line: i + 1 });
     else if (l.qtyMilli > 0) wanted.set(l.lineNo, (wanted.get(l.lineNo) ?? 0) + l.qtyMilli);
   });
+  // (a purchase's line goes back out of the batch it brought in: there is none to choose)
+  if (kind === 'purchase_return') for (const l of input.lines) if (l.batchId) errors.push({ code: 'batch_invalid', line: l.lineNo });
   if (wanted.size === 0 && !errors.some((e) => e.code === 'line_qty_invalid')) errors.push({ code: 'lines_required' });
 
   const returned = returnedByLine(db, originalId);
@@ -286,7 +292,9 @@ export function createReturn(db: Db, originalId: string, input: ReturnInput, use
     }
     for (const m of moves) addStockMove(db, { ...m, warehouseId: original.warehouseId, date: input.date, sourceType: kind, sourceId: id });
     for (const b of backInto) {
-      const picks = saleReturnPicks(db, originalId, b.sourceLine, b.qtyMilli);
+      const named = input.lines.flatMap((l) => (l.lineNo === b.sourceLine && l.batchId && l.qtyMilli > 0 ? [{ batchId: l.batchId, qtyMilli: l.qtyMilli }] : []));
+      const picks = saleReturnPicks(db, originalId, b.sourceLine, b.qtyMilli, named);
+      if ('code' in picks) throw invalid(withItems(db, [picks], () => b.itemId));
       const placed = picks.reduce((s, p) => s + p.qtyMilli, 0);
       for (const p of picks) batchMoves.push({ batchId: p.batchId, itemId: b.itemId, warehouseId: original.warehouseId, qtyMilli: p.qtyMilli, lineNo: b.lineNo });
       if (placed < b.qtyMilli) batchMoves.push({ batchId: ensureBatch(db, b.itemId, '', null), itemId: b.itemId, warehouseId: original.warehouseId, qtyMilli: b.qtyMilli - placed, lineNo: b.lineNo });

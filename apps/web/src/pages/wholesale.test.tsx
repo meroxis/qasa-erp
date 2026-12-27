@@ -351,6 +351,10 @@ describe('the customer’s recorded licence (2.1)', () => {
     // on the order's window and on the form
     expect(html(<OrderWindow order={order({ licence: 'missing' })} licencePolicy="warn" onClose={() => {}} />)).toContain('No licence number on the customer’s card');
     expect(html(<OrderWindow order={order({ licence: 'missing' })} licencePolicy="off" onClose={() => {}} />)).not.toContain('licence');
+    // the number and its last day are on the order for whoever looks it over, whatever the company's rule
+    const shown = html(<OrderWindow order={order({ licence: 'ok', partyLicenceNo: 'PH-1207', partyLicenceExpiry: '2027-03-01' })} licencePolicy="off" onClose={() => {}} />);
+    expect(shown).toContain('<span class="ltr">PH-1207</span>');
+    expect(shown).toContain(i18n.en.date('2027-03-01'));
     hand.data = { items: [], parties: [{ id: 'shop', code: '1', name: 'Shop B', phone: '', licenceNo: null, licenceExpiry: null }], warehouses: [] };
     const form = (policy: 'off' | 'warn') => html(<OrderForm reps={[]} licencePolicy={policy} partyId="shop" date="2026-11-20" onClose={() => {}} />);
     expect(form('warn')).toContain('No licence number on the customer’s card');

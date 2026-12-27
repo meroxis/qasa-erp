@@ -13,6 +13,7 @@ import { ReorderHomeNote } from '../industry/ReorderList.tsx';
 import { RenewalBanner } from '../industry/RenewalBanner.tsx';
 import { TrialEndBanner } from '../industry/TrialEndBanner.tsx';
 import { PreviousServerHomeNotice } from '../industry/PreviousServerNotice.tsx';
+import { WebhookNotice } from '../industry/WebhookNotice.tsx';
 import type { I18n, Key } from '../i18n.ts';
 import { QuickVoucherButton } from '../industry/QuickVoucher.tsx';
 import { mayQuickVoucher } from '../industry/quick-voucher.ts';
@@ -93,6 +94,7 @@ export function Home({ viewer, user, favourites }: { viewer: NavViewer; user: st
         </div>
       )}
       <PreviousServerHomeNotice admin={viewer.admin} />
+      <WebhookNotice admin={viewer.admin} />
       <RenewalBanner admin={viewer.admin} />
       <TrialEndBanner admin={viewer.admin} />
       {plan?.nudge && (
