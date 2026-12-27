@@ -96,12 +96,17 @@ describe('batches and expiry dates', () => {
     expect(sale.statusCode, sale.body).toBe(200);
     expect(await byNumber()).toEqual({ 'B-2706': 25_000 });
     invariant();
+    // the invoice says which batches the line took, and still does after it is cancelled
+    const [a1, b1] = ['A-2701', 'B-2706'].map((number) => expect.objectContaining({ number, expiry: expect.stringMatching(/^2027-/) }));
+    expect(sale.json().lines[0].batches).toEqual([a1, b1]);
+    expect(sale.json().lines[0].batches.map((x: { qtyMilli: number }) => x.qtyMilli)).toEqual([20_000, 5_000]);
     const b = (await batches()).find((x) => x.batch === 'B-2706')!;
     const pinned = await postNew(invoice('sale', '2026-10-05', [{ itemId: medId, qtyMilli: 2_000, unitPrice: 250, batchId: b.batchId }]));
     expect(pinned.statusCode, pinned.body).toBe(200);
     expect(pinned.json().lines[0].batchId).toBe(b.batchId);
     expect(await byNumber()).toEqual({ 'B-2706': 23_000 });
     expect((await call('POST', `/api/invoices/${sale.json().id}/cancel`, { date: '2026-10-06' })).statusCode).toBe(200);
+    expect((await call('GET', `/api/invoices/${sale.json().id}`)).json().lines[0].batches).toHaveLength(2);
     expect(await byNumber()).toEqual({ 'A-2701': 20_000, 'B-2706': 28_000 });
     invariant();
   });

@@ -23,6 +23,8 @@ export interface PdfLook {
   profile: Pick<PrintProfile, 'address' | 'phone' | 'taxNumber' | 'footer' | 'showLogo' | 'logo'> | null;
   /** the sale invoice's design (designFor: the sale design, else the program's) */
   design: PrintDesign | null;
+  /** the lines name their batches and expiry dates (batchesShown) */
+  batches?: boolean;
   fonts?: PdfFonts | null | undefined;
 }
 
@@ -56,6 +58,12 @@ function shown(design: PrintDesign | null, field: string): boolean {
   // the Classic ledger has its stamp box
   if (field === 'stamp') return isLedger(design);
   return SHOW_DEFAULTS[field] ?? true;
+}
+
+/** Whether an invoice names its batches, as the PC's paper does: by the design, else for a medicine warehouse (core's designFor). */
+export function batchesShown(design: PrintDesign | null, businessTypes: readonly string[] | null | undefined): boolean {
+  const own = design?.show?.['batch'];
+  return typeof own === 'boolean' ? own : !design && !!businessTypes?.includes('medicineWarehouse');
 }
 
 /** The units the app has words for; any other unit is left unnamed rather than written in the office's code. */
@@ -165,7 +173,13 @@ export function invoiceHtml(lang: Lang, look: PdfLook, inv: InvoiceDetail, qr: I
     const typed = l.lineUnit && l.unitQtyMilli !== null;
     const quantity = `${qty(typed ? l.unitQtyMilli! : l.qtyMilli)} ${unitWord(lang, typed ? l.lineUnit : l.unit)}`.trim();
     const name = nameIn(lang, l.itemName) || l.description;
-    return `<tr><td class="num">${i + 1}</td><td>${esc(name)}</td><td class="num">${esc(quantity)}</td><td class="num">${esc(m(l.unitPrice))}</td><td class="num">${esc(m(l.amount))}</td></tr>`;
+    const known = look.batches ? (l.batches ?? []).filter((b) => b.number || b.expiry) : [];
+    const batches = known.map((b) => '<br><small>' + [
+      b.number ? `${esc(t('pdfBatch'))}: <bdi>${esc(b.number)}</bdi>` : '',
+      b.expiry ? `${esc(t('pdfExpiry'))}: <bdi>${esc(dateText(b.expiry))}</bdi>` : '',
+      known.length > 1 ? `<bdi>${esc(`${qty(b.qtyMilli)} ${unitWord(lang, l.unit)}`.trim())}</bdi>` : ''
+    ].filter(Boolean).join(' · ') + '</small>').join('');
+    return `<tr><td class="num">${i + 1}</td><td>${esc(name)}${batches}</td><td class="num">${esc(quantity)}</td><td class="num">${esc(m(l.unitPrice))}</td><td class="num">${esc(m(l.amount))}</td></tr>`;
   }).join('');
   const totals = [
     inv.discount > 0 ? row(t('pdfSubtotal'), m(inv.subtotal)) + row(t('pdfDiscount'), m(inv.discount)) : '',

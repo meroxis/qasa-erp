@@ -19,9 +19,26 @@ export interface PrintItemLine {
   qtyMilli: number;
   /** 2.1: goods free with the line, in the same unit: the paper prints "10 + 2", at the line's one amount */
   freeQtyMilli?: number;
+  /** 2.1: the batches the goods came from, the free ones with them, and how much of each in the item's own unit */
+  batches?: PrintBatch[];
+  batchUnit?: UnitCode;
   unitPrice: number;
   /** lines have no discount of their own: a discount is on the whole paper (PrintModel.discount) */
   amount: number;
+}
+
+export interface PrintBatch { number: string; expiry: string | null; qtyMilli: number }
+
+/** The batches of an invoice line and of the free line with it, each batch once. One with no number and no date says nothing. */
+export function lineBatches(lines: readonly { batches?: readonly PrintBatch[] | undefined }[]): PrintBatch[] {
+  const all = new Map<string, PrintBatch>();
+  for (const b of lines.flatMap((l) => l.batches ?? [])) {
+    if (!b.number && !b.expiry) continue;
+    const key = `${b.number}\n${b.expiry ?? ''}`;
+    const had = all.get(key);
+    all.set(key, had ? { ...had, qtyMilli: had.qtyMilli + b.qtyMilli } : b);
+  }
+  return [...all.values()];
 }
 
 export interface PrintAccountLine { accountCode: string; accountName: Names; description: string; debit: number; credit: number }
@@ -142,7 +159,9 @@ export function invoiceModel(v: InvoiceView, extra: { barcodes?: Map<string, str
     // 2.1: a paid line and the free one after it are one line on paper
     lines: invoiceRows(v.lines).map(({ paid, free }) => {
       const l = (paid ?? free)!;
+      const batches = lineBatches(paid && free ? [paid, free] : [l]);
       return {
+        ...(batches.length ? { batches, batchUnit: l.unit } : {}),
         itemId: l.itemId, code: l.itemCode, barcode: extra.barcodes?.get(l.itemId) ?? null, name: l.itemName, description: l.description,
         unit: l.lineUnit ?? l.unit, qtyMilli: typedQty(l), ...(paid && free ? { freeQtyMilli: typedQty(free) } : {}), unitPrice: l.unitPrice, amount: l.amount
       };
@@ -392,7 +411,8 @@ export function sampleModel(doc: PrintDoc, lang: Lang = 'ar', source: SampleSour
       previousBalance: 1_645_000, partyBalance: 438_000
     };
   }
-  const lines = sampleLines(source);
+  // (the first line comes from a batch, so the designer's "Batch and expiry" switch shows on the paper)
+  const lines = sampleLines(source).map((l, i): PrintItemLine => (i === 0 ? { ...l, batches: [{ number: 'A-2041', expiry: '2028-03-31', qtyMilli: l.qtyMilli }] } : l));
   const subtotal = lines.reduce((sum, l) => sum + l.amount, 0);
   // a discount of about 3% in whole quarters of a thousand, so the designer's "Discount" switch shows on the paper
   const discount = subtotal >= 10_000 ? Math.max(250, Math.floor(subtotal / 30 / 250) * 250) : 0;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { formatQty } from '@qasa/core';
 import { api } from '../api.ts';
 import { EmptyState, ErrorBox, Icon, downloadCsv, useData, useLoad, useMay, usePageNav, useToast } from '../components.tsx';
@@ -20,16 +20,19 @@ export function ExpiryChip({ state, expiry, i18n }: { state: ExpiryState; expiry
   return <span className={`chip ${STATE_CHIP[state]}`}><span className="num">{i18n.date(expiry)}</span> · {i18n.t(`ex_state_${state}` as Key)}</span>;
 }
 
+type Held = Pick<BatchReportRow, 'held' | 'heldAt' | 'heldBy' | 'holdReason'>;
+
 /** 2.1: a batch on hold: the word, and under it since when, by whom and why. Nothing for a batch that sells as usual. */
-export function HeldNote({ batch, i18n }: { batch: Pick<BatchReportRow, 'held' | 'heldAt' | 'heldBy' | 'holdReason'>; i18n: I18n }) {
+export function HeldNote({ batch, i18n }: { batch: Held; i18n: I18n }) {
   if (!batch.held) return null;
   return (
     <div className="small">
       <span className="chip bad">{i18n.t('ex_held')}</span>
-      <div className="muted">{batch.heldAt && i18n.t('ex_heldSince', { d: i18n.dateTime(batch.heldAt), u: batch.heldBy ?? '—' })}{batch.holdReason && <><br />{batch.holdReason}</>}</div>
+      <div className="muted">{heldSince(batch, i18n)}{batch.holdReason && <><br />{batch.holdReason}</>}</div>
     </div>
   );
 }
+const heldSince = (batch: Held, i18n: I18n) => batch.heldAt && i18n.t('ex_heldSince', { d: i18n.dateTime(batch.heldAt), u: batch.heldBy ?? '—' });
 
 /**
  * الصلاحية والوجبات — batches near their expiry date, past it, and every batch's stock, with a write-off of what has
@@ -130,6 +133,7 @@ export function BatchRows({ rows, cost, total, mayHold, onHold }: { rows: readon
   const mayReturn = may('purchase');
   const suppliers = rows.some((r) => r.supplier !== undefined);
   const actions = mayHold || (mayRelease && rows.some((r) => r.held));
+  const columns = 6 + Number(cost) + Number(suppliers) + Number(actions);
   const target = (r: BatchReportRow): HoldTarget => ({ id: r.batchId, number: r.batch, expiry: r.expiry, held: r.held, itemName: r.itemName });
   return (
     <table className="table">
@@ -142,9 +146,10 @@ export function BatchRows({ rows, cost, total, mayHold, onHold }: { rows: readon
       </thead>
       <tbody>
         {rows.map((r) => (
-          <tr key={`${r.batchId}|${r.warehouseId}`} className="click" onClick={() => go(`item/${r.itemId}`)}>
+          <Fragment key={`${r.batchId}|${r.warehouseId}`}>
+          <tr className={r.held ? 'click has-note' : 'click'} onClick={() => go(`item/${r.itemId}`)}>
             <td><a href={href(`item/${r.itemId}`)} onClick={(e) => e.stopPropagation()}>{i18n.name(r.itemName)}</a> <span className="muted small ltr">{r.itemCode}</span></td>
-            <td><span className="ltr">{r.batch || t('ex_noNumber')}</span><HeldNote batch={r} i18n={i18n} /></td>
+            <td><span className="ltr">{r.batch || t('ex_noNumber')}</span>{r.held && <div className="small"><span className="chip bad">{t('ex_held')}</span></div>}</td>
             <td><ExpiryChip state={r.state} expiry={r.expiry} i18n={i18n} /></td>
             <td className="amount num">{r.daysLeft === null ? '—' : r.daysLeft < 0 ? t('ex_daysAgo', { n: -r.daysLeft }) : i18n.int(r.daysLeft)}</td>
             <td>{i18n.name(r.warehouseName)}</td>
@@ -172,6 +177,9 @@ export function BatchRows({ rows, cost, total, mayHold, onHold }: { rows: readon
               </td>
             )}
           </tr>
+          {/* since when, by whom and why, over the whole width: in the batch's own column it was one word to a line */}
+          {r.held && <tr className="row-note"><td colSpan={columns} className="muted small">{heldSince(r, i18n)}{r.holdReason && <> · <span className="bidi">{r.holdReason}</span></>}</td></tr>}
+          </Fragment>
         ))}
       </tbody>
       {cost && <tfoot><tr><td colSpan={6}>{t('total')}</td><td className="amount">{i18n.money(total, 'IQD')}</td>{(suppliers || actions) && <td colSpan={Number(suppliers) + Number(actions)} />}</tr></tfoot>}

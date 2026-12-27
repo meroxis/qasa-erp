@@ -19,7 +19,7 @@ import { InvoiceQr } from '../industry/InvoiceQr.tsx';
 import { pricesApi } from '../industry/prices-api.ts';
 import { offersApi } from '../industry/offers-api.ts';
 import { DesignedPrint } from '../industry/PrintDocument.tsx';
-import { invoiceModel } from '../industry/print-model.ts';
+import { invoiceModel, lineBatches } from '../industry/print-model.ts';
 import { useRatePrefill } from '../industry/fx-prefill.ts';
 import { InvoiceWhatsApp, sendOnWhatsAppOnOpen } from '../industry/WhatsAppShare.tsx';
 import { reverseDefaultDate } from '../industry/ReverseModal.tsx';
@@ -1004,8 +1004,8 @@ export function InvoiceDetail({ id, openReturn = false }: { id: string; openRetu
               const both = paid && free ? [paid, free] : [l];
               const qtys = (of: (x: InvoiceLine) => number) => (both[1]
                 ? <span className="ltr">{bonusQtyText(qtyText(i18n, of(l)), qtyText(i18n, of(both[1])))}</span> : qtyText(i18n, of(l)));
-              // (the free goods may have come out of another batch)
-              const batches = [...new Set(both.filter((x) => x.batchNo || x.expiry).map((x) => `${x.batchNo ?? ''}${x.expiry ? ` · ${i18n.date(x.expiry)}` : ''}`))];
+              // (the free goods may have come out of another batch, and one line out of several: then how much of each)
+              const batches = lineBatches(both).map((b, _i, all) => [b.number, b.expiry && i18n.date(b.expiry), all.length > 1 && `× ${qtyText(i18n, b.qtyMilli)}`].filter(Boolean).join(' · '));
               const returned = both.reduce((sum, x) => sum + x.returnedQtyMilli, 0);
               return (
                 <tr key={l.lineNo}>

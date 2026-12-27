@@ -97,6 +97,7 @@ export const LABEL_TEXT = {
   pd_f_itemCode: ['رمز المادة', 'Item code', 'کۆدی کاڵا'],
   pd_f_barcode: ['الباركود', 'Barcode', 'بارکۆد'],
   pd_f_itemImage: ['صورة المادة', 'Item picture', 'وێنەی کاڵا'],
+  pd_f_batch: ['الوجبة وتاريخ الانتهاء', 'Batch and expiry date', 'وەجبە و بەرواری بەسەرچوون'],
   pd_f_unit: ['الوحدة', 'Unit', 'یەکە'],
   pd_f_usdEquivalent: ['المعادل بالعملة الأخرى', 'Other-currency equivalent', 'بەرامبەر بە دراوی تر'],
   pd_f_partyBalance: ['الرصيد بعد هذه الفاتورة', 'Balance after this invoice', 'ڕەسید دوای ئەم پسوولەیە'],

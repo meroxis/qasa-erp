@@ -822,6 +822,8 @@ input.input, select.input { block-size: var(--control-h); padding-block: 0; }
 .tb-six th[rowspan] { vertical-align: bottom; }
 .tb-six :is(tbody, tfoot) td:nth-child(2n+3), .tb-six th.tb-group, .tb-six thead tr + tr th:nth-child(odd) { border-inline-start: 1px solid var(--line-soft); }
 @media print { .tb-six { font-size: 9pt; } .tb-six :is(td, th) { padding-inline: 4px; } }
+.table tr.has-note > td { border-block-end: none; }
+.table tr.row-note > td { block-size: auto; padding-block: 0 var(--sp-3); }
 .table .cell-actions-row { flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
 .table tfoot td { font-weight: 700; background: var(--fill); border-block-start: 1px solid var(--line-2); border-block-end: none; }
 /* tables that sit in a card line up with the card's padding and its rounded corners */
@@ -923,8 +925,9 @@ input.input, select.input { block-size: var(--control-h); padding-block: 0; }
 /* 2.1: the total stands in the bar too, which lies over the one under the lines until the page is scrolled */
 .editor-total { display: inline-flex; align-items: baseline; gap: var(--sp-2); margin-inline-start: auto; }
 .editor-total > strong { font-size: 18px; white-space: nowrap; }
-/* a field reached with Tab stops above the bar: its height, and the room the page keeps under it */
-.content:has(.editor-actions) { scroll-padding-block-end: calc(var(--sp-8) + 72px); }
+/* the bar stands on the foot of the page (no room kept under it, where the lines behind it showed through), and a
+   field reached with Tab stops above it */
+.content:has(.editor-actions) { padding-block-end: 0; scroll-padding-block-end: 80px; }
 .saved-strip { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .saved-strip .spacer { flex: 1; }
 

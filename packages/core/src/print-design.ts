@@ -32,7 +32,9 @@ export const PRINT_FIELDS = [
   'signatures', 'stamp', 'bankDetails', 'terms', 'pageNumbers',
   // 1.4
   'logo', 'companyAddress', 'companyPhone', 'companyTax', 'partyPhone', 'partyAddress', 'subtotal', 'notes',
-  'amountWords', 'exchangeRate', 'previousBalance'
+  'amountWords', 'exchangeRate', 'previousBalance',
+  // 2.1
+  'batch'
 ] as const;
 export type PrintField = (typeof PRINT_FIELDS)[number];
 
@@ -40,24 +42,25 @@ export type PrintField = (typeof PRINT_FIELDS)[number];
  * The parts added in 1.4, with what a design saved before them prints: everything that printed then still prints
  * (the logo, the company's and the party's details, the subtotal and discount lines, the notes, the amount in words,
  * the exchange rate; the amount in words everywhere but on the receipt roll), and the balance before the paper goes
- * with the balance after it.
+ * with the balance after it. 2.1: the batches of a line, which no paper printed before ('off').
  */
-export const LATER_PRINT_FIELDS: Readonly<Partial<Record<PrintField, true | 'partyBalance' | 'notReceipt'>>> = {
+export const LATER_PRINT_FIELDS: Readonly<Partial<Record<PrintField, true | 'partyBalance' | 'notReceipt' | 'off'>>> = {
   logo: true, companyAddress: true, companyPhone: true, companyTax: true, partyPhone: true, partyAddress: true,
-  subtotal: true, notes: true, amountWords: 'notReceipt', exchangeRate: true, previousBalance: 'partyBalance'
+  subtotal: true, notes: true, amountWords: 'notReceipt', exchangeRate: true, previousBalance: 'partyBalance',
+  batch: 'off'
 };
 
 /** The parts a kind of paper and a layout can print at all: the designer offers only these. */
 export function printFieldApplies(field: PrintField, doc: PrintDoc, layout: PrintLayout): boolean {
   // lines have no discount of their own: the discount is on the whole paper (the "subtotal" part)
   if (field === 'discount') return false;
-  const itemField = field === 'itemCode' || field === 'barcode' || field === 'itemImage' || field === 'unit';
+  const itemField = field === 'itemCode' || field === 'barcode' || field === 'itemImage' || field === 'unit' || field === 'batch';
   // a voucher has no item lines, subtotal or verify code, and names its party only (an entry keeps no phone or address)
   if (doc === 'voucher' && (itemField || field === 'subtotal' || field === 'qr' || field === 'partyPhone' || field === 'partyAddress')) return false;
   // the verify code is a posted sale's
   if (field === 'qr' && doc !== 'sale' && doc !== 'pos') return false;
-  // a quotation has no units of its own and moves nobody's balance
-  if (doc === 'quote' && (field === 'unit' || field === 'previousBalance')) return false;
+  // a quotation has no units of its own, takes nothing from a batch and moves nobody's balance
+  if (doc === 'quote' && (field === 'unit' || field === 'previousBalance' || field === 'batch')) return false;
   if (layout === 'receipt80') return field !== 'barcode' && field !== 'itemImage' && field !== 'pageNumbers';
   return true;
 }
@@ -103,7 +106,7 @@ export const PRINT_LIMITS = {
 };
 
 const allShown = (on: PrintField[]): Record<PrintField, boolean> =>
-  Object.fromEntries(PRINT_FIELDS.map((f) => [f, on.includes(f) || (LATER_PRINT_FIELDS[f] !== undefined && LATER_PRINT_FIELDS[f] !== 'partyBalance')])) as Record<PrintField, boolean>;
+  Object.fromEntries(PRINT_FIELDS.map((f) => [f, on.includes(f) || LATER_PRINT_FIELDS[f] === true || LATER_PRINT_FIELDS[f] === 'notReceipt'])) as Record<PrintField, boolean>;
 
 export const DEFAULT_PRINT_DESIGN: PrintDesign = {
   layout: 'classic',
@@ -118,6 +121,9 @@ export const DEFAULT_PRINT_DESIGN: PrintDesign = {
   bankDetails: '',
   terms: ''
 };
+
+/** 2.1: a medicine warehouse's own start: its invoices name each line's batch and expiry date. */
+export const MEDICINE_PRINT_DESIGN: PrintDesign = { ...DEFAULT_PRINT_DESIGN, show: { ...DEFAULT_PRINT_DESIGN.show, batch: true } };
 
 export const DEFAULT_RECEIPT_DESIGN: PrintDesign = {
   ...DEFAULT_PRINT_DESIGN,
@@ -160,12 +166,15 @@ export function galleryIdOf(d: PrintDesign): PrintGalleryId {
 /** What is saved: the sale invoice's design, and each other kind's own design when it has one. */
 export type PrintDesigns = Partial<Record<PrintDoc, PrintDesign>>;
 
-/** The design a paper prints with: its own, else the sale invoice's (the POS receipt: else the receipt design). */
-export function designFor(designs: PrintDesigns | null | undefined, doc: PrintDoc): PrintDesign {
+/**
+ * The design a paper prints with: its own, else the sale invoice's (the POS receipt: else the receipt design), else
+ * the program's (business: the company's kinds of business, for a medicine warehouse's own start).
+ */
+export function designFor(designs: PrintDesigns | null | undefined, doc: PrintDoc, business?: readonly string[] | null): PrintDesign {
   const own = designs?.[doc];
   if (own) return own;
   if (doc === 'pos') return DEFAULT_RECEIPT_DESIGN;
-  return designs?.sale ?? DEFAULT_PRINT_DESIGN;
+  return designs?.sale ?? (business?.includes('medicineWarehouse') ? MEDICINE_PRINT_DESIGN : DEFAULT_PRINT_DESIGN);
 }
 
 export interface DesignProblem { code: string; path: string }

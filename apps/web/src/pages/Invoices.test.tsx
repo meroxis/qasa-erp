@@ -71,7 +71,10 @@ vi.mock('../industry/PharmacyPrompts.tsx', () => ({
   useControlledPrompt: (openedId?: string) => { fixture.promptFor.push(openedId); return { dialog: null, check: (id: string) => { fixture.checked.push(id); } }; }
 }));
 vi.mock('../industry/PrintDocument.tsx', () => ({ DesignedPrint: 'DesignedPrint' }));
-vi.mock('../industry/print-model.ts', () => ({ invoiceModel: (v: { id: string }) => ({ doc: 'sale', id: v.id }) }));
+vi.mock('../industry/print-model.ts', async (original) => ({
+  lineBatches: (await original<typeof import('../industry/print-model.ts')>()).lineBatches,
+  invoiceModel: (v: { id: string }) => ({ doc: 'sale', id: v.id })
+}));
 vi.mock('../industry/printing.ts', () => ({
   afterPaint: async () => {}, whenQuiet: vi.fn(async () => { fixture.waits.push(fixture.steps.length); return true; }),
   printDocument: vi.fn(async () => { fixture.steps.push('print'); return 'printed'; })
@@ -652,7 +655,7 @@ describe('the invoice\'s own page', () => {
     id: 'i1', kind: 'sale', status: 'posted', number: 'INV-1', date: '2026-11-13', partyId: 'p1', partyCode: 'C1', partyName: 'Mer', partyPhone: null, partyAddress: null, partyLicenceNo: null, partyLicenceExpiry: null,
     warehouseId: 'w', warehouseName: fixture.item.name, currency: 'IQD', rateX100: 100, payment: 'credit', cashAccountName: null, discount: 0, subtotal: 16_500, total: 16_500, baseTotal: 16_500, notes: '',
     entryId: null, cancelEntryId: null, createdBy: 'Mer', returns: [], actions: ['cancel', 'return'],
-    lines: [line(1, { batchNo: 'A' }), line(2, { qtyMilli: 2_000, unitPrice: 0, amount: 0, batchNo: 'B', returnedQtyMilli: 1_000 }), line(3, { qtyMilli: 1_000, amount: 1_500 })], ...extra
+    lines: [line(1, { batches: [{ number: 'A', expiry: null, qtyMilli: 10_000 }] }), line(2, { qtyMilli: 2_000, unitPrice: 0, amount: 0, batches: [{ number: 'B', expiry: null, qtyMilli: 2_000 }], returnedQtyMilli: 1_000 }), line(3, { qtyMilli: 1_000, amount: 1_500 })], ...extra
   });
   function page(v: object, openReturn?: boolean) {
     vi.mocked(api.invoice).mockReturnValueOnce(v as never);
@@ -665,8 +668,8 @@ describe('the invoice\'s own page', () => {
   it('shows a line and its bonus as "10 + 2" with one amount, and what came back of both', () => {
     const rows = cells(page(view()));
     expect(rows).toHaveLength(2);
-    // (both batches it came out of; here an amount is the plain number)
-    expect(rows[0]!.map((c) => c.replace(/\s+/g, ' ').trim())).toEqual(['1', 'I1', 'meroxis', 'AB10 + 2 piecereturnedQty: 1', '1500', '15000']);
+    // (both batches it came out of, with how much of each; here an amount is the plain number)
+    expect(rows[0]!.map((c) => c.replace(/\s+/g, ' ').trim())).toEqual(['1', 'I1', 'meroxis', 'A · × 10B · × 210 + 2 piecereturnedQty: 1', '1500', '15000']);
     expect(rows[1]![0]).toBe('2');
   });
 

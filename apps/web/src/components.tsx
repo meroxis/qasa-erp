@@ -628,7 +628,7 @@ export function SplitButton({ choices, current, onRun, disabled, busyLabel, menu
     if (!open || typeof document === 'undefined') return;
     const outside = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setOpen(false); arrow.current?.focus(); return; }
+      if (e.key === 'Escape') { setOpen(false); arrow.current?.focus({ preventScroll: true }); return; }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       const items = [...(box.current?.querySelectorAll<HTMLButtonElement>('.menu-item') ?? [])];
       if (!items.length) return;

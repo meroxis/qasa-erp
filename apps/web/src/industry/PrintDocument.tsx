@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { amountInWords, bonusQtyText, creditNames, designFor, rateFromX100, roundHalfUp, toBase, todayIso, usableRate, type CurrencyCode, type Lang, type Names, type PrintDesign, type PrintDesigns, type PrintLabel } from '@qasa/core';
+import { amountInWords, bonusQtyText, creditNames, designFor, printFieldApplies, rateFromX100, roundHalfUp, toBase, todayIso, usableRate, type CurrencyCode, type Lang, type Names, type PrintDesign, type PrintDesigns, type PrintLabel } from '@qasa/core';
 import { api } from '../api.ts';
 import { useData } from '../components.tsx';
 import { isKey, makeI18n, useI18n, type I18n, type Key } from '../i18n.ts';
@@ -125,6 +125,14 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
   const itemName = (n: Names | string) => (typeof n === 'string' ? n : L.name(n));
   // 2.1: "10 + 2" for a line with goods free with it (left to right in every language: the paid ones first)
   const lineQty = (l: PrintItemLine): ReactNode => (l.freeQtyMilli ? <span className="ltr qd-nb">{bonusQtyText(qtyText(L, l.qtyMilli), qtyText(L, l.freeQtyMilli))}</span> : qtyText(L, l.qtyMilli));
+  /** 2.1: a line's batches with their expiry dates; how much of each when there is more than one */
+  const batchesOf = (l: PrintItemLine): ReactNode => (show.batch && printFieldApplies('batch', model.doc, design.layout) ? (l.batches ?? []).map((b, i, all) => (
+    <div className="qd-muted" key={i}>
+      {b.number && <>{L.t('ex_batch')}: <span className="ltr">{b.number}</span></>}{b.number && b.expiry && ' · '}
+      {b.expiry && <>{L.t('ex_expiry')}: <span className="num qd-nb">{L.date(b.expiry)}</span></>}
+      {all.length > 1 && <span className="qd-nb"> ({qtyText(L, b.qtyMilli)}{l.batchUnit ? ` ${unitName(L, l.batchUnit)}` : ''})</span>}
+    </div>
+  )) : null);
   const items = model.lines.length > 0;
   // the other currency: a USD paper in dinars at its rate, a dinar paper in dollars at the company's rate
   const usdLine = !show.usdEquivalent ? null : model.currency === 'USD'
@@ -319,7 +327,7 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
                 <td className="qd-n num">{L.int(i + 1)}</td>
                 {show.itemImage && <td className="qd-img">{l.itemId && <ItemImage itemId={l.itemId} name={itemName(l.name)} size={28} />}</td>}
                 {show.itemCode && <td className="qd-code"><span className="ltr">{l.code ?? ''}</span></td>}
-                <td className="qd-name">{itemName(l.name)}{l.description && <div className="qd-muted">{l.description}</div>}</td>
+                <td className="qd-name">{itemName(l.name)}{l.description && <div className="qd-muted">{l.description}</div>}{batchesOf(l)}</td>
                 {show.barcode && <td className="qd-bc">{l.barcode && <MiniBarcode code={l.barcode} />}</td>}
                 {show.unit && <td className="qd-unit">{l.unit ? unitName(L, l.unit) : ''}</td>}
                 <td className="qd-num num">{lineQty(l)}</td>
@@ -340,6 +348,7 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
           {model.lines.map((l, i) => (
             <div className="qd-rline" key={i}>
               <div className="qd-rname"><span className="num">{L.int(i + 1)}.</span> {itemName(l.name)}{show.itemCode && l.code && <span className="qd-muted"> · <span className="ltr qd-nb">{l.code}</span></span>}</div>
+              {batchesOf(l)}
               <div className="qd-rcalc num">
                 <span>{lineQty(l)}{show.unit && l.unit ? ` ${unitName(L, l.unit)}` : ''} × {money(l.unitPrice)}</span>
                 <strong>{money(l.amount)}</strong>
@@ -469,7 +478,7 @@ export function DesignedPrint({ model, designs, balanceOf, customerLang }: {
   const app = useI18n();
   const lang = paperLangFor(customerLang, app.lang, usePaperLangChoice());
   const { settings, plan } = useData();
-  const design = designFor(designs ?? setup.designs, model.doc);
+  const design = designFor(designs ?? setup.designs, model.doc, settings?.businessTypes);
   const filled: PrintModel = model.balanceOf === undefined && balanceOf ? { ...model, balanceOf } : model;
   // the design's "other-currency equivalent" of a dinar paper: at the dollar rate of the paper's date by the screen's
   // own rule (paperRateX100: a date older than every rate takes today's), so the paper and the screen's "≈ $" agree;

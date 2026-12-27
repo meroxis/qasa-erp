@@ -26,6 +26,8 @@ export interface InvoiceSummary {
 export interface InvoiceLine {
   lineNo: number; itemId: string; itemCode: string; itemName: Names; unit: string; description: string; qtyMilli: number; unitPrice: number; amount: number;
   lineUnit: string | null; unitFactorMilli: number | null; unitQtyMilli: number | null;
+  /** Qasa ERP 2.1: the batches the goods came from, with how much of each in the item's own unit (an earlier one sends none) */
+  batches?: { number: string; expiry: string | null; qtyMilli: number }[];
 }
 
 export interface InvoiceDetail extends InvoiceSummary {

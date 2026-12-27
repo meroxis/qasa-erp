@@ -26,6 +26,8 @@ export interface Settings {
   companyName: Names;
   defaultRateX100: number;
   postingAccounts: { cash: string };
+  /** the company's kinds of business (Settings → Business type on the PC); null: none chosen yet */
+  businessTypes?: string[] | null;
 }
 
 export interface Warehouse { id: string; code: string; name: Names; active: boolean }

@@ -89,9 +89,9 @@ describe('text stays inside its box', () => {
     expect(invoices.split("{t('totalDue')}").length).toBeGreaterThan(2);
     expect(rule('.editor-actions')).toContain('flex-wrap: wrap;');
     expect(rule('.editor-total > strong')).toContain('white-space: nowrap;');
-    // a sticky bar stands above the page's own bottom padding (--sp-8), so the room kept is that and the bar's height
-    expect(rule('.content')).toContain('var(--sp-8);');
-    expect(rule('.content:has(.editor-actions)')).toContain('scroll-padding-block-end: calc(var(--sp-8) + 72px);');
+    // the bar stands on the foot of the page: with the page's own bottom padding under it, the lines showed through there
+    expect(rule('.content:has(.editor-actions)')).toContain('padding-block-end: 0;');
+    expect(rule('.content:has(.editor-actions)')).toContain('scroll-padding-block-end: 80px;');
   });
 
   it('a setting’s field goes under its name on a phone, never wider than the row', () => {

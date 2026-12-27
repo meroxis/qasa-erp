@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DEFAULT_PRINT_DESIGN, PRINT_GALLERY, withGalleryDesign, type InvoiceDocKind, type Lang } from '@qasa/core';
+import { DEFAULT_PRINT_DESIGN, MEDICINE_PRINT_DESIGN, PRINT_GALLERY, withGalleryDesign, type InvoiceDocKind, type Lang } from '@qasa/core';
 import type { InvoiceView } from './api.ts';
 import { DataContext } from './components.tsx';
 import { I18nContext, makeI18n } from './i18n.ts';
@@ -62,6 +62,26 @@ describe('a bonus and the customer\'s licence on paper (2.1)', () => {
     // in the unit it was written in
     const boxes = invoice({ lines: [line(1, { lineUnit: 'box', unitQtyMilli: 10_000, qtyMilli: 120_000 }), line(2, { ...free, lineUnit: 'box', unitQtyMilli: 2_000, qtyMilli: 24_000 })] });
     expect(invoiceModel(boxes).lines).toMatchObject([{ unit: 'box', qtyMilli: 10_000, freeQtyMilli: 2_000, amount: 15_000 }]);
+  });
+
+  it('prints the batches a line came out of, with their dates, only on a design that shows them', () => {
+    const batches = [{ number: 'L-1', expiry: '2027-05-31', qtyMilli: 8_000 }];
+    const v = (free2: object = {}) => invoice({ lines: [line(1, { batches }), line(2, { ...free, batches: [{ number: 'L-1', expiry: '2027-05-31', qtyMilli: 2_000 }], ...free2 })] });
+    const shown = (x: InvoiceView, id: (typeof PRINT_GALLERY)[number]['id'], lang: Lang = 'en') => draw(
+      <PrintDocument model={invoiceModel(x)} design={withGalleryDesign(MEDICINE_PRINT_DESIGN, id)} profile={null} company={data.settings.companyName} branding={false} lang={lang} />, lang).replace(/<[^>]+>/g, '');
+    for (const g of PRINT_GALLERY) {
+      // one batch for the paid and the free goods: said once, with no quantity beside it
+      expect(shown(v(), g.id), g.id).toContain('Batch: L-1 · Expiry date: 31/05/2027');
+      expect(shown(v(), g.id), g.id).not.toContain('(10');
+      // two: each with how much of it
+      const two = shown(v({ batches: [{ number: 'L-2', expiry: null, qtyMilli: 2_000 }] }), g.id);
+      expect(two, g.id).toContain('Batch: L-1 · Expiry date: 31/05/2027 (8 piece)');
+      expect(two, g.id).toContain('Batch: L-2 (2 piece)');
+      expect(paper(v(), g.id), g.id).not.toContain('L-1');
+    }
+    expect(shown(v(), 'classic', 'ar')).toContain('الوجبة: L-1');
+    // a batch with no number and no date says nothing
+    expect(invoiceModel(invoice({ lines: [line(1, { batches: [{ number: '', expiry: null, qtyMilli: 10_000 }] })] })).lines[0]).not.toHaveProperty('batches');
   });
 
   it('prints a free line that is not a bonus of the line before it on a row of its own', () => {

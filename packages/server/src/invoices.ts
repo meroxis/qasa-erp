@@ -85,6 +85,8 @@ export interface InvoiceLineView {
   batchNo: string | null;
   expiry: string | null;
   batchId: string | null;
+  /** 2.1: the batches the line's goods really came from or went into, with how much of each (base unit); a draft: the one it names */
+  batches: { number: string; expiry: string | null; qtyMilli: number }[];
   /** 1.7: the discount offers gave this line (0: none) */
   offerDiscount: number;
   /** the line's part of the invoice's whole discount, when it is kept line by line (a sale with offers, a return) */
@@ -296,6 +298,25 @@ export function getInvoice(db: Db, id: string, branch: ReaderBranch = null): Inv
   const offerByLine = new Map<number, number>();
   for (const o of offers) for (const l of o.lines) offerByLine.set(l.lineNo, (offerByLine.get(l.lineNo) ?? 0) + l.discount);
   const returned = r.status === 'posted' && !isReturn(r.kind) ? returnedByLine(db, id) : new Map<number, { qtyMilli: number; amount: number }>();
+  // a posted or cancelled invoice: what its own moves took from each batch, or put into it
+  const batchesByLine = new Map<number, Map<string, { number: string; expiry: string | null; qtyMilli: number }>>();
+  if (r.status !== 'draft') {
+    const moved = db.prepare(`SELECT m.line_no, m.batch_id, m.qty_milli, b.number, b.expiry FROM stock_batch_moves m JOIN item_batches b ON b.id = m.batch_id
+                              WHERE m.source_type = ? AND m.source_id = ? ORDER BY m.id`).all(r.kind, id) as { line_no: number | null; batch_id: string; qty_milli: number; number: string; expiry: string | null }[];
+    for (const m of moved) {
+      if (m.line_no === null) continue;
+      const line = batchesByLine.get(Number(m.line_no)) ?? new Map<string, { number: string; expiry: string | null; qtyMilli: number }>();
+      const one = line.get(m.batch_id) ?? { number: m.number, expiry: m.expiry ?? null, qtyMilli: 0 };
+      one.qtyMilli += Math.abs(Number(m.qty_milli));
+      line.set(m.batch_id, one);
+      batchesByLine.set(Number(m.line_no), line);
+    }
+  }
+  const batchesOfLine = (l: { line_no: number; qty_milli: number; batch_no: string | null; expiry: string | null }) => {
+    const moved = batchesByLine.get(l.line_no);
+    if (moved) return [...moved.values()];
+    return l.batch_no || l.expiry ? [{ number: l.batch_no ?? '', expiry: l.expiry ?? null, qtyMilli: l.qty_milli }] : [];
+  };
   const lineViews: InvoiceLineView[] = lines.map((l) => ({
     lineNo: l.line_no, itemId: l.item_id, itemCode: l.code, itemName: { ar: l.name_ar, en: l.name_en, ku: l.name_ku }, unit: l.unit,
     trackStock: l.track_stock === 1, description: l.description ?? '', qtyMilli: l.qty_milli, unitPrice: l.unit_price, amount: l.amount, cost: l.cost,
@@ -303,7 +324,7 @@ export function getInvoice(db: Db, id: string, branch: ReaderBranch = null): Inv
     lineUnit: l.line_unit ?? null,
     unitFactorMilli: l.unit_factor_milli === null ? null : Number(l.unit_factor_milli),
     unitQtyMilli: l.unit_qty_milli === null ? null : Number(l.unit_qty_milli),
-    batchNo: l.batch_no ?? null, expiry: l.expiry ?? null, batchId: l.batch_id ?? null,
+    batchNo: l.batch_no ?? null, expiry: l.expiry ?? null, batchId: l.batch_id ?? null, batches: batchesOfLine(l),
     offerDiscount: offerByLine.get(l.line_no) ?? 0, discountShare: l.discount_share === null ? null : Number(l.discount_share)
   }));
   const returns = db.prepare('SELECT id, kind, number, date, status, total FROM invoices WHERE return_of = ? ORDER BY date, created_at').all(id) as

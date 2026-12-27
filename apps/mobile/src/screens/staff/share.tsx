@@ -6,7 +6,7 @@ import { space } from '../../theme';
 import { Banner, Button, Card, Chip, ErrorState, Screen, Section, Skeleton, Txt, useApp, useLook } from '../../ui';
 import { useLoad } from '../../use-load';
 import { pdfFonts, sharePdf } from '../../staff/files';
-import { invoiceHtml, statementHtml, type PdfLook } from '../../staff/pdf';
+import { batchesShown, invoiceHtml, statementHtml, type PdfLook } from '../../staff/pdf';
 import { invoiceMessage, pdfRef, statementMessage, whatsappLink, whatsappNumber } from '../../staff/share';
 
 /**
@@ -45,7 +45,7 @@ export function ShareScreen({ doc, id, from }: { doc: 'invoice' | 'statement'; i
     setBusy('pdf');
     setMessage(null);
     try {
-      const look: PdfLook = { company, profile: data.profile, design: data.designs?.sale ?? null, fonts: await pdfFonts() };
+      const look: PdfLook = { company, profile: data.profile, design: data.designs?.sale ?? null, batches: batchesShown(data.designs?.sale ?? null, data.settings.businessTypes), fonts: await pdfFonts() };
       if (data.invoice) {
         const qr = await api.invoiceQr(id, lang).catch(() => null);
         await sharePdf(invoiceHtml(lang, look, data.invoice, qr), pdfRef(data.invoice.number ?? 'invoice'), t('shrSendPdf'));

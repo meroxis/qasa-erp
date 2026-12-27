@@ -459,6 +459,8 @@ export interface InvoiceView extends InvoiceSummary {
     /** 1.1: the unit the line was typed in (null: the base unit), its factor then and the quantity typed */
     lineUnit: UnitCode | null; unitFactorMilli: number | null; unitQtyMilli: number | null;
     batchNo: string | null; expiry: string | null; batchId: string | null;
+    /** 2.1: the batches its goods came from or went into, with how much of each in the base unit (a sale kept on the till has none) */
+    batches?: { number: string; expiry: string | null; qtyMilli: number }[];
     /** 1.7: the discount offers gave this line (older servers leave it out) */
     offerDiscount?: number;
   }[];

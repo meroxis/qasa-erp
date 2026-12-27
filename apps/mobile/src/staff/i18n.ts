@@ -60,6 +60,8 @@ export const STAFF_T = {
   pdfStatement: ['كشف حساب', 'Account statement', 'کەشفی هەژمار'],
   pdfNumber: ['الرقم', 'Number', 'ژمارە'],
   pdfItem: ['المادة', 'Item', 'کاڵا'],
+  pdfBatch: ['الوجبة', 'Batch', 'وەجبە'],
+  pdfExpiry: ['تاريخ الانتهاء', 'Expiry date', 'بەرواری بەسەرچوون'],
   pdfSubtotal: ['المجموع قبل الخصم', 'Subtotal', 'کۆ پێش داشکاندن'],
   pdfDiscount: ['الخصم', 'Discount', 'داشکاندن'],
   pdfPaid: ['المدفوع', 'Paid', 'دراو'],

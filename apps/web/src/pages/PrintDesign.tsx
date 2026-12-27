@@ -40,7 +40,7 @@ export const DESIGNER_FIELDS = PRINT_FIELDS.filter((f) => f !== 'discount');
 export const FIELD_GROUPS: readonly { title: Key; fields: readonly PrintField[] }[] = [
   { title: 'pd_grp_company', fields: ['logo', 'companyAddress', 'companyPhone', 'companyTax'] },
   { title: 'pd_grp_party', fields: ['partyPhone', 'partyAddress', 'previousBalance', 'partyBalance'] },
-  { title: 'pd_grp_lines', fields: ['itemCode', 'barcode', 'itemImage', 'unit'] },
+  { title: 'pd_grp_lines', fields: ['itemCode', 'barcode', 'itemImage', 'unit', 'batch'] },
   { title: 'pd_grp_totals', fields: ['subtotal', 'amountWords', 'usdEquivalent', 'exchangeRate'] },
   { title: 'pd_grp_foot', fields: ['notes', 'terms', 'bankDetails', 'signatures', 'stamp', 'qr', 'pageNumbers'] }
 ];
@@ -108,6 +108,7 @@ export function PrintDesignPage() {
   const { settings, plan } = useData();
   usePageNav({ key: 'pd_title', group: 'gSystem' });
   const setup = usePrintSetup();
+  const business = settings?.businessTypes;
   const [doc, setDoc] = useState<PrintDoc>('sale');
   const [lang, setLang] = useState<Lang>(i18n.lang);
   // the design being edited; null = this kind follows the sale invoice (or the default receipt)
@@ -129,10 +130,10 @@ export function PrintDesignPage() {
   // load what is saved for this kind whenever the kind (or what is saved) changes, unless edits are pending
   useEffect(() => {
     if (dirty) return;
-    setDraft(doc === 'sale' ? designFor(setup.designs, 'sale') : setup.designs[doc] ?? null);
-  }, [doc, setup.designs]); // eslint-disable-line react-hooks/exhaustive-deps
+    setDraft(doc === 'sale' ? designFor(setup.designs, 'sale', business) : setup.designs[doc] ?? null);
+  }, [doc, setup.designs, settings?.businessTypes]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const followed = doc === 'pos' ? DEFAULT_RECEIPT_DESIGN : designFor(setup.designs, 'sale');
+  const followed = doc === 'pos' ? DEFAULT_RECEIPT_DESIGN : designFor(setup.designs, 'sale', business);
   const shown = draft ?? followed;
   const own = doc === 'sale' || draft !== null;
 
@@ -143,7 +144,7 @@ export function PrintDesignPage() {
     setFileProblems(null);
     setError(null);
     setDoc(next);
-    setDraft(next === 'sale' ? designFor(setup.designs, 'sale') : setup.designs[next] ?? null);
+    setDraft(next === 'sale' ? designFor(setup.designs, 'sale', business) : setup.designs[next] ?? null);
   };
 
   async function save() {
@@ -173,7 +174,7 @@ export function PrintDesignPage() {
       const designs = await printApi.resetDesign(doc);
       setPrintSetup({ designs });
       setDirty(false);
-      setDraft(doc === 'sale' ? designFor(designs, 'sale') : null);
+      setDraft(doc === 'sale' ? designFor(designs, 'sale', business) : null);
       toast(t('pd_resetDone'));
     } catch (e) {
       setError(e);

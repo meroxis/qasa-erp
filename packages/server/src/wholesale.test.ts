@@ -426,7 +426,7 @@ describe('batches on a van and at the delivery, free quantities and the customer
     docs: db.prepare('SELECT COUNT(*) AS n FROM stock_docs').get(), moves: db.prepare('SELECT COUNT(*) AS n FROM stock_moves').get(),
     batchMoves: db.prepare('SELECT COUNT(*) AS n FROM stock_batch_moves').get(), entries: db.prepare('SELECT COUNT(*) AS n FROM entries').get(),
     invoices: db.prepare('SELECT COUNT(*) AS n FROM invoices').get(), log: db.prepare('SELECT COUNT(*) AS n FROM audit_log').get(),
-    numbers: db.prepare('SELECT key, next FROM sequences ORDER BY key').all()
+    numbers: db.prepare('SELECT "key", next FROM sequences ORDER BY "key"').all()
   });
   const load = (lines: object[], extra: object = {}) => ({ direction: 'load', date: '2026-11-20', lines, ...extra });
   const van = () => `/api/wholesale/reps/${razId}/van`;
