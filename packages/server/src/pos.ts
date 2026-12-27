@@ -472,19 +472,23 @@ function openerId(db: Db, shiftId: string): string | null {
  */
 function cashMovesOf(db: Db, row: ShiftRow): CashMoves {
   const moves: CashMoves = { in: zero(), out: zero(), count: 0, lines: [] };
-  // first the documents posted in the shift's time (few, and no index is on the safe's lines by time: reading every
-  // line the safe ever had would be slow in a busy shop's second year), then their lines on the safe
-  const at = 'COALESCE(e.approved_at, e.prepared_at)';
-  const posted = db.prepare(`SELECT e.id, e.type, e.number, e.description, e.currency, e.prepared_by, e.prepared_by_id, e.approved_by, e.reverses_id,
+  // first the documents posted in the shift's time (few: found through the index on when they were approved, 2.1; no
+  // index is on the safe's lines by time, and reading every line the safe ever had would be slow in a busy shop's
+  // second year), then their lines on the safe. Asked in two halves that share no document: those with their time of
+  // approval, and any old one without it, which goes by when it was written. In one question (the first of the two
+  // times that is there) no index serves, and the database read every document the company ever approved.
+  const postedBy = (at: string, half: string) => db.prepare(`SELECT e.id, e.type, e.number, e.description, e.currency, e.prepared_by, e.prepared_by_id, e.approved_by, e.reverses_id,
                                     ${at} AS moved_at, o.type AS reversed_type
                              FROM entries e LEFT JOIN entries o ON o.id = e.reverses_id
-                             WHERE e.status = 'approved' AND e.type NOT IN ('sale', 'sale_return')
-                               AND ${at} >= ? ${row.closed_at ? `AND ${at} <= ?` : ''}
-                             ORDER BY ${at}, e.id`)
+                             WHERE e.status = 'approved' AND ${half} ${at} >= ? ${row.closed_at ? `AND ${at} <= ?` : ''}
+                               AND e.type NOT IN ('sale', 'sale_return')`)
     .all(row.opened_at, ...(row.closed_at ? [row.closed_at] : [])) as {
       id: string; type: string; number: string | null; description: string; currency: CurrencyCode; prepared_by: string; prepared_by_id: string | null;
       approved_by: string | null; reverses_id: string | null; moved_at: string; reversed_type: string | null;
     }[];
+  const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const posted = [...postedBy('e.approved_at', ''), ...postedBy('e.prepared_at', 'e.approved_at IS NULL AND')]
+    .sort((a, b) => order(a.moved_at, b.moved_at) || order(a.id, b.id));
   const revalued = new Set(postedRevaluations(db));
   // a till or screen sale, a sales return and their cancelling are the shift's own money (counted above); a
   // revaluation is no cash

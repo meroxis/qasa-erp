@@ -50,6 +50,49 @@ describe('Code 128', () => {
     expect(b.modules).toBe(5 * 11 + 13);
   });
 
+  /** What a scanner reads: the values' own text, after their check symbol is found right. */
+  const readBack = (values: number[]): string => {
+    const body = values.slice(0, -2);
+    expect(values.at(-1)).toBe(106);
+    expect(values.at(-2)).toBe(body.reduce((sum, v, k) => sum + v * Math.max(1, k), 0) % 103);
+    let set = body[0] === 105 ? 'C' : 'B';
+    let text = '';
+    for (const v of body.slice(1)) {
+      if (set === 'B' && v === 99) set = 'C';
+      else if (set === 'C' && v === 100) set = 'B';
+      else text += set === 'C' ? String(v).padStart(2, '0') : String.fromCharCode(v + 32);
+    }
+    return text;
+  };
+
+  it('packs the 4 or 5 digits that end a receipt’s number, so it fits a 58 mm roll (2.1)', () => {
+    expect(encodeCode128('INV-2026-0042', { shortTail: true }).modules).toBe(167);
+    expect(encodeCode128('INV-2026-00421', { shortTail: true }).modules).toBe(178);
+    // the year inside the number stays in set B: going to C and back would cost as much as it saves
+    expect(code128Values('INV-2026-0042', { shortTail: true }).filter((v) => v === 99)).toHaveLength(1);
+    for (const text of ['INV-2026-0042', 'INV-2026-00421', '12345', 'A1234', '202600000042']) expect(readBack(code128Values(text, { shortTail: true })), text).toBe(text);
+  });
+
+  it('leaves labels as they were: only what asks for the short tail gets it', () => {
+    // 13 characters in set B, one symbol each
+    expect(encodeCode128('INV-2026-0042').modules).toBe(15 * 11 + 13);
+    expect(barcodeFor('P-1234')).toEqual(encodeCode128('P-1234'));
+    expect(barcodeFor('P-1234')!.modules).toBe(8 * 11 + 13);
+    for (const text of ['ABC', '1234', 'P-12345678', 'P-1']) expect(code128Values(text, { shortTail: true }), text).toEqual(code128Values(text));
+  });
+
+  it('reads back as the same text, whatever stands before 1 to 8 digits', () => {
+    // the same "random" texts each run
+    let seed = 20261227;
+    const next = (below: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * below); };
+    for (let i = 0; i < 400; i++) {
+      const head = Array.from({ length: next(12) }, () => String.fromCharCode(32 + next(95))).join('');
+      const tail = Array.from({ length: 1 + (i % 8) }, () => String(next(10))).join('');
+      for (const shortTail of [false, true]) expect(readBack(code128Values(head + tail, { shortTail }))).toBe(head + tail);
+      expect(encodeCode128(head + tail, { shortTail: true }).modules).toBeLessThanOrEqual(encodeCode128(head + tail).modules);
+    }
+  });
+
   it('refuses what a scanner can’t read back', () => {
     expect(() => encodeCode128('فلتر')).toThrow();
     expect(() => encodeCode128('')).toThrow();

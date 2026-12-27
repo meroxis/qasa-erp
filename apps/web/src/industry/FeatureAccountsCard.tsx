@@ -29,7 +29,7 @@ export function FeatureAccountsCard() {
       {data.map((f) => (
         <div className="setting" key={f.key}>
           <div className="setting-text"><strong>{t(`fa_${f.key}` as Key)}</strong>{!f.code && <span className="chip warn">{t('fa_notSet')}</span>}</div>
-          <div className="setting-ctl" style={{ minWidth: 260 }}>
+          <div className="setting-ctl" style={{ minWidth: 'min(260px, 100%)' }}>
             <AccountCombo value={f.code ?? ''} ariaLabel={t(`fa_${f.key}` as Key)} filter={(a) => a.code.startsWith(f.root)} onChange={(code) => choose(f.key, code)} />
           </div>
         </div>

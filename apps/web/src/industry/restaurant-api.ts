@@ -1,4 +1,4 @@
-import type { Names, RsOrderKind, RsStation, RsTicketMode } from '@qasa/core';
+import type { Lang, Names, RsOrderKind, RsStation, RsTicketMode } from '@qasa/core';
 import { qs, request, requestQuietly, type InvoiceView } from '../api.ts';
 import type { ShiftView } from './pos-api.ts';
 import { sendOnce } from './send-once.ts';
@@ -21,6 +21,8 @@ export interface OrderSummary {
   billPrintedAt: string | null; tickets: number; cancelReason: string | null; total: number; paid: number; unpaid: number; unsent: number; ready: number; lineCount?: number;
   /** a cashier who closes blind: a closed order's sums are left out (zero) */
   blind?: true;
+  /** the customer's own language, for the bill (null: no customer, or none saved; absent from an older office PC) */
+  partyLang?: Lang | null;
 }
 export interface OrderView extends OrderSummary {
   lines: OrderLineView[];

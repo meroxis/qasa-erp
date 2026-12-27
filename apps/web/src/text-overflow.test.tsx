@@ -79,6 +79,34 @@ describe('text stays inside its box', () => {
     expect(rules.split('<fieldset')).toHaveLength(5);
   });
 
+  it('an invoice’s bar at the foot of the window says the total it lies over, and a field reached with Tab stops above it', () => {
+    // at 1280×720 "Total due" was behind the bar from the second line on, until the page was scrolled
+    const invoices = read('./pages/Invoices.tsx');
+    const bar = invoices.slice(invoices.indexOf('<div className="row editor-actions">'), invoices.indexOf('/* ---------- view & print ---------- */'));
+    expect(bar).toContain("{t('totalDue')}");
+    expect(bar).toContain('<DocAmount value={dueTotal} currency={currency} date={date} inline />');
+    // the total under the lines stays
+    expect(invoices.split("{t('totalDue')}").length).toBeGreaterThan(2);
+    expect(rule('.editor-actions')).toContain('flex-wrap: wrap;');
+    expect(rule('.editor-total > strong')).toContain('white-space: nowrap;');
+    // a sticky bar stands above the page's own bottom padding (--sp-8), so the room kept is that and the bar's height
+    expect(rule('.content')).toContain('var(--sp-8);');
+    expect(rule('.content:has(.editor-actions)')).toContain('scroll-padding-block-end: calc(var(--sp-8) + 72px);');
+  });
+
+  it('a setting’s field goes under its name on a phone, never wider than the row', () => {
+    // 300 px of field beside the name, in a page of 294 px
+    const narrow = /@media screen and \(max-width: 760px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+    expect(narrow).toContain('.setting { flex-wrap: wrap; row-gap: var(--sp-2); }');
+    expect(narrow).toContain('.setting-text { flex: 1 1 180px; }');
+    expect(narrow).toContain('.setting-ctl { flex-shrink: 1; flex-wrap: wrap; min-inline-size: 0; max-inline-size: 100%; }');
+    expect(narrow).toContain('.setting-ctl.stack { flex: 1 1 100%; }');
+    expect(narrow).toContain('.setting-ctl .input { max-inline-size: 100%; }');
+    // after the rules it changes, or those would win
+    expect(css.indexOf('  .setting { flex-wrap: wrap;')).toBeGreaterThan(css.indexOf('\n.setting-ctl .input {'));
+    expect(read('./industry/FeatureAccountsCard.tsx')).toContain("minWidth: 'min(260px, 100%)'");
+  });
+
   it('the footer line’s example is a line of its own under the box, not a placeholder cut short', () => {
     const print = read('./pages/PrintDesign.tsx');
     expect(print).not.toContain("placeholder={t('pp_footerHint')}");

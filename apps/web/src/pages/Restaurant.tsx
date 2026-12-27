@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { formatQty, normalizeForSearch, rsEvenShares, rsLineAmount, todayIso, toWesternDigits, type Names } from '@qasa/core';
+import { formatQty, isLang, normalizeForSearch, rsEvenShares, rsLineAmount, todayIso, toWesternDigits, type Lang, type Names } from '@qasa/core';
 import { api, ApiError, type InvoiceView, type ItemView, type PartyView } from '../api.ts';
-import { EmptyState, ErrorBox, errorMessages, Icon, Modal, useData, useLoad, useToast } from '../components.tsx';
-import { useI18n, type I18n } from '../i18n.ts';
+import { EmptyState, ErrorBox, errorMessages, Icon, LANGUAGE_NAMES, Modal, useData, useLoad, useToast } from '../components.tsx';
+import { I18nContext, makeI18n, useI18n, type I18n } from '../i18n.ts';
+import { RESTAURANT_TEXT } from '../i18n/restaurant.ts';
 import { go } from '../router.ts';
 import { categoriesApi } from '../industry/categories-api.ts';
 import { clock } from '../industry/KitchenQueue.tsx';
 import { askAfterLost, queueAgain, queueTickets } from '../industry/kitchen-queue.ts';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
+import { paperLangFor } from '../industry/paper-lang.ts';
 import { partyOption, PartyPicker } from '../industry/PartyPicker.tsx';
 import { posApi, type ShiftView } from '../industry/pos-api.ts';
 import { RollFooter, RollHeader } from '../pos/RollPaper.tsx';
@@ -315,6 +317,12 @@ function QuickRoom({ onDone }: { onDone(): void }) {
   );
 }
 
+/** The name a new area starts with, in each language's own word ("Area 3"); an admin writes over it. */
+export function newAreaName(n: number): Names {
+  const [ar, en, ku] = RESTAURANT_TEXT.rs_area;
+  return { ar: `${ar} ${n}`, en: `${en} ${n}`, ku: `${ku} ${n}` };
+}
+
 /** The room's areas and tables: names, family section, seats, in use or not. */
 function RoomSetup({ onClose }: { onClose(): void }) {
   const i18n = useI18n();
@@ -334,7 +342,7 @@ function RoomSetup({ onClose }: { onClose(): void }) {
         {areas.map((a) => (
           <AreaRows key={a.id} area={a} tables={tables.filter((x) => x.areaId === a.id)} onSave={save} />
         ))}
-        <button type="button" className="btn" onClick={() => void save(() => restaurantApi.saveArea(null, { name: { ar: `${t('rs_area')} ${areas.length + 1}`, en: `${t('rs_area')} ${areas.length + 1}`, ku: `${t('rs_area')} ${areas.length + 1}` } }))}>
+        <button type="button" className="btn" onClick={() => void save(() => restaurantApi.saveArea(null, { name: newAreaName(areas.length + 1) }))}>
           <Icon name="plus" size={16} />{t('rs_addArea')}
         </button>
         <p className="muted small" style={{ margin: 0 }}>{t('rs_kitchenHint')}</p>
@@ -441,6 +449,8 @@ export function RestaurantOrder({ id, who }: { id: string; who: RestaurantPeople
   const open = o.status === 'open';
   const draftTotal = draft.reduce((s, d) => s + rsLineAmount(d.qtyMilli, dinarPriceOf(d.item, rate)), 0);
   const toSend = o.unsent + draft.length;
+  // one green button at a time: what is not in the kitchen yet goes there first, then the order is there to be paid
+  const sendFirst = who.waiter && toSend > 0;
 
   const add = (it: ItemView) => {
     setDraft((list) => {
@@ -569,13 +579,13 @@ export function RestaurantOrder({ id, who }: { id: string; who: RestaurantPeople
 
         {open && (
           <div className="stack" style={{ gap: 8 }}>
-            {who.waiter && <button type="button" className="btn primary pos-touch" disabled={busy || toSend === 0} onClick={() => void send()}><Icon name="printer" size={18} />{t('rs_sendKitchen', { n: i18n.int(toSend) })}</button>}
+            {who.waiter && <button type="button" className={'btn pos-touch' + (sendFirst ? ' primary' : '')} disabled={busy || toSend === 0} onClick={() => void send()}><Icon name="printer" size={18} />{t('rs_sendKitchen', { n: i18n.int(toSend) })}</button>}
             {who.waiter && o.ready > 0 && (
               <button type="button" className="btn pos-touch" disabled={busy} onClick={() => void lineCall(() => restaurantApi.served(o.id))}><Icon name="bell" size={18} />{t('rs_served', { n: i18n.int(o.ready) })}</button>
             )}
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
               <button type="button" className="btn" disabled={busy || o.unpaid + draftTotal <= 0} onClick={() => void run(async () => { await saveDraft(); order.reload(); setDialog('bill'); })}><Icon name="receipt" size={16} />{t('rs_printBill')}</button>
-              {who.cashier && <button type="button" className="btn primary" disabled={busy || o.unpaid + draftTotal <= 0} onClick={() => void run(async () => { await saveDraft(); order.reload(); setDialog('pay'); })}><Icon name="wallet" size={16} />{t('rs_payAll')}</button>}
+              {who.cashier && <button type="button" className={'btn' + (sendFirst ? '' : ' primary')} disabled={busy || o.unpaid + draftTotal <= 0} onClick={() => void run(async () => { await saveDraft(); order.reload(); setDialog('pay'); })}><Icon name="wallet" size={16} />{t('rs_payAll')}</button>}
               {who.cashier && <button type="button" className="btn" disabled={busy || o.unpaid <= 0 || draft.length > 0} onClick={() => setDialog('part')}>{t('rs_payPart')}</button>}
             </div>
             {who.waiter && (
@@ -714,11 +724,15 @@ function TablePick({ order, merge, onClose, onMoved }: { order: OrderView; merge
 
 /* ---------------- the bill ---------------- */
 
-function BillDialog({ order, cashier, onClose }: { order: OrderView; cashier: boolean; onClose(): void }) {
+export function BillDialog({ order, cashier, onClose }: { order: OrderView; cashier: boolean; onClose(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
   const [people, setPeople] = useState(order.guests && order.guests > 1 ? order.guests : 1);
   const [printing, setPrinting] = useState(false);
+  // 2.1: the bill in the customer's language, else the screen's, as the receipt is; guests at a table are rarely on file, so
+  // the waiter may pick another for this print (kept nowhere)
+  const [picked, setPicked] = useState<Lang | null>(null);
+  const lang = paperLangFor(order.partyLang, i18n.lang, picked);
   // what paying it now comes to, as the till will book it: the offers on now, and the cash rounded
   // at a cashier's till, on their open shift: its branch's offers are the ones the payment will book (a waiter has none)
   const sums = useLoad(async () => {
@@ -746,12 +760,17 @@ function BillDialog({ order, cashier, onClose }: { order: OrderView; cashier: bo
           <input className="input num" type="number" min={1} max={99} value={people} onChange={(e) => setPeople(Math.max(1, Math.min(99, Math.round(Number(e.target.value)) || 1)))} />
         </label>
         {people > 1 && shares.length > 0 && <strong>{t('rs_eachPays', { a: i18n.money(shares[0]!, 'IQD') })}</strong>}
+        <label className="field"><span>{t('rs_billLang')}</span>
+          <select className="input" value={lang} onChange={(e) => { if (isLang(e.target.value)) setPicked(e.target.value); }}>
+            {LANGUAGE_NAMES.map(([l, label]) => <option key={l} value={l}>{label}</option>)}
+          </select>
+        </label>
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
           <button type="button" className="btn primary" disabled={printing || !p} onClick={() => void print()}><Icon name="printer" size={16} />{t('rs_printBill')}</button>
         </div>
       </div>
-      {p && <Bill order={order} people={people} sums={p} />}
+      {p && <Bill order={order} people={people} sums={p} lang={lang} />}
     </Modal>
   );
 }
@@ -784,11 +803,20 @@ function RollFoot() {
 }
 
 /** The bill as it prints: hidden on screen, on the receipt printer's roll. */
-function Bill({ order, people, sums }: { order: OrderView; people: number; sums: PayPreview }) {
-  const i18n = useI18n();
-  return createPortal(
-    <div className="rs-bill-host" dir={i18n.dir} lang={i18n.lang === 'ku' ? 'ckb' : i18n.lang}><BillContent order={order} people={people} sums={sums} /></div>,
-    document.body
+function Bill(props: BillPaperProps) {
+  return createPortal(<BillPaper {...props} />, document.body);
+}
+
+interface BillPaperProps { order: OrderView; people: number; sums: PayPreview; lang: Lang }
+
+/** The bill in the language chosen for it, every text on it (the roll's header and footer too), whatever the screen is in. */
+export function BillPaper({ order, people, sums, lang }: BillPaperProps) {
+  const app = useI18n();
+  const paper = useMemo(() => (lang === app.lang ? app : makeI18n(lang, app.digits, app.setLang, app.setDigits)), [lang, app]);
+  return (
+    <I18nContext.Provider value={paper}>
+      <div className="rs-bill-host" dir={paper.dir} lang={paper.lang === 'ku' ? 'ckb' : paper.lang}><BillContent order={order} people={people} sums={sums} /></div>
+    </I18nContext.Provider>
   );
 }
 

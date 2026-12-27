@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
-  addDays, cashToTake, isRsOrderKind, isRsStation, RS_KITCHEN_CANCELLED_MINUTES, RS_KITCHEN_DONE_MINUTES, RS_KITCHEN_HOURS, RS_MAX_ADD, RS_MAX_GUESTS, RS_MAX_LINES,
+  addDays, cashToTake, isLang, isRsOrderKind, isRsStation, RS_KITCHEN_CANCELLED_MINUTES, RS_KITCHEN_DONE_MINUTES, RS_KITCHEN_HOURS, RS_MAX_ADD, RS_MAX_GUESTS, RS_MAX_LINES,
   RS_MAX_NOTE, RS_MAX_QTY_MILLI, RS_PRINT_HOLD_LONG_SECONDS, RS_PRINT_HOLD_SECONDS, RS_PRINT_MAX_MINUTES, RS_PRINT_SEEN_SECONDS, RS_STATIONS,
-  RS_TICKET_MODES, rsLineAmount, todayIso, type Names, type RsOrderKind, type RsStation, type RsTicketMode
+  RS_TICKET_MODES, rsLineAmount, todayIso, type Lang, type Names, type RsOrderKind, type RsStation, type RsTicketMode
 } from '@qasa/core';
 import type { Db } from './db.ts';
 import { nextSequence, transaction } from './db.ts';
@@ -182,6 +182,8 @@ export interface OrderView {
   guests: number | null; partyId: string | null; partyName: string | null; phone: string | null; address: string | null; notes: string | null;
   status: 'open' | 'closed' | 'cancelled'; warehouseId: string; openedBy: string; openedAt: string; closedAt: string | null; closedBy: string | null;
   billPrintedAt: string | null; tickets: number; cancelReason: string | null;
+  /** the customer's saved language, which the bill prints in (null: no customer, or none saved) */
+  partyLang: Lang | null;
   lines: OrderLineView[];
   /** what was ordered (lines not cancelled), what is paid of it (sales still standing), and what is left */
   total: number; paid: number; unpaid: number;
@@ -197,7 +199,7 @@ interface OrderRow {
   id: string; number: string; kind: RsOrderKind; table_id: string | null; guests: number | null; party_id: string | null; phone: string | null; address: string | null;
   notes: string | null; status: OrderView['status']; warehouse_id: string; tickets: number; bill_printed_at: string | null; opened_by: string; opened_at: string;
   closed_at: string | null; closed_by: string | null; cancel_reason: string | null;
-  t_name: string | null; area_id: string | null; a_ar: string | null; a_en: string | null; a_ku: string | null; party_name: string | null;
+  t_name: string | null; area_id: string | null; a_ar: string | null; a_en: string | null; a_ku: string | null; party_name: string | null; party_lang: string | null;
 }
 interface LineRow {
   id: string; order_id: string; line_no: number; item_id: string; qty_milli: number; unit_price: number; note: string | null; ticket: number | null; sent_at: string | null;
@@ -205,7 +207,7 @@ interface LineRow {
   station: string | null; ready_at: string | null; served_at: string | null;
 }
 
-const ORDER_SELECT = `SELECT o.*, t.name AS t_name, t.area_id, a.name_ar AS a_ar, a.name_en AS a_en, a.name_ku AS a_ku, p.name AS party_name
+const ORDER_SELECT = `SELECT o.*, t.name AS t_name, t.area_id, a.name_ar AS a_ar, a.name_en AS a_en, a.name_ku AS a_ku, p.name AS party_name, p.lang AS party_lang
                       FROM rs_orders o LEFT JOIN rs_tables t ON t.id = o.table_id LEFT JOIN rs_areas a ON a.id = t.area_id LEFT JOIN parties p ON p.id = o.party_id`;
 
 /** What the sales still standing paid of each line (a cancelled sale pays nothing). */
@@ -246,7 +248,7 @@ function summaryOf(r: OrderRow, lines: OrderLineView[]): OrderSummary {
     id: r.id, number: r.number, kind: r.kind, tableId: r.table_id, tableName: r.t_name, areaId: r.area_id, areaName: r.a_ar !== null ? { ar: r.a_ar, en: r.a_en ?? '', ku: r.a_ku ?? '' } : null,
     guests: r.guests === null ? null : Number(r.guests), partyId: r.party_id, partyName: r.party_name, phone: r.phone, address: r.address, notes: r.notes,
     status: r.status, warehouseId: r.warehouse_id, openedBy: r.opened_by, openedAt: r.opened_at, closedAt: r.closed_at, closedBy: r.closed_by,
-    billPrintedAt: r.bill_printed_at, tickets: Number(r.tickets), cancelReason: r.cancel_reason,
+    billPrintedAt: r.bill_printed_at, tickets: Number(r.tickets), cancelReason: r.cancel_reason, partyLang: isLang(r.party_lang) ? r.party_lang : null,
     total, paid: total - unpaid, unpaid, unsent: live.filter((l) => l.ticket === null).length,
     ready: live.filter((l) => l.readyAt !== null && l.servedAt === null).length, lineCount: live.length
   };

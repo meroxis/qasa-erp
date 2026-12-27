@@ -385,7 +385,7 @@ function Paper({ quote: x, company }: { quote: QuoteView; company: string }) {
             {x.lines.map((l) => (
               <tr key={l.seq}>
                 <td className="muted num">{i18n.int(l.seq)}</td>
-                <td>{l.description}{l.itemCode && <span className="muted small ltr" style={{ marginInlineStart: 6 }}>{l.itemCode}</span>}</td>
+                <td>{l.description}{l.itemCode && <>{' '}<span className="muted small ltr">{l.itemCode}</span></>}</td>
                 <td className="amount">{i18n.qty(l.qtyMilli)}</td>
                 <td className="amount">{i18n.money(l.unitPrice, x.currency)}</td>
                 <td className="amount">{i18n.money(l.amount, x.currency)}</td>

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -419,5 +420,55 @@ describe('the receipt number as a barcode (2.0.2)', () => {
     const receipt = tillPart('Receipt.tsx');
     expect(receipt).toContain('{bars && <ReceiptBarcode bars={bars} />}');
     expect(receipt).not.toMatch(/https?:\/\//);
+  });
+
+  it('is a whole number of the printer’s dots a bar on a 58 mm roll, or left out there when it would not fit (2.1)', async () => {
+    const { receipt58BarcodeMm, receiptBarcode, ReceiptBarcode } = await import('./Receipt.tsx');
+    expect(receiptBarcode({ number: 'INV-2026-0042' })!.modules).toBe(167);
+    expect(receipt58BarcodeMm({ modules: 167 })).toBe(46.75);
+    expect(receipt58BarcodeMm({ modules: 178 })).toBe(49.5);
+    expect(receipt58BarcodeMm({ modules: 192 })).toBe(53);
+    expect(receipt58BarcodeMm({ modules: 193 })).toBeNull();
+    // each module two dots of 0.125 mm: the drawing is as many modules wide as its viewBox
+    const bars = receiptBarcode({ number: 'INV-2026-00421' })!;
+    const html = wrap(<ReceiptBarcode bars={bars} />);
+    expect(html).toContain('style="--bar58:49.5mm"');
+    expect(html).toContain(`viewBox="-10 0 ${49.5 / 0.25} 40"`);
+    expect(html).not.toContain('no-bars58');
+    // a number too long for the roll: the bars are there for 80 mm paper, and the number always
+    const long = receiptBarcode({ number: 'BRANCH-TWO/INV-2026-0042' })!;
+    const wide = wrap(<ReceiptBarcode bars={long} />);
+    expect(wide).toContain('class="pos-r-center pos-r-barcode no-bars58"');
+    expect(wide).not.toContain('--bar58');
+    expect(wide).toContain('BRANCH-TWO/INV-2026-0042');
+    const css = tillCss();
+    expect(css).toContain("html[data-print-paper='receipt58'] .pos-r-barcode svg { inline-size: var(--bar58); margin-inline: calc((100% - var(--bar58)) / 2); }");
+    expect(css).toContain("html[data-print-paper='receipt58'] .pos-r-barcode.no-bars58 svg { display: none; }");
+    // an 80 mm receipt keeps its barcode as wide as the roll
+    expect(css).toContain('\n  .pos-r-barcode svg { display: block; inline-size: 100%; block-size: 10mm; }');
+  });
+});
+
+const tillCss = () => readFileSync(new URL('../pos.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+
+describe('the till at 1280×720 (2.1)', () => {
+  const css = tillCss();
+
+  it('leaves the page no taller than the window: under it only what the register left', () => {
+    // 32 px of page under a till that left 12: always a scrollbar, whose width took the till under its three columns
+    const left = /- bottom - (\d+)\);/.exec(tillPart('Register.tsx'))?.[1];
+    expect(left).toBe('12');
+    expect(css).toContain(`@media screen { .content:has(.pos-v2 .pos-body[style]) { padding-block-end: ${left}px; } }`);
+  });
+
+  it('gives the payment the whole height of its column where the items go under the basket, so they never cover its buttons', () => {
+    const two = '@container (max-width: 1150px) { .pos-v2 .pos-body[style] > .pos-pay-panel { grid-column: 2; grid-row: 1 / -1; } .pos-v2 .pos-body[style] > .pos-items { grid-column: 1; } }';
+    const one = '@container (max-width: 760px) { .pos-v2 .pos-body[style] > :is(.pos-pay-panel, .pos-items) { grid-column: auto; grid-row: auto; } }';
+    expect(css).toContain(two);
+    // one column again on a narrower till: after the rule it takes back
+    expect(css.indexOf(one)).toBeGreaterThan(css.indexOf(two));
+    // the two rows it spans are named, and the three columns still begin at the same width
+    expect(css).toContain('@container (max-width: 1150px) { .pos-v2 .pos-body[style] { grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); } }');
+    expect(css).toContain('@container (max-width: 1150px) { .pos-v2 .pos-body { grid-template-columns: minmax(0, 1fr) minmax(310px, 370px); }');
   });
 });
