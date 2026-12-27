@@ -417,14 +417,14 @@ passes. The commands and every check of the first two steps are in the detailed 
   its backup from step 2 is for a database that was damaged, as putting it back loses every order and registration
   since.
 
-## Release day for 2.1.0 (restaurants and cafés, recipes, waiters' phones, counting a shelf at a time; schema 23)
+## Release day for 2.1.0 (restaurants and cafés, recipes, waiters' phones, counting a shelf at a time; schema 24)
 
 2.1 comes **after 2.0.0**: its branch (`release/2.1` in the app and in Pro) is `feature/supermarket` with
 `feature/stock-count-phone` (meroxis/qasa-erp#57, Pro #27) and `feature/restaurants` (#58, Pro #28) merged in. It carries
 the **Restaurants and cafés** business type (Starter, Pro and Business: tables and a family section, orders for a table,
 takeaway or delivery, a ticket and a printer for each station: kitchen, grill, drinks; the kitchen screen; paying at the
 till's own sale), **recipes** (a dish's ingredients leave stock at their cost when it sells), **waiters' phones** and
-**counting a shelf at a time** (phone app 1.3). It **upgrades the company file to schema 23** (after 2.0.0's 22: the restaurant's tables,
+**counting a shelf at a time** (phone app 1.3). It **upgrades the company file to schema 24** (after 2.0.0's 22: the restaurant's tables,
 the recipes and what each sale took of them, on a company file and on a MariaDB/MySQL server database alike; every table
 is made only where it is missing): 2.0 and earlier can't open it afterwards, as the notes say first.
 

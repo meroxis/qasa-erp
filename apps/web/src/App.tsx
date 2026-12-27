@@ -62,7 +62,8 @@ const Parties = lazyPage(() => import('./pages/Parties.tsx'), 'Parties');
 const PartyDetail = lazyPage(() => import('./pages/Parties.tsx'), 'PartyDetail');
 const ItemDetail = lazyPage(() => import('./pages/Items.tsx'), 'ItemDetail');
 const Items = lazyPage(() => import('./pages/Items.tsx'), 'Items');
-const InvoiceDetail = lazyPage(() => import('./pages/Invoices.tsx'), 'InvoiceDetail');
+// (openReturn, 2.1: the link asks for the return window at once: invoice/<id>/return)
+const InvoiceDetail: ComponentType<{ id: string; openReturn?: boolean }> = lazyPage(() => import('./pages/Invoices.tsx'), 'InvoiceDetail');
 const InvoiceEditor = lazyPage(() => import('./pages/Invoices.tsx'), 'InvoiceEditor');
 const Invoices = lazyPage(() => import('./pages/Invoices.tsx'), 'Invoices');
 const Plans = lazyPage(() => import('./pages/Plans.tsx'), 'Plans');
@@ -112,7 +113,9 @@ const StockAdjustmentDetail = lazyPage(() => import('./pages/StockAdjustments.ts
 const StockCount = lazyPage(() => import('./pages/StockAdjustments.tsx'), 'StockCount');
 const PrintDesignPage = lazyPage(() => import('./pages/PrintDesign.tsx'), 'PrintDesignPage');
 const Labels = lazyPage(() => import('./pages/Labels.tsx'), 'Labels');
-const Expiry = lazyPage(() => import('./pages/Expiry.tsx'), 'Expiry');
+// (warehouseId, 2.1: the warehouse the page starts on: expiry/<warehouseId>)
+const Expiry: ComponentType<{ warehouseId?: string }> = lazyPage(() => import('./pages/Expiry.tsx'), 'Expiry');
+const Recall = lazyPage(() => import('./pages/Recall.tsx'), 'Recall');
 const Consignment = lazyPage(() => import('./pages/Consignment.tsx'), 'Consignment');
 const Clothing = lazyPage(() => import('./pages/Clothing.tsx'), 'Clothing');
 const ClothingModel = lazyPage(() => import('./pages/Clothing.tsx'), 'ClothingModel');
@@ -476,7 +479,8 @@ export function App() {
       break;
     case 'invoice':
       title = t('invoices');
-      content = arg ? <InvoiceDetail key={arg} id={arg} /> : null;
+      // (its own key for the return: the link works from the invoice's own page too)
+      content = arg ? <InvoiceDetail key={arg2 === 'return' ? `${arg}-return` : arg} id={arg} {...(arg2 === 'return' ? { openReturn: true } : {})} /> : null;
       break;
     case 'sales-returns':
       title = t('salesReturns');
@@ -688,7 +692,11 @@ export function App() {
       break;
     case 'expiry':
       title = t('ex_title');
-      content = <Expiry />;
+      content = <Expiry key={arg ?? ''} {...(arg ? { warehouseId: arg } : {})} />;
+      break;
+    case 'recall':
+      title = t('rcl_title');
+      content = <Recall key={arg ?? ''} {...(arg ? { batchId: arg } : {})} />;
       break;
     case 'consignment':
       title = t('cg_title');

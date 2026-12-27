@@ -41,6 +41,10 @@ export const ACTIONS = {
   stockDoc: { needs: 'stock', route: 'POST /api/stock-docs' },
   adjustment: { needs: 'stock', route: 'POST /api/adjustments' },
   writeOff: { needs: 'stock', route: 'POST /api/batches/write-off' },
+  // 2.1: anyone of the stock may stop a batch; putting it back on sale is for whoever approves entries
+  batchHold: { needs: 'stock', route: 'POST /api/batches/:id/hold' },
+  batchRelease: { needs: 'entries.approve', route: 'POST /api/batches/:id/release' },
+  medicineSettings: { needs: 'admin', route: 'PUT /api/medicine/settings' },
   // the journal: vouchers and entries, transfers, cheques and bank statements, the dollar rate
   voucher: { needs: 'entries.prepare', route: 'POST /api/vouchers' },
   banking: { needs: 'entries.prepare', route: 'POST /api/banking/transfers' },

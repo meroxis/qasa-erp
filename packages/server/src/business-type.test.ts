@@ -48,6 +48,30 @@ describe('business type', () => {
     expect(changed.json()).toMatchObject({ businessType: 'market', businessTypesExtra: ['mobileShop'], businessTypes: ['market', 'mobileShop'] });
   });
 
+  it('takes a medicine warehouse (2.1) as one type: it is kept alone, and its new items track batches and expiry dates', async () => {
+    const put = (payload: object) => app.inject({ method: 'PUT', url: '/api/settings', headers, payload });
+    const expiryDefault = () => (db.prepare("SELECT value FROM settings WHERE key = 'default_track_expiry'").get() as { value: string } | undefined)?.value;
+    const newItem = async (code: string) => {
+      const res = await app.inject({ method: 'POST', url: '/api/items', headers, payload: { code, name: { ar: 'دواء', en: 'Medicine', ku: 'دەرمان' }, unit: 'box', salePrice: 4_000, saleCurrency: 'IQD' } });
+      expect(res.statusCode, res.body).toBe(201);
+      return res.json();
+    };
+    await put({ businessType: 'wholesale' });
+    expect(await newItem('M-0')).toMatchObject({ trackBatches: false, trackExpiry: false });
+    const saved = await put({ businessType: 'medicineWarehouse' });
+    expect(saved.statusCode, saved.body).toBe(200);
+    // what it brings (the wholesale and pharmacy pages) is not written into the company's choice
+    expect(saved.json()).toMatchObject({ businessType: 'medicineWarehouse', businessTypesExtra: [], businessTypes: ['medicineWarehouse'] });
+    expect(expiryDefault()).toBe('1');
+    expect(await newItem('M-1')).toMatchObject({ trackBatches: true, trackExpiry: true });
+    // switched off later, it stays off: saving the same choice again, or adding the pharmacy to it, asks nothing anew
+    db.prepare("UPDATE settings SET value = '0' WHERE key = 'default_track_expiry'").run();
+    await put({ businessType: 'medicineWarehouse' });
+    await put({ businessTypesExtra: ['pharmacy'] });
+    expect(expiryDefault()).toBe('0');
+    expect(await newItem('M-2')).toMatchObject({ trackBatches: false, trackExpiry: false });
+  });
+
   it('refuses a third extra, the main one among them, the same one twice, and both ways at once', async () => {
     const put = (payload: object) => app.inject({ method: 'PUT', url: '/api/settings', headers, payload });
     await put({ businessType: 'market' });

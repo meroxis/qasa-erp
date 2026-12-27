@@ -77,10 +77,10 @@ describe.skipIf(onServer)('a company file from schema 11 opened by schema 12', (
 });
 
 describe('version 12 (owner tools) on a server database', () => {
-  it('adds the customer language last in parties, as the fresh server schema has it', () => {
+  it('adds the customer language after the older columns of parties, as the fresh server schema has it', () => {
     const added = V12_OWNER_TOOLS_MYSQL_STEPS.filter((s) => s.kind === 'column' && s.table === 'parties').map((s) => (s as { column: string }).column);
     expect(added).toEqual(['lang']);
-    expect(tableColumns('parties').columns.slice(-1)).toEqual(['lang']);
+    expect(tableColumns('parties').columns.slice(-3)).toEqual(['lang', 'licence_no', 'licence_expiry']); // the last two came with version 24
   });
 
   it('runs its steps once on a server at version 11, then writes the version', () => {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { addDays, BUSINESS_FEATURE, daysBetween, lowestPlanWith, PAID_PLAN_IDS, PLAN_PRICE_IQD, todayIso, type BusinessType, type PaidPlanId } from '@qasa/core';
+import { addDays, businessFeatures, daysBetween, lowestPlanWith, PAID_PLAN_IDS, PLAN_PRICE_IQD, todayIso, type BusinessType, type PaidPlanId } from '@qasa/core';
 import type { PlanStatus } from '../api.ts';
 import { Icon, useData } from '../components.tsx';
 import { useI18n, type Key } from '../i18n.ts';
@@ -32,10 +32,11 @@ export function trialEndNotice(plan: Pick<PlanStatus, 'source' | 'trialActive' |
 export function planToKeep(businessTypes: readonly BusinessType[] | null | undefined): PaidPlanId {
   let keep: PaidPlanId = lowestPlanWith('officeNetwork');
   for (const type of businessTypes ?? []) {
-    const feature = BUSINESS_FEATURE[type];
-    if (!feature) continue;
-    const plan = lowestPlanWith(feature);
-    if (PAID_PLAN_IDS.indexOf(plan) > PAID_PLAN_IDS.indexOf(keep)) keep = plan;
+    // every feature the kind of work uses (2.1: a medicine warehouse has the wholesale and the pharmacy pages)
+    for (const feature of businessFeatures(type)) {
+      const plan = lowestPlanWith(feature);
+      if (PAID_PLAN_IDS.indexOf(plan) > PAID_PLAN_IDS.indexOf(keep)) keep = plan;
+    }
   }
   return keep;
 }

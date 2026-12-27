@@ -24,6 +24,14 @@ describe('one main business type, and what the company also does (1.7)', () => {
     expect(choiceFromStored(null, ['market', 'market', 'bakery'])).toEqual({ main: 'market', extras: [] });
   });
 
+  it('keeps a medicine warehouse (2.1) as the one type it is, with nothing added to its extras', () => {
+    const read = choiceFromStored('medicineWarehouse', ['medicineWarehouse'])!;
+    expect(read).toEqual({ main: 'medicineWarehouse', extras: [] });
+    expect(businessUnion(read)).toEqual(['medicineWarehouse']);
+    // what it brings (wholesale, pharmacy) takes none of its two extras, and may still be chosen as one
+    expect(checkBusinessChoice({ main: 'medicineWarehouse', extras: ['pharmacy', 'trade'] }, null)).toBeNull();
+  });
+
   it('shows the main type’s pages first, each type once', () => {
     expect(businessUnion({ main: 'pharmacy', extras: ['market', 'pharmacy'] })).toEqual(['pharmacy', 'market']);
   });

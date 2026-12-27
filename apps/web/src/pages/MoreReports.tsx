@@ -21,7 +21,8 @@ export { isReportTab, REPORT_TABS, type ReportTab } from './tabs.ts';
 const TAB_LABEL: Record<ReportTab, Key> = {
   'sales-items': 'br_rSalesItems', 'sales-categories': 'rp_byCategory', 'sales-brands': 'rp_byBrand', 'sales-customers': 'br_rSalesCustomers', profit: 'br_rProfit',
   'profit-categories': 'smr_tabProfitCategories', 'profit-brands': 'smr_tabProfitBrands', 'slow-stock': 'smr_tabSlow',
-  aging: 'br_rAging', 'supplier-aging': 'br_rSupplierAging', 'stock-value': 'br_rStockValue'
+  aging: 'br_rAging', 'supplier-aging': 'br_rSupplierAging', 'stock-value': 'br_rStockValue',
+  bonus: 'bns_tab', 'supplier-prices': 'bns_tabSupplierPrices'
 };
 
 

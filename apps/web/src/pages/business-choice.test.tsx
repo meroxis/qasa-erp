@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { BUSINESS_TYPES } from '@qasa/core';
 import { DataContext } from '../components.tsx';
 import { I18nContext, isKey, makeI18n } from '../i18n.ts';
-import { BUSINESS_CARDS, BUSINESS_GROUPS, cheapestPlanFor, matchCards, nextIndex, planLine, searchable, SUGGESTED_TYPE } from '../industry/business-cards.ts';
+import { BusinessArt } from '../industry/BusinessArt.tsx';
+import { BUSINESS_CARDS, BUSINESS_GROUPS, cardOf, cheapestPlanFor, matchCards, nextIndex, planLine, searchable, SUGGESTED_TYPE } from '../industry/business-cards.ts';
 
 const updateSettings = vi.fn((patch: unknown) => Promise.resolve(patch));
 vi.mock('../api.ts', async (importOriginal) => ({
@@ -14,6 +15,9 @@ vi.mock('../api.ts', async (importOriginal) => ({
 vi.mock('../industry/LegalPanel.tsx', () => ({ AgreeLine: () => null }));
 
 const { BusinessTypeChooser, BusinessTypePage, choiceOf, saveBusinessChoice } = await import('./BusinessType.tsx');
+const { usePharmacyOn } = await import('../industry/PharmacyPrompts.tsx');
+const { planToKeep } = await import('../industry/TrialEndBanner.tsx');
+const { Recall } = await import('./Recall.tsx');
 
 const plan = { features: [], source: 'free', trialAvailable: true };
 const wrap = (node: ReactNode, settings: object, lang: 'ar' | 'en' | 'ku' = 'en') => renderToStaticMarkup(
@@ -64,6 +68,53 @@ describe('the business cards', () => {
     expect(planLine('pharmacy', { features: ['pharmacy'], source: 'trial', trialAvailable: false }).key).toBe('bc_planTrial');
     expect(planLine('pharmacy', { features: ['pharmacy'], source: 'license', trialAvailable: false }).key).toBe('bc_planIncluded');
     expect(planLine('pharmacy', { features: [], source: 'free', trialAvailable: false }).key).toBe('bc_planNeeds');
+  });
+});
+
+// 2.1: a kind of work of its own, that brings the pages of wholesale and of a pharmacy with one choice
+describe('a medicine warehouse', () => {
+  const typesFound = (lang: 'ar' | 'en' | 'ku', query: string) => {
+    const m = makeI18n(lang, 'western', () => {}, () => {});
+    const en = makeI18n('en', 'western', () => {}, () => {});
+    return matchCards(BUSINESS_CARDS, query, (c) => [m.t(`bt_${c.type}` as never), m.t(`bt_${c.type}Text` as never), en.t(`bt_${c.type}` as never)]).map((c) => c.type);
+  };
+
+  it('is found by its name in the three languages, also written the other way', () => {
+    expect(typesFound('ar', 'مذخر')).toEqual(['medicineWarehouse']);
+    expect(typesFound('ar', 'مذخر ادويه')).toEqual(['medicineWarehouse']);
+    expect(typesFound('ar', 'medicine warehouse')).toEqual(['medicineWarehouse']);
+    expect(typesFound('ku', 'کۆگای دەرمان')).toEqual(['medicineWarehouse']);
+    expect(typesFound('ku', 'كۆگاي دەرمان')).toEqual(['medicineWarehouse']);
+  });
+
+  it('is with the shops and trade, has a picture of its own, and Starter has everything it uses', () => {
+    expect(cardOf('medicineWarehouse')).toEqual({ type: 'medicineWarehouse', group: 'shops', pages: ['ws_title', 'phm_title', 'ex_title', 'po_title', 'customers'] });
+    const art = (type: 'medicineWarehouse' | 'trade' | 'wholesale' | 'pharmacy') => renderToStaticMarkup(<BusinessArt type={type} group="shops" />);
+    for (const other of ['trade', 'wholesale', 'pharmacy'] as const) expect(art('medicineWarehouse')).not.toBe(art(other));
+    expect(cheapestPlanFor('medicineWarehouse')).toBe('starter');
+    expect(planToKeep(['medicineWarehouse'])).toBe('starter');
+    // real estate still asks for more
+    expect(planToKeep(['medicineWarehouse', 'realEstate'])).toBe('business');
+  });
+
+  it('has the pharmacy’s reminders on a sale, where the plan and the build have them', () => {
+    const Ask = () => <>{String(usePharmacyOn())}</>;
+    const on = (businessTypes: string[], features: string[], modules?: string[]) => renderToStaticMarkup(
+      <DataContext.Provider value={{ settings: { businessTypes }, plan: { features }, modules } as never}><Ask /></DataContext.Provider>
+    );
+    expect(on(['medicineWarehouse'], ['pharmacy', 'wholesale'], ['pharmacy'])).toBe('true');
+    expect(on(['pharmacy'], ['pharmacy'], ['pharmacy'])).toBe('true');
+    expect(on(['wholesale'], ['pharmacy', 'wholesale'], ['pharmacy'])).toBe('false');
+    expect(on(['medicineWarehouse'], [], ['pharmacy'])).toBe('false');
+    expect(on(['medicineWarehouse'], ['pharmacy', 'wholesale'], [])).toBe('false');
+  });
+
+  it('opens Batch recall with what the page is for and the way to the batches, in the three languages', () => {
+    for (const [lang, title] of [['ar', 'اختر الوجبة'], ['en', 'Choose the batch'], ['ku', 'وەجبەکە هەڵبژێرە']] as const) {
+      const html = wrap(<Recall />, { businessTypes: ['medicineWarehouse'] }, lang);
+      expect(html, lang).toContain(title);
+      expect(html, lang).toContain('href="#/expiry"');
+    }
   });
 });
 

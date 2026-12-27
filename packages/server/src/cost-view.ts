@@ -56,7 +56,9 @@ const COST_FIELDS: readonly (readonly [string, readonly string[]])[] = [
   ['/api/clothing', ['purchasePrice', 'purchaseCurrency']],
   // 2.1, restaurants (restaurant.ts): the sale in a payment's answer, its lines with what each plate took; and a
   // recipe's cost (recipes.ts leaves it out already)
-  ['/api/restaurant', ['cost']]
+  ['/api/restaurant', ['cost']],
+  // 2.1, free quantities and suppliers' prices (bonus-reports.ts; for the books only, below): what goods were bought for
+  ['/api/bonus', ['cost', 'costIqd', 'costPerUnitIqd', 'unitPrice']]
 ];
 
 /** Answers under these paths lose these fields for someone who may not read the books. */
@@ -79,10 +81,11 @@ const PURCHASE_MONEY: ReadonlySet<string> = new Set(['discount', 'subtotal', 'to
 
 /**
  * Read by nobody without the books: the journal, the company's books (branches.ts), the stock valuation, the expenses
- * (every payment voucher on an expense account, whoever prepared it), bank reconciliation (a bank account's lines)
- * and (1.4.1) the cheques: their list, each cheque, their summary and every step of one.
+ * (every payment voucher on an expense account, whoever prepared it), bank reconciliation (a bank account's lines),
+ * (1.4.1) the cheques: their list, each cheque, their summary and every step of one, and (2.1) the bonus and supplier
+ * price reports: what each supplier's goods were bought for.
  */
-const BOOKS_ONLY: readonly string[] = ['/api/entries', '/api/vouchers', '/api/brief/reports/stock-value', '/api/brief/expenses', '/api/banking/statements', '/api/banking/cheques'];
+const BOOKS_ONLY: readonly string[] = ['/api/entries', '/api/vouchers', '/api/bonus', '/api/brief/reports/stock-value', '/api/brief/expenses', '/api/banking/statements', '/api/banking/cheques'];
 // petrol stations (fuel.ts): every attendant's shortages, the tanker deliveries (what is paid and owed for fuel), the
 // dips and the fuel report; a cashier works the shift sheet and reads only the shifts they opened
 const FUEL_BOOKS_ONLY: readonly string[] = ['/api/fuel/attendants', '/api/fuel/deliveries', '/api/fuel/dips', '/api/fuel/reports'];

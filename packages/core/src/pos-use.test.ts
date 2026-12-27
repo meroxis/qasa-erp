@@ -26,6 +26,14 @@ describe('the point of sale by business type (1.5.2)', () => {
     expect(posShown({ businessTypes: works })).toBe(true);
   });
 
+  it('shows no till for a medicine warehouse (2.1) by itself, though it has the pages of a wholesaler and a pharmacy', () => {
+    expect(posByBusiness(['medicineWarehouse'])).toBe(false);
+    expect(posShown({ posUse: 'auto', businessTypes: ['medicineWarehouse'] })).toBe(false);
+    // one that sells at a counter as well turns it on, or says that it is a pharmacy too
+    expect(posShown({ posUse: 'on', businessTypes: ['medicineWarehouse'] })).toBe(true);
+    expect(posShown({ posUse: 'auto', businessTypes: ['medicineWarehouse', 'pharmacy'] })).toBe(true);
+  });
+
   it('knows its three states', () => {
     expect(POS_USE).toEqual(['auto', 'on', 'off']);
     for (const v of POS_USE) expect(isPosUse(v)).toBe(true);

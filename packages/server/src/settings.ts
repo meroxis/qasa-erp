@@ -1,4 +1,4 @@
-import { businessUnion, checkBusinessChoice, choiceFromStored, type BusinessChoice } from '@qasa/core';
+import { businessPages, businessUnion, checkBusinessChoice, choiceFromStored, type BusinessChoice } from '@qasa/core';
 import { DEFAULT_AMOUNTS_SHOW, DEFAULT_POSTING_ACCOUNTS, fiscalYear, fiscalYearOf, isAmountsShow, isBusinessType, isPosBigPictures, isPosUse, POS_QUICK_MAX, type AmountsShow, type BusinessType, type Names, type PosBigPictures, type PosUse, type PostingAccounts } from '@qasa/core';
 import type { Db } from './db.ts';
 import { audit } from './audit.ts';
@@ -200,8 +200,9 @@ export function updateSettings(db: Db, patch: Partial<Settings>, user: string): 
     if (choice) {
       const types = businessUnion(choice);
       const had = businessTypes(db) ?? [];
-      // a pharmacy starts its new items with expiry dates (1.1); switching it off later is the company's own choice
-      if (types.includes('pharmacy') && !had.includes('pharmacy')) writeSetting(db, 'default_track_expiry', '1');
+      // a pharmacy starts its new items with expiry dates (1.1), and so does a medicine warehouse (2.1), which has a
+      // pharmacy's pages; switching it off later is the company's own choice
+      if (businessPages(types).includes('pharmacy') && !businessPages(had).includes('pharmacy')) writeSetting(db, 'default_track_expiry', '1');
       // so does a market or supermarket (1.4): food and drink carry a date
       if (types.includes('market') && !had.includes('market')) writeSetting(db, 'default_track_expiry', '1');
       // the list stays every type (main first), as the app before 1.7 reads it: an older copy shows the same pages

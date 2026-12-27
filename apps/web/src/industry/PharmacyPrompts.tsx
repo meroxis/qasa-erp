@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { businessPages, type Names } from '@qasa/core';
+import type { ControlledAtPost } from '../api.ts';
 import { buildHas, useData } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { ControlledRecord } from '../pages/Pharmacy.tsx';
@@ -11,12 +13,13 @@ import { pharmacyApi, type ControlledLine } from './pharmacy-api.ts';
  */
 
 /**
- * Whether the pharmacy pack is on: the plan has it, the company is a pharmacy, and this build serves its routes (a
- * build without the Pro module has none to ask, whatever the plan says).
+ * Whether the pharmacy pack is on: the plan has it, the company is a pharmacy or does work with its pages (2.1: a
+ * medicine warehouse), and this build serves its routes (a build without the Pro module has none to ask, whatever the
+ * plan says).
  */
 export function usePharmacyOn(): boolean {
   const { plan, settings, modules } = useData();
-  return !!plan?.features.includes('pharmacy') && !!settings?.businessTypes?.includes('pharmacy') && buildHas(modules, 'pharmacy');
+  return !!plan?.features.includes('pharmacy') && businessPages(settings?.businessTypes).includes('pharmacy') && buildHas(modules, 'pharmacy');
 }
 
 /** The item ids of the prescription-only medicines, for the Rx badge on sale lines; none when the pack is off. */
@@ -46,6 +49,25 @@ export function RxTick({ seen, onChange }: { seen: boolean; onChange(seen: boole
 /** The controlled lines of one sale that still miss their patient. */
 export const controlledOf = <L extends Pick<ControlledLine, 'invoiceId'>>(lines: readonly L[], invoiceId: string): L[] =>
   lines.filter((l) => l.invoiceId === invoiceId);
+
+/** A sale about to be posted, as far as its controlled medicines matter. */
+export interface ControlledSale {
+  /** the sale's lines in their order; `lineNo` is the line's place in the invoice (1 on) */
+  lines: readonly { lineNo: number; itemId: string; itemName: Names; rxSeen?: boolean }[];
+  /** the customer's licence number: a buyer with one is named by it, so no patient is asked for */
+  partyLicenceNo: string | null;
+}
+
+/**
+ * 2.1: who each controlled medicine goes to, asked before the sale is posted. `ask` answers with what to send along
+ * (`controlled` of api.postInvoice): an empty list when there is nothing to send, null when the person closed the
+ * question, and then the sale is not posted. For now it asks nothing: the details are still asked for after the sale
+ * (useControlledPrompt), as before 2.1.
+ */
+export function useControlledBefore(): { dialog: ReactNode; ask(sale: ControlledSale): Promise<ControlledAtPost[] | null> } {
+  const ask = useCallback(async (_sale: ControlledSale): Promise<ControlledAtPost[] | null> => [], []);
+  return { dialog: null, ask };
+}
 
 // a sale posted from the invoice editor, whose page opens next: that page asks (the editor is gone by then)
 let askOnOpen: string | null = null;

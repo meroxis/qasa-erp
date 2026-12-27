@@ -89,7 +89,7 @@ export function isStarterTrade(value: unknown): value is StarterTrade {
 /** The starter list a business type suggests first (any trade can still be picked). */
 export const BUSINESS_STARTER_TRADE: Record<BusinessType, StarterTrade> = {
   trade: 'general', market: 'grocery', realEstate: 'building', mobileShop: 'electronics', autoParts: 'autoParts', engineeringWorks: 'building',
-  electricalSolar: 'electricalSolar', generators: 'generators', pharmacy: 'pharmacy', petrolStation: 'general', goldShop: 'jewellery', wholesale: 'grocery', clothingShop: 'clothing', restaurant: 'restaurant'
+  electricalSolar: 'electricalSolar', generators: 'generators', pharmacy: 'pharmacy', petrolStation: 'general', goldShop: 'jewellery', wholesale: 'grocery', medicineWarehouse: 'pharmacy', clothingShop: 'clothing', restaurant: 'restaurant'
 };
 
 /** The suggested trade for a company: its first business type with a list of its own, else general trade. */
@@ -429,6 +429,8 @@ export const BUSINESS_UNITS: Record<BusinessType, readonly UnitCode[] | null> = 
   petrolStation: ['l', 'bottle', 'piece', 'carton', 'box', 'service'],
   goldShop: ['piece', 'set', 'pair', 'g', 'service'],
   wholesale: ['carton', 'piece', 'pack', 'box', 'dozen', 'bag', 'kg', 'l', 'bottle', 'sachet', 'roll'],
+  // medicines by the carton and the pack first, then the units a pharmacy counts in
+  medicineWarehouse: ['carton', 'pack', 'box', 'strip', 'tablet', 'capsule', 'bottle', 'tube', 'ampoule', 'vial', 'sachet', 'piece'],
   clothingShop: ['piece', 'pair', 'set', 'dozen', 'pack', 'box', 'carton', 'm', 'service'],
   // a dish or a drink is a piece; what the kitchen buys, by weight, volume or the box
   restaurant: ['piece', 'set', 'bottle', 'kg', 'g', 'l', 'box', 'carton', 'pack', 'bag', 'service']

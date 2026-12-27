@@ -14,7 +14,7 @@ const onServer = !!process.env.QASA_TEST_DB;
 const RS_TABLES = ['rs_areas', 'rs_tables', 'rs_orders', 'rs_order_lines', 'rs_paid', 'rs_category_stations', 'item_recipes', 'invoice_recipe_moves'];
 
 describe.skipIf(onServer)('version 23', () => {
-  it('is the current version', () => { expect(SCHEMA_VERSION).toBe(23); });
+  it('comes after version 22 (24: medicine warehouses, 2.1)', () => { expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(23); });
 
   it('comes on top of a 2.0 company file (version 22) and keeps its data', () => {
     const dir = mkdtempSync(join(tmpdir(), 'qasa-v23-'));
@@ -28,7 +28,7 @@ describe.skipIf(onServer)('version 23', () => {
       raw.close();
       const db = openDatabase(file);
       try {
-        expect(Number((db.prepare('SELECT version FROM schema_version').get() as { version: number }).version)).toBe(23);
+        expect(Number((db.prepare('SELECT version FROM schema_version').get() as { version: number }).version)).toBe(SCHEMA_VERSION);
         for (const t of RS_TABLES) expect(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t), t).toBeTruthy();
         expect(db.prepare("SELECT code FROM items WHERE id = 'i1'").get()).toEqual({ code: 'TEA' });
       } finally {

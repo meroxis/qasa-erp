@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PAID_PLAN_IDS, PLAN_IDS, PLAN_PRICE_IQD, PLANS, planRank, resolvePlan, STARTER_LEAVES_OUT, type LicenseInfo
+  BUSINESS_BRINGS, BUSINESS_FEATURE, BUSINESS_TYPES, businessFeatures, businessPages, isBusinessType, PAID_PLAN_IDS, PLAN_IDS, PLAN_PRICE_IQD, PLANS, planRank, resolvePlan, STARTER_LEAVES_OUT,
+  type LicenseInfo
 } from './plans.ts';
 
 const licence = (plan: LicenseInfo['plan'], extra: Partial<LicenseInfo> = {}): LicenseInfo =>
@@ -59,5 +60,35 @@ describe('the plans', () => {
     expect(withTrial.features).not.toContain('relay');
     // a user count Meroxis signed into the key replaces the plan's, as on Pro
     expect(resolvePlan({ license: licence('starter', { users: 3 }), trialStarted: null, today: '2026-11-11' }).limits).toEqual({ companies: 1, users: 3, warehouses: null });
+  });
+});
+
+describe('a medicine warehouse (2.1): one type that shows the wholesale and the pharmacy pages', () => {
+  it('brings both, after itself, each once; every other type brings only itself', () => {
+    expect(isBusinessType('medicineWarehouse')).toBe(true);
+    expect(businessPages(['medicineWarehouse'])).toEqual(['medicineWarehouse', 'wholesale', 'pharmacy']);
+    expect(businessPages(['medicineWarehouse', 'pharmacy'])).toEqual(['medicineWarehouse', 'pharmacy', 'wholesale']);
+    expect(businessPages(['trade', 'medicineWarehouse'])).toEqual(['trade', 'medicineWarehouse', 'wholesale', 'pharmacy']);
+    for (const t of BUSINESS_TYPES) if (t !== 'medicineWarehouse') expect(businessPages([t]), t).toEqual([t]);
+    expect(Object.keys(BUSINESS_BRINGS)).toEqual(['medicineWarehouse']);
+    expect(businessPages([])).toEqual([]);
+    expect(businessPages(null)).toEqual([]);
+    expect(businessPages(undefined)).toEqual([]);
+  });
+
+  it('names every feature it uses, and one plan has all of them or none, so the one feature on its card says enough', () => {
+    expect(BUSINESS_FEATURE.medicineWarehouse).toBe('wholesale');
+    expect(businessFeatures('medicineWarehouse')).toEqual(['wholesale', 'pharmacy']);
+    for (const id of PLAN_IDS) {
+      const has = businessFeatures('medicineWarehouse').map((f) => PLANS[id].features.includes(f));
+      expect(new Set(has).size, id).toBe(1);
+      expect(has[0], id).toBe(id !== 'free');
+    }
+    // every other type: its own feature, or none
+    for (const t of BUSINESS_TYPES) if (t !== 'medicineWarehouse') expect(businessFeatures(t), t).toEqual(BUSINESS_FEATURE[t] ? [BUSINESS_FEATURE[t]] : []);
+  });
+
+  it('adds no plan feature: it is sold with what the plans have already', () => {
+    expect(PLANS.business.features).not.toContain('medicineWarehouse');
   });
 });

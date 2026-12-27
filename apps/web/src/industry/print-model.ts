@@ -306,6 +306,12 @@ const SAMPLE_LINES: Record<BusinessType, SampleLine[]> = {
     ['W-102', '6260000000109', 'معجون طماطم 12 علبة', 'Tomato paste, carton of 12', 'دۆشاوی تەماتە، کارتۆنی 12', 'carton', 5_000, 18_000],
     ['W-201', null, 'سكر 50 كغم', 'Sugar, 50 kg sack', 'شەکر، گۆنیەی 50 کیلۆ', 'bag', 2_000, 60_000]
   ],
+  // 2.1: medicines by the carton and the box, everyday ones by their generic names
+  medicineWarehouse: [
+    ['MW-101', '6260000000101', 'باراسيتامول 500 ملغم، 100 علبة', 'Paracetamol 500 mg, carton of 100', 'پاراسیتامۆڵ 500 ملگم، کارتۆنی 100', 'carton', 3_000, 60_000],
+    ['MW-102', '6260000000118', 'أموكسيسيلين 500 ملغم، 50 علبة', 'Amoxicillin 500 mg, carton of 50', 'ئەمۆکسیسیلین 500 ملگم، کارتۆنی 50', 'carton', 2_000, 85_000],
+    ['MW-201', '6260000000125', 'فيتامين C ‏1000 ملغم، 20 حبة', 'Vitamin C 1000 mg, 20 tablets', 'ڤیتامین C ‏1000 ملگم، 20 حەب', 'box', 10_000, 3_000]
+  ],
   clothingShop: [
     ['POLO-L-BLK', '0400000000077', 'قميص بولو · L · أسود', 'Polo shirt · L · Black', 'کراسی پۆلۆ · L · ڕەش', 'piece', 2000, 25_000],
     ['JEAN-32-BLU', '0400000000084', 'بنطلون جينز · 32 · أزرق', 'Jeans · 32 · Blue', 'پانتۆڵی جینز · 32 · شین', 'piece', 1000, 35_000],

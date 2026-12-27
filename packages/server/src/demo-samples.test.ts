@@ -1,9 +1,12 @@
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
+import { pairBonus, todayIso } from '@qasa/core';
 import { initDatabase, type Db } from './db.ts';
 import { seedDemo, seedPharmacyDemo } from './demo-data.ts';
-import { seedClothingDemo, seedGoldDemo, seedMarketDemo, seedRestaurantDemo, seedWholesaleDemo, startDemoMonth } from './demo-samples.ts';
+import { batchReport } from './batches.ts';
+import { seedClothingDemo, seedGoldDemo, seedMarketDemo, seedMedicineWarehouseDemo, seedRestaurantDemo, seedWholesaleDemo, startDemoMonth } from './demo-samples.ts';
 import { planStatus } from './license.ts';
+import { customerLicence, medicineSettings } from './medicine-rules.ts';
 import { getSettings } from './settings.ts';
 
 function fresh(): Db {
@@ -72,6 +75,36 @@ describe('the website demo samples of 2.0', () => {
     expect(count(db, "SELECT COUNT(*) AS n FROM rs_order_lines WHERE station = 'grill'")).toBe(3);
     expect(count(db, 'SELECT COUNT(DISTINCT item_id) AS n FROM item_recipes')).toBe(3);
     expect(count(db, 'SELECT COUNT(*) AS n FROM rs_order_lines WHERE ready_at IS NOT NULL')).toBe(1);
+  });
+
+  it('?medicine (2.1): a medicine warehouse: batches with one near its date, a rep with a van, a licence recorded and a missing one, an order with 10 + 2', () => {
+    const db = fresh();
+    seedMedicineWarehouseDemo(db);
+    expect(getSettings(db)).toMatchObject({ businessType: 'medicineWarehouse', businessTypes: ['medicineWarehouse'], companyName: { en: 'Meroxis Medicine Warehouse' } });
+    // both medicines keep batches with an expiry date, by the company's type alone
+    expect(count(db, 'SELECT COUNT(*) AS n FROM items WHERE active = 1 AND track_expiry = 1 AND track_batches = 1')).toBe(2);
+    expect(count(db, 'SELECT COUNT(*) AS n FROM items WHERE active = 1')).toBe(2);
+    expect(batchReport(db).map((r) => `${r.batch} ${r.warehouseCode} ${r.state}`).sort()).toEqual(['AMX-A1 MAIN near', 'AMX-B2 MAIN ok', 'PAR-C3 MAIN ok', 'PAR-C3 VAN1 ok']);
+    // no maker is named, and nothing says that a medicine is controlled
+    expect(count(db, "SELECT COUNT(*) AS n FROM pharma_details WHERE manufacturer = '' AND controlled = 0")).toBe(2);
+    // the customers: one licence recorded, two not (a warning by default, nothing refused)
+    const licences = (db.prepare("SELECT id, name FROM parties WHERE type = 'customer' ORDER BY name").all() as { id: string; name: string }[])
+      .map((c) => [c.name, customerLicence(db, c.id, todayIso()).state]);
+    expect(licences).toEqual([['Las', 'missing'], ['Mer', 'ok'], ['Raz', 'missing']]);
+    expect(medicineSettings(db)).toEqual({ licencePolicy: 'warn', controlledPolicy: 'warn' });
+    // the order waits for the office, its free quantity right after the line it goes with
+    expect(count(db, "SELECT COUNT(*) AS n FROM ws_orders WHERE status = 'draft'")).toBe(1);
+    const lines = (db.prepare('SELECT item_id, qty_milli, unit, unit_price FROM ws_order_lines ORDER BY line_no').all() as { item_id: string; qty_milli: number; unit: string | null; unit_price: number }[])
+      .map((l) => ({ itemId: l.item_id, qtyMilli: l.qty_milli, unit: l.unit, unitPrice: l.unit_price }));
+    expect(pairBonus(lines).map((r) => [r.paid?.qtyMilli ?? null, r.free?.qtyMilli ?? null])).toEqual([[10_000, 2_000], [20_000, null]]);
+  });
+
+  it('?medicine names no one but Mer, Las and Raz', () => {
+    const db = fresh();
+    seedMedicineWarehouseDemo(db);
+    const names = ['SELECT name FROM parties', 'SELECT name FROM ws_reps', "SELECT name FROM users WHERE username = 'las'", 'SELECT DISTINCT created_by AS name FROM ws_orders']
+      .flatMap((sql) => (db.prepare(sql).all() as { name: string }[]).map((r) => r.name));
+    expect([...new Set(names)].sort()).toEqual(['Las', 'Mer', 'Raz']);
   });
 
   it('?pharmacy: the pharmacy sample', () => {

@@ -1,4 +1,4 @@
-import type { BusinessType } from '@qasa/core';
+import { businessPages, type BusinessType } from '@qasa/core';
 import type { Permission } from './api.ts';
 import type { Key } from './i18n.ts';
 import { ACTIONS, PRO_ACTIONS, may, mayAny, routeAction, type Action } from './may.ts';
@@ -9,7 +9,8 @@ void ({ ...ACTIONS, ...PRO_ACTIONS } satisfies Record<Action, { needs: Permissio
 
 /**
  * Every page the menu, the home screen's tiles and the search (Ctrl+K) know about, in one place.
- * - `business`: shown only when the company does that (Settings → Business type)
+ * - `business`: shown only when the company does that (Settings → Business type), or does work that brings its pages
+ *   (core businessPages)
  * - `adminOnly` / `permission`: shown only to someone who may use it (the server refuses the rest anyway)
  * - `companyBooks`: a report of the company's own books (every posted line); not for a user limited to branches
  * - `books`: the journal; with the company's books, not for someone the server refuses them to (a cashier, 1.4)
@@ -111,6 +112,9 @@ export const NAV: NavGroup[] = [
       // is among the pages kept for shops (SHOPS_FOR)
       { key: 'lb_title', icon: 'tag', path: 'labels', match: ['labels'] },
       { key: 'ex_title', icon: 'clock', path: 'expiry', match: ['expiry'] },
+      // 2.1: one batch, where it is and who has it; for those that sell medicines or goods to other shops. A page of the
+      // stock team: the server sends the report to that role only
+      { key: 'rcl_title', icon: 'undo', path: 'recall', match: ['recall'], permission: 'stock', businesses: ['medicineWarehouse', 'pharmacy', 'wholesale'] },
       // 2.0: the price checker screens near the shelves (the admin adds and revokes them)
       { key: 'mx_pcTitle', icon: 'scale', path: 'price-checkers', match: ['price-checkers'], adminOnly: true, businesses: SHOPS_FOR.priceCheckers },
       { key: 'adj_title', icon: 'tag', path: 'stock-adjustments', match: ['stock-adjustments', 'stock-adjustment', 'new-stock-adjustment', 'edit-stock-adjustment', 'stock-count'], work: ['adjustment'] }
@@ -195,7 +199,8 @@ export function canSee(item: NavItem, v: NavViewer): boolean {
   if (item.books && v.noBooks && !v.admin && !(item.ownWith && v.permissions.includes(item.ownWith))) return false;
   if (item.permission && !v.admin && !v.permissions.includes(item.permission)) return false;
   if (item.work && v.noBooks && !v.admin && !mayAny(v.permissions, item.work)) return false;
-  if (item.business && !v.businessTypes.includes(item.business)) return false;
+  // (2.1: a kind of business may bring another's pages: a medicine warehouse has the wholesale and the pharmacy ones)
+  if (item.business && !businessPages(v.businessTypes).includes(item.business)) return false;
   if (item.businesses && v.businessTypes.length > 0 && !item.businesses.some((b) => v.businessTypes.includes(b))) return false;
   if (item.till && v.pos === false) return false;
   return true;

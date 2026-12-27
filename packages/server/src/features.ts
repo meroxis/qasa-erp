@@ -45,9 +45,13 @@ import { productLookupApi } from './product-lookup.ts';
 import { restaurantApi } from './restaurant.ts';
 import { itemPicturesApi } from './item-pictures.ts';
 import { tillRoleApi } from './till-role.ts';
+import { medicineRulesApi } from './medicine-rules.ts';
+import { batchRecallApi } from './batch-recall.ts';
+import { bonusReportsApi } from './bonus-reports.ts';
 /**
  * The app's own features that are built like modules (each in a file of its own, as an ApiExtension): served on every
  * edition, the website demo included, behind the same sign-in, permission and same-site checks as the rest of the API.
  */
 export const BUILT_IN_FEATURES: readonly ApiExtension[] = [posApi, mediaApi, quotesApi, activationApi, freeRegistrationApi, briefApi, fxApi, verifyApi, usageApi, branchesApi, bankingApi, assetsApi, adjustmentsApi, purchasingApi, pricesApi, printProfileApi, batchesApi, categoriesApi, brandsApi, outboxApi, dayCloseApi, loyaltyApi, quickVouchersApi, stockCorrectionApi,
-  expensesApi, fuelApi, slowStockApi, shelfLabelsApi, posTillsApi, featureAccountsApi, tillRulesApi, consignmentApi, offersApi, goldApi, wholesaleApi, deliveryApi, debtRemindersApi, priceCheckerApi, dailySuppliersApi, clothingApi, tillReturnsApi, productLookupApi, itemPicturesApi, tillRoleApi, restaurantApi];
+  expensesApi, fuelApi, slowStockApi, shelfLabelsApi, posTillsApi, featureAccountsApi, tillRulesApi, consignmentApi, offersApi, goldApi, wholesaleApi, deliveryApi, debtRemindersApi, priceCheckerApi, dailySuppliersApi, clothingApi, tillReturnsApi, productLookupApi, itemPicturesApi, tillRoleApi, restaurantApi,
+  medicineRulesApi, batchRecallApi, bonusReportsApi];

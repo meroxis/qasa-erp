@@ -88,29 +88,37 @@ export function ensureBatch(db: Db, itemId: string, numberRaw: string, expiryRaw
   return id;
 }
 
-/** What each batch of an item holds in a warehouse (batches with nothing left included only when `withEmpty`). */
-export function batchStock(db: Db, itemId: string, warehouseId: string, withEmpty = false): (BatchStock & { number: string })[] {
-  const rows = db.prepare(`SELECT b.id, b.number, b.expiry, b.created_at, COALESCE(SUM(m.qty_milli), 0) AS qty
+/** What each batch of an item holds in a warehouse (batches with nothing left included only when `withEmpty`); `held`: put on hold (2.1). */
+export function batchStock(db: Db, itemId: string, warehouseId: string, withEmpty = false): (BatchStock & { number: string; held: boolean })[] {
+  const rows = db.prepare(`SELECT b.id, b.number, b.expiry, b.created_at, b.held_at, COALESCE(SUM(m.qty_milli), 0) AS qty
                            FROM item_batches b JOIN stock_batch_moves m ON m.batch_id = b.id AND m.warehouse_id = ?
-                           WHERE b.item_id = ? GROUP BY b.id, b.number, b.expiry, b.created_at`).all(warehouseId, itemId) as
-    { id: string; number: string; expiry: string | null; created_at: string; qty: number }[];
-  return rows.map((r) => ({ id: r.id, number: r.number, expiry: r.expiry, createdAt: r.created_at, qtyMilli: Number(r.qty) }))
+                           WHERE b.item_id = ? GROUP BY b.id, b.number, b.expiry, b.created_at, b.held_at`).all(warehouseId, itemId) as
+    { id: string; number: string; expiry: string | null; created_at: string; held_at: string | null; qty: number }[];
+  return rows.map((r) => ({ id: r.id, number: r.number, expiry: r.expiry, createdAt: r.created_at, qtyMilli: Number(r.qty), held: r.held_at !== null }))
     .filter((r) => withEmpty || r.qtyMilli !== 0);
 }
 
 export interface BatchPick { batchId: string; qtyMilli: number }
-export type BatchError = { code: 'batch_insufficient' | 'batch_expired' | 'batch_invalid'; line: number; itemId?: string; available: number; batch?: string; expiry?: string };
+/**
+ * What may be done with a batch on hold (2.1): 'refuse' never takes it (a sale, a load for a rep's van), 'last' takes
+ * the free batches first and the held ones after them (a write-off, a count, a return to the supplier, other transfers).
+ */
+export type HeldRule = 'refuse' | 'last';
+export type BatchError = { code: 'batch_insufficient' | 'batch_expired' | 'batch_invalid' | 'batch_held'; line: number; itemId?: string; available: number; batch?: string; expiry?: string };
 
 /**
  * Batches for `qtyMilli` going out of a warehouse: the pinned batch, else earliest expiry first. A sale under the
  * 'block' policy never takes expired stock; under 'warn' only with `allowExpired` (the user confirmed). Everything else
  * (a write-off, a return to the supplier, a transfer, a count) may take expired stock.
+ *
+ * `held` and `usedHeld` (a batch on hold was taken) are the signature of the hold work, which fills them in: until then
+ * no batch can be put on hold, and none is treated apart here.
  */
 export function allocateOut(
   db: Db,
-  a: { itemId: string; warehouseId: string; qtyMilli: number; date: string; line: number; purpose: BatchPurpose; allowExpired?: boolean; pinned?: string | null },
+  a: { itemId: string; warehouseId: string; qtyMilli: number; date: string; line: number; purpose: BatchPurpose; allowExpired?: boolean; pinned?: string | null; held?: HeldRule | undefined },
   taken: Map<string, number> = new Map()
-): { picks: BatchPick[]; usedExpired: boolean } | BatchError {
+): { picks: BatchPick[]; usedExpired: boolean; usedHeld: boolean } | BatchError {
   const policy = batchSettings(db).expiredSales;
   const sale = a.purpose === 'sale';
   // what earlier lines of the same document took already
@@ -124,14 +132,14 @@ export function allocateOut(
       return { code: 'batch_expired', line: a.line, available: Math.max(0, b?.qtyMilli ?? 0), batch: owned.number, expiry: owned.expiry ?? '' };
     }
     if (!b || b.qtyMilli < a.qtyMilli) return { code: 'batch_insufficient', line: a.line, available: Math.max(0, b?.qtyMilli ?? 0), batch: owned.number };
-    return { picks: [{ batchId: b.id, qtyMilli: a.qtyMilli }], usedExpired: expired };
+    return { picks: [{ batchId: b.id, qtyMilli: a.qtyMilli }], usedExpired: expired, usedHeld: false };
   }
   const r = sale ? pickFefo(stock, a.qtyMilli, a.date, policy, !!a.allowExpired) : pickFefo(stock, a.qtyMilli, a.date, 'warn', true);
   if (!r.ok) {
     const firstExpired = fefoExpired(stock, a.date);
     return { code: r.code, line: a.line, available: r.availableMilli, ...(r.code === 'batch_expired' && firstExpired ? { batch: firstExpired.number, expiry: firstExpired.expiry ?? '' } : {}) };
   }
-  return { picks: r.picks.map((p) => ({ batchId: p.id, qtyMilli: p.qtyMilli })), usedExpired: r.usedExpired };
+  return { picks: r.picks.map((p) => ({ batchId: p.id, qtyMilli: p.qtyMilli })), usedExpired: r.usedExpired, usedHeld: false };
 }
 
 const fefoExpired = (stock: (BatchStock & { number: string })[], date: string) =>
@@ -327,9 +335,17 @@ export interface BatchReportRow {
   /** days until the expiry date (negative: past it); null: no expiry */
   daysLeft: number | null;
   state: 'expired' | 'near' | 'ok' | null;
+  /** 2.1, only when asked for (`withSupplier`): who the batch was last bought from, and on which purchase; null: no purchase brought it */
+  supplier?: BatchSupplier | null | undefined;
 }
 
-export interface BatchReportFilter { itemId?: string | undefined; warehouseId?: string | undefined; state?: 'expired' | 'near' | 'all' | undefined; pharmacyOnly?: boolean | undefined }
+export interface BatchSupplier { partyId: string; name: string; invoiceId: string; invoiceNumber: string | null; date: string }
+
+export interface BatchReportFilter {
+  itemId?: string | undefined; warehouseId?: string | undefined; state?: 'expired' | 'near' | 'all' | undefined; pharmacyOnly?: boolean | undefined;
+  /** 2.1: name each batch's supplier too (the signature; the hold and recall work fills it in, no row has one until then) */
+  withSupplier?: boolean | undefined;
+}
 
 /** Batches with stock, earliest expiry first: per item, batch and warehouse (only `warehouses` when given). */
 export function batchReport(db: Db, f: BatchReportFilter = {}, warehouses: readonly string[] | null = null, today = todayIso()): BatchReportRow[] {

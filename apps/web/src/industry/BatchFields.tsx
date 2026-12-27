@@ -38,9 +38,14 @@ export function BatchInFields({ item, batchNo, expiry, date, onChange }: {
   );
 }
 
-/** A line going out (sale, POS, transfer): automatic (earliest expiry first) or one batch picked by hand. */
+/**
+ * A line going out (sale, POS, transfer): automatic (earliest expiry first) or one batch picked by hand.
+ * `heldUsable` (2.1): whether a batch on hold may be picked: yes for a transfer or a return to the supplier (left out,
+ * it may), no (`false`) on a sale, which the server refuses. Nothing is held until the hold itself is in, so the list
+ * does not look at it yet.
+ */
 export function BatchPick({ item, warehouseId, value, onChange }: {
-  item: Pick<ItemView, 'id' | 'trackBatches'> | undefined; warehouseId: string; value: string; onChange(batchId: string): void;
+  item: Pick<ItemView, 'id' | 'trackBatches'> | undefined; warehouseId: string; value: string; heldUsable?: boolean; onChange(batchId: string): void;
 }) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -64,10 +69,15 @@ export function BatchPick({ item, warehouseId, value, onChange }: {
   );
 }
 
+/** Whether the server refused a document with this code on one of its lines. */
+const refusedWith = (error: unknown, code: string): boolean =>
+  error instanceof ApiError && error.code === 'validation' && Array.isArray(error.details) && (error.details as { code?: string }[]).some((d) => d.code === code);
+
 /** Whether an error says some stock is past its expiry date (the 'warn' policy lets the user confirm and go on). */
-export function isExpiredRefusal(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'validation' && Array.isArray(error.details) && (error.details as { code?: string }[]).some((d) => d.code === 'batch_expired');
-}
+export const isExpiredRefusal = (error: unknown): boolean => refusedWith(error, 'batch_expired');
+
+/** 2.1: whether an error says a line's stock is a batch on hold; nothing to confirm: it sells again once it is released. */
+export const isHeldRefusal = (error: unknown): boolean => refusedWith(error, 'batch_held');
 
 /**
  * The confirmation before selling stock past its expiry date: an in-app dialog (it follows the page's direction, as

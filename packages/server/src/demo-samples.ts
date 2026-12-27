@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { todayIso } from '@qasa/core';
+import { addDays, todayIso } from '@qasa/core';
 import type { Db } from './db.ts';
 import { ownerActor } from './auth.ts';
 import { createAccount } from './accounts.ts';
@@ -20,7 +20,7 @@ import { saveRecipe } from './recipes.ts';
 
 /**
  * The website demo's samples for the business types of 2.0 (apps/web/src/demo/backend.ts): ?market, ?gold, ?wholesale and
- * ?clothing (2.1: and ?restaurant). Each expects seedDemo to have run (the people Mer, Las and Raz, the warehouse and the safes) and turns the
+ * ?clothing (2.1: ?restaurant and ?medicine). Each expects seedDemo to have run (the people Mer, Las and Raz, the warehouse and the safes) and turns the
  * sample company into that business, with enough in it to try the pages. The paid pages run in the free first month
  * (startDemoMonth), as the petrol station's sample does.
  */
@@ -36,7 +36,7 @@ const main = (db: Db) => listWarehouses(db)[0]!.id;
 const retireSampleItems = (db: Db) => { db.prepare('UPDATE items SET active = 0').run(); };
 const n3 = (ar: string, en: string, ku: string) => ({ ar, en, ku });
 
-function opening(db: Db, warehouseId: string, notes: string, lines: { itemId: string; qtyMilli: number; unitCost: number }[]): void {
+function opening(db: Db, warehouseId: string, notes: string, lines: { itemId: string; qtyMilli: number; unitCost: number; batchNo?: string; expiry?: string }[]): void {
   const doc = createStockDoc(db, { kind: 'opening', date: '2026-09-01', warehouseId, counterAccountCode: '21', notes, lines }, user);
   postStockDoc(db, doc.id, user);
 }
@@ -138,6 +138,57 @@ export function seedWholesaleDemo(db: Db): void {
   moveVan(db, rep.id, { direction: 'load', date: todayIso(), lines: items.map(({ item }) => ({ itemId: item.id, qtyMilli: 10_000 })) }, owner);
   if (shops[0]) createOrder(db, { partyId: shops[0].id, date: todayIso(), repId: rep.id, currency: 'IQD', rateX100: 100,
     lines: [{ itemId: items[0]!.item.id, qtyMilli: 3_000, unitPrice: 52_000 }, { itemId: items[2]!.item.id, qtyMilli: 1_000, unitPrice: 95_000 }] }, owner);
+}
+
+/**
+ * ?medicine (2.1): a medicine warehouse. Two medicines by the box and the carton, in batches with their expiry dates (one
+ * near its date), Las as a sales rep with a van, the customers Mer, Las and Raz (Mer's licence is recorded, the others'
+ * not yet), and an order from Mer with a free quantity (10 + 2) waiting for the office.
+ */
+export function seedMedicineWarehouseDemo(db: Db): void {
+  startDemoMonth(db);
+  retireSampleItems(db);
+  updateSettings(db, { companyName: n3('مذخر ميروكسيس للأدوية', 'Meroxis Medicine Warehouse', 'کۆگای دەرمانی مێرۆکسیس'), businessTypes: ['medicineWarehouse'] }, user);
+  const owner = ownerActor(db, user);
+  const warehouseId = main(db);
+  db.prepare('UPDATE item_categories SET active = 0').run();
+  const medicines = createCategory(db, { name: n3('أدوية', 'Medicines', 'دەرمان') }, user).id;
+  // (expiry dates and batches are on by themselves: the company is a medicine warehouse)
+  const medicine = (code: string, name: [string, string, string], perCarton: number, price: number) => createItem(db, {
+    code, name: n3(...name), unit: 'box', salePrice: price, saleCurrency: 'IQD', categoryId: medicines,
+    units: [{ unit: 'carton', factorMilli: perCarton * 1000, barcode: null, salePrice: null }], purchaseUnit: 'carton'
+  }, user).id;
+  const amox = medicine('MED-AMOX', ['أموكسيسيلين 500 ملغ، 20 كبسولة', 'Amoxicillin 500 mg, 20 capsules', 'ئەمۆکسیسیلین 500 ملگم، 20 کەپسوول'], 40, 4_000);
+  const para = medicine('MED-PARA', ['باراسيتامول 500 ملغ، 100 حبة', 'Paracetamol 500 mg, 100 tablets', 'پاراسیتامۆڵ 500 ملگم، 100 حەب'], 50, 9_000);
+  // dates counted from the day the demo opens, so one batch is always near its date
+  const today = todayIso();
+  opening(db, warehouseId, 'المذخر — أول المدة', [
+    { itemId: amox, qtyMilli: 120_000, unitCost: 3_000, batchNo: 'AMX-A1', expiry: addDays(today, 45) },
+    { itemId: amox, qtyMilli: 800_000, unitCost: 3_000, batchNo: 'AMX-B2', expiry: addDays(today, 540) },
+    { itemId: para, qtyMilli: 1_500_000, unitCost: 6_500, batchNo: 'PAR-C3', expiry: addDays(today, 700) }
+  ]);
+  const details = db.prepare(`INSERT INTO pharma_details (item_id, generic_name, generic_key, form, strength, manufacturer, rx_only, controlled, shelf, updated_at)
+                              VALUES (?, ?, ?, ?, '500 mg', '', ?, 0, ?, ?)`);
+  const written = new Date().toISOString();
+  details.run(amox, 'Amoxicillin', 'amoxicillin', 'capsule', 1, 'A-2', written);
+  details.run(para, 'Paracetamol', 'paracetamol', 'tablet', 0, 'A-1', written);
+  // one customer's licence is on their card, with its last day; the others show as not recorded
+  const customers = db.prepare("SELECT id, name FROM parties WHERE type = 'customer' AND name IN ('Mer', 'Las', 'Raz') ORDER BY name").all() as { id: string; name: string }[];
+  const mer = customers.find((c) => c.name === 'Mer')!;
+  db.prepare("UPDATE parties SET licence_no = 'PH-1207', licence_expiry = ? WHERE id = ?").run(addDays(today, 300), mer.id);
+  // the rep: Las, a user of their own (sales), with a van and a cash account under 181
+  const repUser = randomUUID();
+  db.prepare("INSERT INTO users (id, username, name, password_hash, roles, active, created_at) VALUES (?, 'las', 'Las', NULL, '[\"sales\"]', 1, ?)").run(repUser, written);
+  const van = createWarehouse(db, { code: 'VAN1', name: n3('سيارة لاس', 'Las’s van', 'ئۆتۆمبێلی لاس') }, user);
+  createAccount(db, { parentCode: '181', code: '1813', name: n3('نقد المندوب لاس', 'Rep cash, Las', 'نەقدی نوێنەر لاس') }, user);
+  const rep = saveRep(db, null, { userId: repUser, name: 'Las', warehouseId: van.id, loadWarehouseId: warehouseId, cashAccount: '1813' }, owner);
+  setRouteDay(db, rep.id, new Date().getDay(), customers.map((c) => c.id), owner);
+  // the van takes the medicine far from its date: what is near it stays in the warehouse, to be looked at first
+  moveVan(db, rep.id, { direction: 'load', date: today, lines: [{ itemId: para, qtyMilli: 100_000 }] }, owner);
+  // 10 boxes and 2 free: the free quantity is a line of its own at price 0, right after the one it goes with
+  createOrder(db, { partyId: mer.id, date: today, repId: rep.id, warehouseId, currency: 'IQD', rateX100: 100, lines: [
+    { itemId: para, qtyMilli: 10_000, unitPrice: 9_000 }, { itemId: para, qtyMilli: 2_000, unitPrice: 0 }, { itemId: amox, qtyMilli: 20_000, unitPrice: 4_000 }
+  ] }, owner);
 }
 
 /** ?clothing: a clothes shop. Two models in sizes and colours, every variant with its own barcode, some in stock. */
