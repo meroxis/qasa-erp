@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { bonusQtyText, isExpired, pairBonus, todayIso, type BonusRow, type CurrencyCode, type UnitCode } from '@qasa/core';
-import { api, ApiError, type ItemView, type LicencePolicy, type PartyView } from '../api.ts';
+import { api, ApiError, type ControlledAtPost, type ItemView, type LicencePolicy, type PartyView } from '../api.ts';
 import { AccountCombo, AmountInput, EmptyState, ErrorBox, Modal, QtyInput, SearchCombo, useData, useLoad, usePageNav, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { href } from '../router.ts';
 import { unitLabel } from '../industry/units.ts';
 import { pricesApi } from '../industry/prices-api.ts';
 import { BatchPick } from '../industry/BatchFields.tsx';
+import { askForLines } from '../industry/controlled-ask.ts';
+import { partyOption } from '../industry/PartyPicker.tsx';
+import { useControlledBefore } from '../industry/PharmacyPrompts.tsx';
 import {
   wholesaleApi, type CollectionView, type DocState, type LineBatches, type OrderInput, type OrderLineInput, type OrderLineView, type OrderView, type RepView, type ShortDatedLine,
   type StockLine, type VanDay, type VanMoveBody, type WsOrderStatus, type WsOutcome, type WsSettings
@@ -268,14 +271,17 @@ export function LicenceLine({ number, expiry }: { number: string | null | undefi
   return <span className="muted small">{i18n.t('bns_licencePaper')}: <span className="ltr">{number}</span>{expiry && <> · {i18n.t('bns_licenceEnds', { d: i18n.date(expiry) })}</>}</span>;
 }
 
-function useCustomerList(): PartyView[] {
-  const parties = useLoad(() => api.parties({ type: 'customer', active: '1' }), []);
-  return useMemo(() => parties.data ?? [], [parties.data]);
+/** The customers to choose from. `error`: they could not be read; the form says so, for an empty list looks like no customer at all. */
+function useCustomerList(): { list: PartyView[]; error: unknown } {
+  const parties = useLoad(() => api.parties({ type: 'customer', active: 'true' }), []);
+  return { list: useMemo(() => parties.data ?? [], [parties.data]), error: parties.error };
 }
-const customerOptions = (list: readonly PartyView[]): PickOption[] => list.map((p) => ({ id: p.id, code: p.code, label: p.name, keywords: p.phone }));
-function useCustomers(): PickOption[] {
-  const list = useCustomerList();
-  return useMemo(() => customerOptions(list), [list]);
+const customerOptions = (list: readonly PartyView[]): PickOption[] => list.map(partyOption);
+/** An item in a picker: found by its code, its name in any of the three languages, and its barcode. */
+const itemOption = (i18n: I18n, it: ItemView): PickOption => ({ id: it.id, code: it.code, label: i18n.name(it.name), search: `${it.name.ar} ${it.name.en} ${it.name.ku} ${it.barcode ?? ''}` });
+function useCustomers(): { options: PickOption[]; error: unknown } {
+  const { list, error } = useCustomerList();
+  return { options: useMemo(() => customerOptions(list), [list]), error };
 }
 
 export function OrderForm({ reps, licencePolicy, repId, partyId, date, order, onClose }: {
@@ -283,9 +289,9 @@ export function OrderForm({ reps, licencePolicy, repId, partyId, date, order, on
 }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const customerList = useCustomerList();
+  const { list: customerList, error: customersError } = useCustomerList();
   const customers = useMemo(() => customerOptions(customerList), [customerList]);
-  const items = useLoad(() => api.items({ active: '1' }), []);
+  const items = useLoad(() => api.items({ active: 'true' }), []);
   const warehouses = useLoad(() => api.warehouses(), []);
   const rep = reps.find((r) => r.id === (order?.repId ?? repId)) ?? null;
   const [party, setParty] = useState(order?.partyId ?? partyId ?? '');
@@ -297,7 +303,7 @@ export function OrderForm({ reps, licencePolicy, repId, partyId, date, order, on
   const [lines, setLines] = useState<Line[]>((order ? orderRows(order.lines) : [emptyRow]).map((r, key) => ({ ...r, key })));
   const { busy, error, run } = useAction(onClose);
   const itemList = items.data ?? [];
-  const itemOptions = useMemo(() => itemList.map((it: ItemView) => ({ id: it.id, code: it.code, label: i18n.name(it.name), keywords: it.barcode })), [itemList, i18n]);
+  const itemOptions = useMemo(() => itemList.map((it) => itemOption(i18n, it)), [itemList, i18n]);
   const credit = useLoad(() => (party ? wholesaleApi.credit(party) : Promise.resolve(null)), [party]);
   const customer = customerList.find((c) => c.id === party);
   // (until the customers are here, and for one no longer active, what the order itself says)
@@ -379,7 +385,7 @@ export function OrderForm({ reps, licencePolicy, repId, partyId, date, order, on
           <strong style={{ marginInlineStart: 'auto' }}>{t('ws_total')}: {i18n.money(total, currency)}</strong>
         </div>
         <Field label={t('notes')}><input className="input" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} /></Field>
-        <ErrorBox error={error} />
+        <ErrorBox error={error ?? customersError ?? items.error ?? warehouses.error} />
         <div className="row">
           <button type="button" className="btn primary" disabled={busy || !ready}
             onClick={() => void run(() => (order ? wholesaleApi.updateOrder(order.id, body()) : wholesaleApi.createOrder(body())))}>{t('save')}</button>
@@ -477,9 +483,31 @@ export function OrderActions({ order, onDone }: { order: OrderView; onDone(): vo
   // (kept here, not in the window: an admin's override sends the same batches again)
   const [picks, setPicks] = useState<LinePicks>({});
   const { busy, error, setError, run } = useAction(onDone);
+  // 2.1: who a controlled medicine goes to is asked before the order is delivered, as before any sale. The answers are
+  // kept beside the batches for the same reason; the list the question needs is read then, not for each order shown.
+  const before = useControlledBefore(false);
+  const records = useRef<readonly ControlledAtPost[]>([]);
+  const going = useRef(false);
   const act = async (step: 'approve' | 'deliver', override?: { reason: string }) => {
-    const done = await run(() => (step === 'approve' ? wholesaleApi.approve(order.id, override) : wholesaleApi.deliver(order.id, override, lineBatches(order, picks))));
-    if (done) { setBlocked(null); setDelivering(false); }
+    if (going.current) return;
+    going.current = true;
+    try {
+      if (step === 'deliver' && !override) {
+        const answers = await askForLines({
+          lines: order.lines.map((l) => ({ lineNo: l.lineNo, itemId: l.itemId, itemName: l.itemName, unitPrice: l.unitPrice, qtyMilli: l.qtyMilli, unit: l.unit })), partyLicenceNo: order.partyLicenceNo ?? null, buyer: order.partyId
+        }, before.ask);
+        if (!answers) return;
+        records.current = answers;
+      }
+      const done = await run(() => (step === 'approve' ? wholesaleApi.approve(order.id, override) : wholesaleApi.deliver(order.id, override, lineBatches(order, picks), records.current)));
+      if (done) { setBlocked(null); setDelivering(false); }
+      // refused for another reason: the next try opens the question with what was typed, and with the list as it is now
+      if (step === 'deliver') {
+        if (done) { records.current = []; before.forget(); } else { before.refused(); before.refresh(); }
+      }
+    } finally {
+      going.current = false;
+    }
   };
   // the window opens only where there is a batch to choose: any other order is delivered at once, as before
   const deliver = () => {
@@ -499,7 +527,8 @@ export function OrderActions({ order, onDone }: { order: OrderView; onDone(): vo
         {order.actions.includes('cancel') && <button type="button" className="btn small" disabled={busy} onClick={() => void run(() => wholesaleApi.cancel(order.id))}>{t('ws_cancelOrder')}</button>}
       </div>
       {!blocked && !delivering && <ErrorBox error={error} />}
-      {delivering && !blocked && (
+      {before.dialog}
+      {delivering && !blocked && !before.dialog && (
         <DeliverWindow order={order} picks={picks} busy={busy} error={error} onChange={setPicks} onDeliver={() => void act('deliver')} onClose={() => { setDelivering(false); setError(null); }} />
       )}
       {blocked && (
@@ -803,9 +832,9 @@ export function ShortDatedWindow({ lines, items, busy, onYes, onNo }: { lines: r
 export function VanMoveForm({ rep, direction, date, onClose }: { rep: RepView; direction: 'load' | 'unload'; date: string; onClose(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const items = useLoad(() => api.items({ active: '1' }), []);
+  const items = useLoad(() => api.items({ active: 'true' }), []);
   const itemList = items.data ?? [];
-  const itemOptions = useMemo(() => itemList.map((it) => ({ id: it.id, code: it.code, label: i18n.name(it.name), keywords: it.barcode })), [itemList, i18n]);
+  const itemOptions = useMemo(() => itemList.map((it) => itemOption(i18n, it)), [itemList, i18n]);
   const [lines, setLines] = useState<VanLine[]>([{ key: 0, itemId: '', unit: '', qty: null, batchId: '' }]);
   const { busy, error, setError, run } = useAction(onClose);
   const set = (key: number, patch: Partial<VanLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -834,7 +863,7 @@ export function VanMoveForm({ rep, direction, date, onClose }: { rep: RepView; d
           );
         })}
         <button type="button" className="btn" onClick={() => setLines((ls) => [...ls, { key: Math.max(...ls.map((x) => x.key)) + 1, itemId: '', unit: '', qty: null, batchId: '' }])}>{t('ws_addLine')}</button>
-        <ErrorBox error={error} />
+        <ErrorBox error={error ?? items.error} />
         <div className="row">
           <button type="button" className="btn primary" disabled={busy || !ready} onClick={() => send(false)}>{t('save')}</button>
           <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
@@ -848,7 +877,7 @@ export function VanMoveForm({ rep, direction, date, onClose }: { rep: RepView; d
 
 function CollectForm({ repId, partyId, date, onClose }: { repId: string; partyId?: string; date?: string; onClose(): void }) {
   const { t } = useI18n();
-  const customers = useCustomers();
+  const { options: customers, error: customersError } = useCustomers();
   const [party, setParty] = useState(partyId ?? '');
   const [day, setDay] = useState(date ?? todayIso());
   const [currency, setCurrency] = useState<CurrencyCode>('IQD');
@@ -870,7 +899,7 @@ function CollectForm({ repId, partyId, date, onClose }: { repId: string; partyId
           <Field label={t('ws_amount')}><AmountInput value={amount} currency={currency} onChange={setAmount} /></Field>
         </div>
         <Field label={t('notes')}><input className="input" value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)} /></Field>
-        <ErrorBox error={error} />
+        <ErrorBox error={error ?? customersError} />
         <div className="row">
           <button type="button" className="btn primary" disabled={busy || !ready}
             onClick={() => void run(() => wholesaleApi.collect({ repId, partyId: party, date: day, currency, rateX100: currency === 'IQD' ? 100 : rate, amount: amount!, notes: notes.trim() || undefined }))}>
@@ -1047,7 +1076,7 @@ function RepForm({ rep, onClose }: { rep: RepView | null; onClose(): void }) {
 function RouteEditor({ rep }: { rep: RepView }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const customers = useCustomers();
+  const { options: customers, error: customersError } = useCustomers();
   const route = useLoad(() => wholesaleApi.route(rep.id), [rep.id]);
   const [weekday, setWeekday] = useState(new Date().getDay());
   const [stops, setStops] = useState<string[]>([]);
@@ -1091,7 +1120,7 @@ function RouteEditor({ rep }: { rep: RepView }) {
         </div>
         <button type="button" className="btn primary" disabled={busy} onClick={() => void run(() => wholesaleApi.setRouteDay(rep.id, weekday, stops))}>{t('ws_saveRoute')}</button>
       </div>
-      <ErrorBox error={error ?? route.error} />
+      <ErrorBox error={error ?? route.error ?? customersError} />
     </div>
   );
 }

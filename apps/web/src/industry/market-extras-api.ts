@@ -1,5 +1,5 @@
 import type { CurrencyCode, Lang, Names, OfferKind, ProductSource, UnitCode } from '@qasa/core';
-import { qs, request } from '../api.ts';
+import { qs, request, type ControlledAtPost } from '../api.ts';
 import { sendOnce } from './send-once.ts';
 
 /**
@@ -40,7 +40,7 @@ export const deliveryApi = {
   create: (input: DeliveryOrderInput) => sendOnce<DeliveryOrder>('POST', '/api/delivery/orders', input),
   update: (id: string, input: DeliveryOrderInput) => request<DeliveryOrder>('PUT', `/api/delivery/orders/${id}`, input),
   remove: (id: string) => request<void>('DELETE', `/api/delivery/orders/${id}`),
-  status: (id: string, body: { status: DeliveryStatus; driverId?: string | null; reason?: string }) => request<DeliveryOrder>('POST', `/api/delivery/orders/${id}/status`, body),
+  status: (id: string, body: { status: DeliveryStatus; driverId?: string | null; reason?: string; controlled?: readonly ControlledAtPost[] }) => request<DeliveryOrder>('POST', `/api/delivery/orders/${id}/status`, body),
   preview: (body: { warehouseId: string; fee: number; lines: DeliveryLineInput[] }) => request<DeliveryPreview>('POST', '/api/delivery/preview', body),
   drivers: (all = false) => request<Driver[]>('GET', '/api/delivery/drivers' + qs({ all: all ? '1' : undefined })),
   addDriver: (input: DriverInput) => request<Driver>('POST', '/api/delivery/drivers', input),

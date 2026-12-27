@@ -315,7 +315,7 @@ export const STARTER_LISTS: Record<StarterTrade, StarterList> = {
       { name: n('أدوات الكتابة', 'Writing', 'کەرەستەی نووسین'), sub: [n('أقلام جاف', 'Pens', 'پێنووس'), n('أقلام رصاص', 'Pencils', 'قەڵەمی ڕەساس'), n('ماركرات', 'Markers and highlighters', 'مارکەر')] },
       { name: n('ورق ودفاتر', 'Paper and notebooks', 'کاغەز و دەفتەر'), sub: [n('دفاتر', 'Notebooks', 'دەفتەر'), n('ورق طباعة', 'Printing paper', 'کاغەزی چاپ'), n('ظروف', 'Envelopes', 'زەرف')] },
       { name: n('مستلزمات مدرسية', 'School supplies', 'پێداویستیی قوتابخانە'), sub: [n('حقائب مدرسية', 'School bags', 'جانتای قوتابخانە'), n('أدوات هندسية', 'Geometry sets', 'ئامێری ئەندازە'), n('ألوان', 'Colours', 'ڕەنگ')] },
-      { name: n('لوازم مكتبية', 'Office supplies', 'پێداویستیی ئۆفیس'), sub: [n('ملفات', 'Files and folders', 'فایل و دۆسیە'), n('دباسات وخرامات', 'Staplers and punches', 'دەباسە و کونکەر'), n('لاصق وصمغ', 'Tape and glue', 'سەلۆتێپ و چەسپ')] },
+      { name: n('لوازم مكتبية', 'Office supplies', 'پێداویستیی نووسینگە'), sub: [n('ملفات', 'Files and folders', 'فایل و دۆسیە'), n('دباسات وخرامات', 'Staplers and punches', 'دەباسە و کونکەر'), n('لاصق وصمغ', 'Tape and glue', 'سەلۆتێپ و چەسپ')] },
       { name: n('أحبار ومستلزمات طابعات', 'Ink and printer supplies', 'مەرەکەب و پێداویستیی چاپکەر') },
       { name: n('أدوات رسم', 'Art supplies', 'کەرەستەی وێنەکێشان') }
     ],

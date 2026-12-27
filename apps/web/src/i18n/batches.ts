@@ -77,7 +77,7 @@ export const BATCH_TEXT = {
   err_batch_expiry_taken: ['للمخزون بلا رقم وجبة هذا التاريخ من قبل.', 'Stock with no batch number already has that expiry date.', 'کاڵای بێ ژمارەی وەجبە پێشتر ئەم بەروارەی هەیە.'],
   // 2.1: a batch on hold ("ڕاگرتن" / "إيقاف"): kept from being sold until someone else releases it
   ex_held: ['موقوفة', 'On hold', 'ڕاگیراوە'],
-  ex_heldSince: ['موقوفة منذ {d} ({u})', 'On hold since {d} ({u})', 'لە {d}ـەوە ڕاگیراوە ({u})'],
+  ex_heldSince: ['موقوفة منذ {d} ({u})', 'On hold since {d} ({u})', 'ڕاگیراوە لە {d} ({u})'],
   ex_hold: ['إيقاف', 'Hold', 'ڕاگرتن'],
   ex_release: ['رفع الإيقاف', 'Release', 'لابردنی ڕاگرتن'],
   ex_holdTitle: ['إيقاف وجبة عن البيع', 'Put a batch on hold', 'ڕاگرتنی فرۆشتنی وەجبەیەک'],

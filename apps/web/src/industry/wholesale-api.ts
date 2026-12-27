@@ -1,5 +1,5 @@
 import type { CurrencyCode, Names } from '@qasa/core';
-import { qs, request } from '../api.ts';
+import { qs, request, type ControlledAtPost } from '../api.ts';
 import { sendOnce } from './send-once.ts';
 
 /**
@@ -98,8 +98,9 @@ export const wholesaleApi = {
   createOrder: (input: OrderInput) => request<OrderView>('POST', '/api/wholesale/orders', input),
   updateOrder: (id: string, input: OrderInput) => request<OrderView>('PUT', `/api/wholesale/orders/${id}`, input),
   approve: (id: string, override?: { reason: string }) => request<OrderView>('POST', `/api/wholesale/orders/${id}/approve`, override ? { override } : {}),
-  deliver: (id: string, override?: { reason: string }, batches?: LineBatches[]) =>
-    request<OrderView>('POST', `/api/wholesale/orders/${id}/deliver`, { ...(override ? { override } : {}), ...(batches?.length ? { batches } : {}) }),
+  /** `controlled` (2.1): who its controlled medicines go to, by the order's own line, asked before it is delivered (controlled-ask.ts) */
+  deliver: (id: string, override?: { reason: string }, batches?: LineBatches[], controlled?: readonly ControlledAtPost[]) =>
+    request<OrderView>('POST', `/api/wholesale/orders/${id}/deliver`, { ...(override ? { override } : {}), ...(batches?.length ? { batches } : {}), ...(controlled?.length ? { controlled } : {}) }),
   cancel: (id: string, reason?: string) => request<OrderView>('POST', `/api/wholesale/orders/${id}/cancel`, reason ? { reason } : {}),
   credit: (partyId: string, adding?: number) => request<CreditState>('GET', `/api/wholesale/credit/${partyId}` + qs({ adding: adding ? String(adding) : undefined })),
   visit: (body: { repId?: string; partyId: string; date: string; outcome: WsOutcome; notes?: string }) => request<{ id: string }>('POST', '/api/wholesale/visits', body),

@@ -7,7 +7,7 @@ export const WHOLESALE_TEXT = {
   bt_wholesaleText: [
     'مندوبون بخطوط سير وسيارات محمّلة، طلبيات المحلات، حد الدين والمتأخرات، والتحصيل وتسليمه للمكتب.',
     'Sales reps with routes and loaded vans, shop orders, credit limits and overdue control, and collections handed to the office.',
-    'نوێنەری فرۆشتن بە ڕێڕەو و ئۆتۆمبێلی بارکراو، داواکاری دوکانەکان، سنووری قەرز و دواکەوتوو، و کۆکردنەوەی پارە و ڕادەستکردنی بە ئۆفیس.'
+    'نوێنەری فرۆشتن بە ڕێڕەو و ئۆتۆمبێلی بارکراو، داواکاری دوکانەکان، سنووری قەرز و دواکەوتوو، و کۆکردنەوەی پارە و ڕادەستکردنی بە نووسینگە.'
   ],
   f_wholesale: ['الجملة والتوزيع: المندوبون والخطوط والسيارات والطلبيات والتحصيل', 'Wholesale: reps, routes, vans, orders and collections', 'جوملە: نوێنەر، ڕێڕەو، ئۆتۆمبێل، داواکاری و کۆکردنەوە'],
   ws_title: ['الجملة والتوزيع', 'Wholesale', 'جوملە'],
@@ -116,12 +116,12 @@ export const WHOLESALE_TEXT = {
   ws_adjustment: ['التسوية', 'Adjustment', 'ڕێکخستن'],
   ws_nothingInVan: ['لا حركة ولا رصيد في السيارة لهذا اليوم.', 'Nothing in the van and nothing moved this day.', 'ئەم ڕۆژە هیچ لە ئۆتۆمبێلەکەدا نییە و هیچ نەجووڵا.'],
   ws_collections: ['التحصيلات', 'Collections', 'کۆکراوەکان'],
-  ws_handovers: ['التسليم للمكتب', 'Handovers to the office', 'ڕادەستکردن بە ئۆفیس'],
-  ws_handOver: ['تسليم النقد للمكتب', 'Hand cash to the office', 'ڕادەستکردنی پارە بە ئۆفیس'],
+  ws_handovers: ['التسليم للمكتب', 'Handovers to the office', 'ڕادەستکردن بە نووسینگە'],
+  ws_handOver: ['تسليم النقد للمكتب', 'Hand cash to the office', 'ڕادەستکردنی پارە بە نووسینگە'],
   ws_handOverHelp: [
     'كل التحصيلات المعتمدة غير المسلَّمة لهذا المندوب بهذه العملة تذهب إلى قاصة المكتب بسند قبض واحد.',
     'Every approved collection of this rep in this currency not handed over yet goes into the office safe with one receipt.',
-    'هەموو کۆکراوە پەسەندکراوەکانی ئەم نوێنەرە بەم دراوە کە هێشتا ڕادەست نەکراون بە یەک سەنەدی وەرگرتن دەچنە قاسەی ئۆفیس.'
+    'هەموو کۆکراوە پەسەندکراوەکانی ئەم نوێنەرە بەم دراوە کە هێشتا ڕادەست نەکراون بە یەک سەنەدی وەرگرتن دەچنە قاسەی نووسینگە.'
   ],
   ws_toAccount: ['إلى القاصة', 'Into the safe', 'بۆ قاسە'],
   ws_amount: ['المبلغ', 'Amount', 'بڕی پارە'],
@@ -179,7 +179,7 @@ export const WHOLESALE_TEXT = {
     'Block also refuses every sale invoice with no customer; a sale at the till with no customer goes on as before.',
     'ڕێگری هەموو پسوولەیەکی فرۆشتنی بێ کڕیاریش ڕەت دەکاتەوە؛ فرۆشتنی بێ کڕیار لە خاڵی فرۆشتن وەک خۆی بەردەوام دەبێت.'
   ],
-  ws_officeCash: ['قاصة المكتب للتسليم', 'Office safe for handovers', 'قاسەی ئۆفیس بۆ ڕادەستکردن'],
+  ws_officeCash: ['قاصة المكتب للتسليم', 'Office safe for handovers', 'قاسەی نووسینگە بۆ ڕادەستکردن'],
   ws_vanShort: ['يُحمَّل نقص السيارة على', 'A van’s shortage is charged to', 'کەمیی ئۆتۆمبێل دەخرێتە سەر'],
   ws_vanShortHelp: ['اتركه فارغاً لحساب جرد المخزن، أو اختر سلف الموظفين ليتحمّله المندوب.', 'Leave empty for the stock count’s account, or pick employee advances so the rep bears it.', 'بەتاڵی بهێڵە بۆ هەژماری ژمێرانی کۆگا، یان پێشەکیی کارمەندان هەڵبژێرە تا نوێنەر بیگرێتە ئەستۆ.'],
   // what the phone app really does for a rep (apps/mobile): an order reaches the office as a quotation.
@@ -187,7 +187,7 @@ export const WHOLESALE_TEXT = {
   ws_phoneHelp: [
     'من الهاتف (تطبيق قاصة لأندرويد) يستطيع المندوب، حسب صلاحيات مستخدمه، معرفة الأسعار والمخزون، وإرسال طلبية تصل كعرض سعر. أما الخط والزيارات والتحصيلات والسيارة والتسليم للمكتب فمن هذه الصفحة.',
     'On a phone (the Qasa app for Android) a rep can, as their user’s permissions allow, see prices and stock and send an order that arrives as a quotation. The route, visits, collections, van and handovers to the office are done on this page.',
-    'لە مۆبایلەوە (ئەپی قاسە بۆ ئەندرۆید) نوێنەر دەتوانێت، بەپێی دەسەڵاتی بەکارهێنەرەکەی، نرخ و بڕی کۆگا ببینێت و داواکارییەک بنێرێت کە وەک عەرزی نرخ دەگات. ڕێڕەو، سەردان، کۆکراوەکان، ئۆتۆمبێل و ڕادەستکردن بە ئۆفیس لەم پەڕەیەوە دەکرێن.'
+    'لە مۆبایلەوە (ئەپی قاسە بۆ ئەندرۆید) نوێنەر دەتوانێت، بەپێی دەسەڵاتی بەکارهێنەرەکەی، نرخ و بڕی کۆگا ببینێت و داواکارییەک بنێرێت کە وەک عەرزی نرخ دەگات. ڕێڕەو، سەردان، کۆکراوەکان، ئۆتۆمبێل و ڕادەستکردن بە نووسینگە لەم پەڕەیەوە دەکرێن.'
   ],
   ws_saved: ['حُفظ', 'Saved', 'پاشەکەوت کرا'],
   ws_weekday0: ['الأحد', 'Sunday', 'یەکشەممە'],
@@ -215,16 +215,16 @@ export const WHOLESALE_TEXT = {
   err_ws_cash_taken: ['هذه القاصة لمندوب آخر.', 'That cash account belongs to another rep.', 'ئەو قاسەیە هی نوێنەرێکی ترە.'],
   err_ws_van_same_warehouse: ['تُحمَّل السيارة من مخزن غيرها.', 'A van is loaded from another warehouse than itself.', 'ئۆتۆمبێل لە کۆگایەکی تر باردەکرێت نەک لە خۆی.'],
   err_party_not_on_route: ['هذا المحل ليس في خطك.', 'That shop is not on your route.', 'ئەو دوکانە لە ڕێڕەوەکەتدا نییە.'],
-  err_ws_rep_cannot_approve: ['يعتمد المكتب الطلبيات، لا المندوب.', 'The office approves orders, not the rep.', 'ئۆفیس داواکاری پەسەند دەکات، نەک نوێنەر.'],
+  err_ws_rep_cannot_approve: ['يعتمد المكتب الطلبيات، لا المندوب.', 'The office approves orders, not the rep.', 'نووسینگە داواکاری پەسەند دەکات، نەک نوێنەر.'],
   err_ws_approve_own: ['من أخذ الطلبية لا يعتمدها (فصل المهام).', 'Whoever took the order doesn’t approve it (separate duties).', 'ئەوەی داواکارییەکەی وەرگرتووە پەسەندی ناکات (جیاکردنەوەی ئەرکەکان).'],
   err_ws_credit_blocked: ['الزبون متجاوز لحد الدين أو متأخر؛ يستطيع المدير تمريرها مع السبب.', 'The customer is over their credit limit or overdue; an admin may let it through with a reason.', 'کڕیار لە سنووری قەرز تێپەڕیوە یان دواکەوتووە؛ بەڕێوەبەر دەتوانێت بە هۆیەکەوە تێپەڕێنێت.'],
   err_ws_override_admin_only: ['التمرير فوق الحد للمدير فقط.', 'Only an admin may override the limit.', 'تەنها بەڕێوەبەر دەتوانێت لە سنوور تێپەڕێنێت.'],
   err_ws_deliver_from_van_only: ['يسلّم المندوب من سيارته فقط.', 'A rep delivers from their own van only.', 'نوێنەر تەنها لە ئۆتۆمبێلی خۆیەوە دەگەیەنێت.'],
-  err_ws_rep_cannot_cancel: ['الطلبية المعتمدة يلغيها المكتب.', 'The office cancels an approved order.', 'ئۆفیس داواکاری پەسەندکراو هەڵدەوەشێنێتەوە.'],
+  err_ws_rep_cannot_cancel: ['الطلبية المعتمدة يلغيها المكتب.', 'The office cancels an approved order.', 'نووسینگە داواکاری پەسەندکراو هەڵدەوەشێنێتەوە.'],
   err_ws_rep_required: ['اختر المندوب.', 'Pick the rep.', 'نوێنەر هەڵبژێرە.'],
   err_ws_rep_inactive: ['هذا المندوب موقوف.', 'That rep is inactive.', 'ئەو نوێنەرە ناچالاکە.'],
-  err_ws_office_only: ['هذه الخطوة للمكتب (من يمسك الدفاتر)، لا لموظف المبيعات.', 'This step is the office’s (those who keep the books), not sales staff’s.', 'ئەم هەنگاوە هی ئۆفیسە (ئەوانەی دەفتەرەکان ڕادەگرن)، نەک کارمەندی فرۆشتن.'],
-  err_ws_collection_handed_over: ['سُلّم هذا التحصيل للمكتب؛ ألغِ التسليم أولاً.', 'This collection was handed over to the office: take the handover back first.', 'ئەم کۆکراوەیە ڕادەستی ئۆفیس کراوە؛ سەرەتا ڕادەستکردنەکە بگەڕێنەوە.'],
+  err_ws_office_only: ['هذه الخطوة للمكتب (من يمسك الدفاتر)، لا لموظف المبيعات.', 'This step is the office’s (those who keep the books), not sales staff’s.', 'ئەم هەنگاوە هی نووسینگەیە (ئەوانەی دەفتەرەکان ڕادەگرن)، نەک کارمەندی فرۆشتن.'],
+  err_ws_collection_handed_over: ['سُلّم هذا التحصيل للمكتب؛ ألغِ التسليم أولاً.', 'This collection was handed over to the office: take the handover back first.', 'ئەم کۆکراوەیە ڕادەستی نووسینگە کراوە؛ سەرەتا ڕادەستکردنەکە بگەڕێنەوە.'],
   err_account_missing: ['لا يوجد حساب فرعي لفرق الصرف (تحت 39 أو 49).', 'There is no sub-account for the exchange difference (under 39 or 49).', 'هیچ هەژمارێکی لاوەکی بۆ جیاوازی نرخی دراو نییە (لە ژێر 39 یان 49).'],
   err_ws_rep_cannot_load: ['يحمّل أمين المخزن السيارة، لا المندوب.', 'The stock team loads the van, not the rep.', 'تیمی کۆگا ئۆتۆمبێل بار دەکات، نەک نوێنەر.'],
   err_ws_van_short_dated: [
@@ -244,7 +244,7 @@ export const WHOLESALE_TEXT = {
   ],
   err_ws_count_closed: ['أُغلق جرد هذا اليوم.', 'This day’s count is closed.', 'ژمێرانی ئەم ڕۆژە داخراوە.'],
   err_ws_rep_cannot_close_count: ['يغلق الجرد أمين المخزن، لا المندوب.', 'The stock team closes the count, not the rep.', 'تیمی کۆگا ژمێران دادەخات، نەک نوێنەر.'],
-  err_ws_handover_office_only: ['يستلم المكتب نقد المندوب.', 'The office takes the rep’s cash.', 'ئۆفیس پارەی نوێنەر وەردەگرێت.'],
+  err_ws_handover_office_only: ['يستلم المكتب نقد المندوب.', 'The office takes the rep’s cash.', 'نووسینگە پارەی نوێنەر وەردەگرێت.'],
   err_ws_nothing_to_hand_over: ['لا تحصيلات معتمدة غير مسلَّمة بهذه العملة.', 'No approved collections in this currency are waiting to be handed over.', 'هیچ کۆکراوەیەکی پەسەندکراو بەم دراوە چاوەڕێی ڕادەستکردن نییە.'],
   err_ws_weekday_invalid: ['يوم غير صحيح.', 'Not a day of the week.', 'ڕۆژێکی هەفتە نییە.'],
   err_ws_stop_twice: ['المحل مكرر في خط اليوم.', 'A shop is twice on the day’s route.', 'دوکانێک دووجار لە ڕێڕەوی ڕۆژدایە.'],

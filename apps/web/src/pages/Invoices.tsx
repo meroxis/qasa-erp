@@ -30,6 +30,7 @@ import { mayPostInvoice, printedOk, rememberChoice, rememberedChoice, runSaveFlo
 import { creditPartyNote, partyAskedAfter } from './pos-logic.ts';
 import { baseQty, factorOf, holdsText, salePriceFor, unitChoices, unitLabel, type LineUnit } from '../industry/units.ts';
 import { BatchInFields, BatchPick, useExpiredConfirm } from '../industry/BatchFields.tsx';
+import { askForLines } from '../industry/controlled-ask.ts';
 import { askControlledOnOpen, RxTick, useControlledBefore, useControlledPrompt, usePharmacyOn, useRxItems } from '../industry/PharmacyPrompts.tsx';
 import { invoiceRows } from '../industry/bonus-api.ts';
 import { QuickVoucherButton } from '../industry/QuickVoucher.tsx';
@@ -129,24 +130,10 @@ function atRows(error: unknown, rowOfLine: readonly number[]): unknown {
 // a sale whose question about its controlled medicines was closed: not posted, and no error either
 const NOT_POSTED = new Error('not posted');
 
-/**
- * 2.1: asks who a sale's controlled medicines go to, before it is posted, from the lines of the sale as saved: their
- * numbers are the ones the server keeps the answers under. A paid line and its bonus are asked about once, and both get
- * the answer. `rxSeen`: the lines whose "prescription seen" box was ticked in the editor. Null: do not post.
- */
-async function askControlled(v: Pick<InvoiceView, 'lines' | 'partyId' | 'partyLicenceNo'>, ask: ReturnType<typeof useControlledBefore>['ask'], rxSeen: ReadonlySet<number> = new Set()): Promise<ControlledAtPost[] | null> {
-  // (the pairs the server makes: core/bonus.ts, whatever is written on the free line)
-  const rows = pairBonus(v.lines.map((l) => ({ lineNo: l.lineNo, itemId: l.itemId, itemName: l.itemName, unitPrice: l.unitPrice, qtyMilli: l.qtyMilli, unit: l.lineUnit })));
-  const answers = await ask({
-    lines: rows.map((r) => (r.paid ?? r.free)!).map((l) => ({ lineNo: l.lineNo, itemId: l.itemId, itemName: l.itemName, ...(rxSeen.has(l.lineNo) ? { rxSeen: true } : {}) })),
-    partyLicenceNo: v.partyLicenceNo ?? null, buyer: v.partyId
-  });
-  if (!answers) return null;
-  return [...answers, ...rows.flatMap(({ paid, free }) => {
-    const same = paid && free ? answers.find((a) => a.lineNo === paid.lineNo) : undefined;
-    return same && !answers.some((a) => a.lineNo === free!.lineNo) ? [{ ...same, lineNo: free!.lineNo }] : [];
-  })];
-}
+/** The question about a sale's controlled medicines (controlled-ask.ts), from the lines of the sale as saved: their numbers are the ones the server keeps the answers under. */
+const askControlled = (v: Pick<InvoiceView, 'lines' | 'partyId' | 'partyLicenceNo'>, ask: ReturnType<typeof useControlledBefore>['ask'], rxSeen?: ReadonlySet<number>): Promise<ControlledAtPost[] | null> => askForLines({
+  lines: v.lines.map((l) => ({ lineNo: l.lineNo, itemId: l.itemId, itemName: l.itemName, unitPrice: l.unitPrice, qtyMilli: l.qtyMilli, unit: l.lineUnit })), partyLicenceNo: v.partyLicenceNo ?? null, buyer: v.partyId
+}, ask, rxSeen);
 
 /** What the company's rule finds wrong with a customer's licence on a day (it counts through its last day), as their card has it. */
 export function licenceNote(policy: LicencePolicy, card: { licenceNo?: string | null | undefined; licenceExpiry?: string | null | undefined }, date: string): 'missing' | 'ended' | null {

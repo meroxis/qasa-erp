@@ -194,8 +194,9 @@ const ANSWER_HOLDS_MS = 2 * 60_000;
  * `refresh`: reads the list again (a sale the server refused for want of a patient the screen did not ask for).
  * `refused`: the server refused the sale for another reason, and it stays on the screen: the next question for the same
  * buyer opens with what was typed. In this screen's memory only, and dropped by that question, or by `forget`.
+ * `early` false: the list is read when a sale is posted, not when the screen opens (a page of many orders).
  */
-export function useControlledBefore(): {
+export function useControlledBefore(early = true): {
   dialog: ReactNode; ask(sale: ControlledSale): Promise<ControlledAtPost[] | null>; refresh(): void; refused(): void; forget(): void;
 } {
   const on = usePharmacyOn();
@@ -212,7 +213,7 @@ export function useControlledBefore(): {
     }
     return k.loading;
   }, []);
-  useEffect(() => { if (on) void load(); }, [on, load]);
+  useEffect(() => { if (on && early) void load(); }, [on, early, load]);
   // a question left open when the screen goes away is closed: its sale is not posted
   useEffect(() => () => { answer.current?.(null); answer.current = null; }, []);
   const finish = (records: ControlledAtPost[] | null) => {

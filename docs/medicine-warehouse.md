@@ -15,7 +15,7 @@ law, or how a medicine is used.
 | Medicine cards, the controlled log and register, the controlled rule | Industry → Pharmacy | `pro/src/pharmacy` |
 | Near expiry, expired, batch stock, Hold and Release | Inventory → Expiry & batches (every company) | `packages/server/src/batches.ts` |
 | Batch recall | Inventory → Batch recall (medicine warehouses, pharmacies and wholesale) | `packages/server/src/batch-recall.ts` |
-| Bonus and Supplier prices | Accounting → Management reports | `packages/server/src/bonus-reports.ts` |
+| Bonus and Supplier prices | Reports → Management reports | `packages/server/src/bonus-reports.ts` |
 
 A sample company for trying it: the browser demo opened with `?medicine` (`seedMedicineWarehouseDemo` in
 `packages/server/src/demo-samples.ts`).
@@ -91,9 +91,10 @@ One batch: where it is, who bought it and where it came from (`GET /api/batches/
 ## Controlled medicines
 
 - **The mark** is on the medicine's card, and the generic name is required with it. It works with the pharmacy feature.
-- **Who it goes to is asked before the sale is posted**, at the till and on the sale invoice: the patient, who prescribed
-  it, the prescription's number and "prescription seen". A customer with a licence number on their card is not asked: that
-  number is kept with the sale. A free quantity takes the record of the line it goes with.
+- **Who it goes to is asked before the sale is posted**, at the till, on the sale invoice, and when a wholesale order or a
+  shop's delivery order is delivered (each posts a sale; `controlled` on both requests, by the order's own line): the
+  patient, who prescribed it, the prescription's number and "prescription seen". A customer with a licence number on
+  their card is not asked: that number is kept with the sale. A free quantity takes the record of the line it goes with.
 - **The rule** (Pharmacy → controlled medicines, an admin; `controlled_policy`): **warn** (as it is until changed) lets
   the sale go with "Later", and the line shows as **Missing** in the log until it is recorded; **block** does not post
   the sale (`ph_patient_required`). A sale made while the till was cut off is booked under both, and shows as Missing.

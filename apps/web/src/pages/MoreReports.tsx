@@ -35,7 +35,7 @@ const qty = (i18n: I18n, milli: number) => i18n.qty(milli);
 export function MoreReports({ tab: asked = 'sales-items' }: { tab?: ReportTab }) {
   const i18n = useI18n();
   const { t } = i18n;
-  usePageNav({ key: 'br_reports', group: 'gAccounting' });
+  usePageNav({ key: 'br_reports', group: 'gReports' });
   // 1.4: cost and profit are not sent to someone who may not read the books (a cashier): no profit report, no stock
   // valuation, no ageing of what the company owes its suppliers (the server refuses it), and the sales reports
   // without their cost, profit and margin columns

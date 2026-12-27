@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BUSINESS_FEATURE, BUSINESS_TYPES, PLANS } from '@qasa/core';
 import { api, ApiError } from '../api.ts';
-import { DataContext, errorMessages } from '../components.tsx';
+import { DataContext, ErrorBox, errorMessages, SearchCombo } from '../components.tsx';
 import { I18nContext, isKey, makeI18n } from '../i18n.ts';
 import { NAV } from '../nav.ts';
 import { WHOLESALE_TEXT } from '../i18n/wholesale.ts';
@@ -16,7 +17,7 @@ import {
 
 // There is no browser here. A window is either rendered to plain markup, or worked by hand: while `hand.on` the hooks
 // keep their state between two calls of the component, and its buttons are found in the tree it returns.
-const hand = vi.hoisted(() => ({ on: false, at: 0, state: [] as unknown[], contexts: new Map<unknown, unknown>(), data: {} as Record<string, unknown> }));
+const hand = vi.hoisted(() => ({ on: false, at: 0, state: [] as unknown[], contexts: new Map<unknown, unknown>(), data: {} as Record<string, unknown>, errors: {} as Record<string, unknown> }));
 vi.mock('react', async (original) => {
   const real = await original<typeof import('react')>();
   const value = (v: unknown, was?: unknown) => (typeof v === 'function' ? (v as (was: unknown) => unknown)(was) : v);
@@ -30,6 +31,12 @@ vi.mock('react', async (original) => {
     },
     useEffect: (run: () => void, deps?: unknown[]) => { if (hand.on) run(); else real.useEffect(run, deps); },
     useMemo: (make: () => unknown, deps: unknown[]) => (hand.on ? make() : real.useMemo(make, deps)),
+    useRef: (first: unknown) => {
+      if (!hand.on) return real.useRef(first);
+      const i = hand.at++;
+      if (!(i in hand.state)) hand.state[i] = { current: first };
+      return hand.state[i];
+    },
     useContext: (c: never) => (hand.on ? hand.contexts.get(c) : real.useContext(c))
   };
 });
@@ -37,7 +44,16 @@ vi.mock('../components.tsx', async (original) => ({
   ...(await original<typeof import('../components.tsx')>()),
   useToast: () => () => {},
   // what a page loads, by the name of the call ("items", "parties", …)
-  useLoad: (load: () => unknown) => ({ data: Object.entries(hand.data).find(([call]) => String(load).includes(`.${call}(`))?.[1] ?? null, error: null, loading: false, reload: () => {} })
+  useLoad: (load: () => unknown) => ({ data: Object.entries(hand.data).find(([call]) => String(load).includes(`.${call}(`))?.[1] ?? null, error: Object.entries(hand.errors).find(([call]) => String(load).includes(`.${call}(`))?.[1] ?? null, loading: false, reload: () => {} })
+}));
+
+// who a controlled medicine goes to: what a delivery asked about, and what was answered (null: the question was closed)
+const controlled = vi.hoisted(() => ({ asked: [] as { lines: { lineNo: number; itemId: string }[]; buyer: string | null; partyLicenceNo: string | null }[], answer: [] as { lineNo: number; patient: string }[] | null, refused: 0, forgotten: 0 }));
+vi.mock('../industry/PharmacyPrompts.tsx', async (original) => ({
+  ...(await original<typeof import('../industry/PharmacyPrompts.tsx')>()),
+  useControlledBefore: () => ({
+    dialog: null, ask: async (sale: (typeof controlled.asked)[number]) => { controlled.asked.push(sale); return controlled.answer; }, refresh: () => {}, refused: () => { controlled.refused++; }, forget: () => { controlled.forgotten++; }
+  })
 }));
 
 const LANGS = ['ar', 'en', 'ku'] as const;
@@ -82,6 +98,8 @@ const tea = { id: 'tea', code: 'TEA', name: name('Tea'), unit: 'box', units: [],
 beforeEach(() => {
   hand.on = false;
   hand.data = {};
+  hand.errors = {};
+  Object.assign(controlled, { asked: [], answer: [], refused: 0, forgotten: 0 });
   vi.restoreAllMocks();
 });
 
@@ -175,6 +193,39 @@ describe('a quantity given free with a line (2.1)', () => {
     expect(box().props.value).toBe(3_000);
     await form.press('Save');
     expect(saved.mock.calls[0]![1].lines).toEqual([{ itemId: 'med', qtyMilli: 10_000, unitPrice: 4_000 }, { itemId: 'med', qtyMilli: 3_000, unitPrice: 0 }]);
+  });
+});
+
+describe('the shops and items to choose from', () => {
+  const shop = { id: 'shop', code: '1', name: 'Shop B', phone: '07501234567' };
+  const pickers = (node: { part(type: unknown): Node[] }) => node.part(SearchCombo).map((n) => n.props.options as { id: string; search?: string }[]);
+
+  // until 2.1 the forms asked for `active=1`, which the server refuses, and showed an empty list without a word
+  it('asks for them in the words the server takes', () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => { asked.push(String(url)); return new Promise(() => {}); });
+    void api.parties({ type: 'customer', active: 'true' });
+    void api.items({ active: 'true' });
+    vi.unstubAllGlobals();
+    expect(asked.map((u) => new URL(u, 'http://x').searchParams.get('active'))).toEqual(['true', 'true']);
+    const source = readFileSync(new URL('./Wholesale.tsx', import.meta.url), 'utf8');
+    expect(source).not.toMatch(/active: '1'/);
+  });
+
+  it('finds a shop by its phone and an item by its barcode or its name in any language', () => {
+    hand.data = { items: [{ ...med, name: { ar: 'دواء', en: 'Medicine', ku: 'دەرمان' }, barcode: '6291041500213' }], parties: [shop], warehouses: [] };
+    const [shops, items] = pickers(open(OrderForm, { reps: [], licencePolicy: 'off', onClose: () => {} }));
+    expect(shops![0]).toMatchObject({ id: 'shop', search: '07501234567' });
+    expect(items![0]).toMatchObject({ id: 'med', search: 'دواء Medicine دەرمان 6291041500213' });
+    const [loaded] = pickers(open(VanMoveForm, { rep: { id: 'raz', name: 'Raz', warehouseId: 'van', loadWarehouseId: 'main' } as RepView, direction: 'load', date: '2026-11-20', onClose: () => {} }));
+    expect(loaded![0]).toMatchObject({ id: 'med', search: 'دواء Medicine دەرمان 6291041500213' });
+  });
+
+  it('says so in the form when they could not be read', () => {
+    hand.errors = { parties: new ApiError(400, 'validation', null) };
+    expect(open(OrderForm, { reps: [], licencePolicy: 'off', onClose: () => {} }).part(ErrorBox).map((n) => n.props.error)).toEqual([hand.errors.parties]);
+    hand.errors = { items: new ApiError(500, 'internal', null) };
+    expect(open(VanMoveForm, { rep: { id: 'raz', name: 'Raz', warehouseId: 'van', loadWarehouseId: 'main' } as RepView, direction: 'load', date: '2026-11-20', onClose: () => {} }).part(ErrorBox).map((n) => n.props.error)).toEqual([hand.errors.items]);
   });
 });
 
@@ -280,7 +331,7 @@ describe('the batches of a delivery (2.1)', () => {
     const sent = vi.spyOn(wholesaleApi, 'deliver').mockResolvedValue(order({}));
     const plain = open(OrderActions, { order: order({ lines: [lines[1]!] }), onDone: () => {} });
     await plain.press('Deliver and invoice');
-    expect(sent.mock.calls).toEqual([['o1', undefined, []]]);
+    expect(sent.mock.calls).toEqual([['o1', undefined, [], []]]);
 
     const done = vi.fn();
     const actions = open(OrderActions, { order: order({ lines }), onDone: done });
@@ -297,10 +348,32 @@ describe('the batches of a delivery (2.1)', () => {
     (actions.see().find((n) => n.type === 'input')!.props.onChange as (e: object) => void)({ target: { value: 'Owner said yes' } });
     await actions.press('Override as admin');
     expect(sent.mock.calls.slice(1)).toEqual([
-      ['o1', undefined, [{ lineNo: 1, picks: [{ batchId: 'a', qtyMilli: 10_000 }] }]], ['o1', { reason: 'Owner said yes' }, [{ lineNo: 1, picks: [{ batchId: 'a', qtyMilli: 10_000 }] }]]
+      ['o1', undefined, [{ lineNo: 1, picks: [{ batchId: 'a', qtyMilli: 10_000 }] }], []], ['o1', { reason: 'Owner said yes' }, [{ lineNo: 1, picks: [{ batchId: 'a', qtyMilli: 10_000 }] }], []]
     ]);
     expect(done).toHaveBeenCalledTimes(1);
     expect(window()).toBeUndefined();
+  });
+
+  it('asks who a controlled medicine goes to before it delivers, once for a line and its bonus, and sends the answer again with an override', async () => {
+    const plain = [line({ trackBatches: false }), line({ lineNo: 2, trackBatches: false, qtyMilli: 2_000, unitPrice: 0, amount: 0 }), line({ lineNo: 3, itemId: 'tea', trackBatches: false })];
+    const sent = vi.spyOn(wholesaleApi, 'deliver').mockResolvedValue(order({}));
+    const actions = open(OrderActions, { order: order({ lines: plain }), onDone: () => {} });
+    // closed without an answer: nothing is delivered
+    controlled.answer = null;
+    await actions.press('Deliver and invoice');
+    expect(controlled.asked).toEqual([{ lines: [{ lineNo: 1, itemId: 'med', itemName: name('Medicine') }, { lineNo: 3, itemId: 'tea', itemName: name('Medicine') }], buyer: 'shop', partyLicenceNo: null }]);
+    expect(sent).not.toHaveBeenCalled();
+    // answered: the bonus line has the same answer, and an admin's override sends it without asking again
+    controlled.answer = [{ lineNo: 1, patient: 'Las' }];
+    sent.mockRejectedValueOnce(new ApiError(409, 'ws_credit_blocked', null));
+    await actions.press('Deliver and invoice');
+    expect(controlled.refused).toBe(1);
+    actions.see();
+    (actions.see().find((n) => n.type === 'input')!.props.onChange as (e: object) => void)({ target: { value: 'Owner said yes' } });
+    await actions.press('Override as admin');
+    const records = [{ lineNo: 1, patient: 'Las' }, { lineNo: 2, patient: 'Las' }];
+    expect(sent.mock.calls).toEqual([['o1', undefined, [], records], ['o1', { reason: 'Owner said yes' }, [], records]]);
+    expect([controlled.asked.length, controlled.forgotten]).toEqual([2, 1]);
   });
 
   it('lists the lines whose item keeps batches, never offers one on hold, and waits until a split adds up', () => {

@@ -994,7 +994,7 @@ export const api = {
   removeLicense: () => request<PlanStatus>('DELETE', '/api/plan/license'),
   startTrial: () => request<PlanStatus>('POST', '/api/plan/trial', {}),
 
-  parties: (f: { type?: PartyType; q?: string; active?: string } = {}, options: SendOptions = {}) => request<PartyView[]>('GET', '/api/parties' + qs(f), undefined, options),
+  parties: (f: { type?: PartyType; q?: string; active?: 'true' | 'false' } = {}, options: SendOptions = {}) => request<PartyView[]>('GET', '/api/parties' + qs(f), undefined, options),
   party: (id: string) => request<PartyView>('GET', `/api/parties/${id}`),
   /** options: the idempotency key of a quick add that may be sent again after an answer that was lost */
   createParty: (type: PartyType, input: PartyInput, options: SendOptions = {}) => request<PartyView>('POST', '/api/parties', { type, ...input }, options),
@@ -1005,7 +1005,7 @@ export const api = {
   warehouses: () => request<WarehouseView[]>('GET', '/api/warehouses'),
   createWarehouse: (input: { code: string; name: Names }) => request<WarehouseView>('POST', '/api/warehouses', input),
   updateWarehouse: (id: string, input: { name: Names; active?: boolean }) => request<WarehouseView>('PUT', `/api/warehouses/${id}`, input),
-  items: (f: { q?: string; warehouseId?: string; active?: string; categoryId?: string; brandId?: string; removed?: 'true' } = {}, options: SendOptions = {}) => request<ItemView[]>('GET', '/api/items' + qs(f), undefined, options),
+  items: (f: { q?: string; warehouseId?: string; active?: 'true' | 'false'; categoryId?: string; brandId?: string; removed?: 'true' } = {}, options: SendOptions = {}) => request<ItemView[]>('GET', '/api/items' + qs(f), undefined, options),
   /** Some items by id (up to 500): a document's lines, without the whole list. */
   itemsByIds: (ids: readonly string[]) => (ids.length ? request<ItemView[]>('GET', '/api/items' + qs({ ids: ids.join(',') })) : Promise.resolve([] as ItemView[])),
   /** A scanned barcode: the item, and the unit when it is one of the item's units' barcodes (null: its own, the base unit). */

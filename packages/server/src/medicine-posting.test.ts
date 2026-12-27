@@ -271,6 +271,42 @@ describe('controlled medicines when a sale is posted', () => {
     expect(alone.json().details).toEqual([expect.objectContaining({ code: 'ph_patient_required', line: 2 })]);
   });
 
+  it('a wholesale order is delivered with the record of its own lines, also when a line comes from two batches', async () => {
+    await rules({ controlledPolicy: 'block' });
+    await buy(ctrl, 5_000, 'T2', '2098-01-31');
+    const batches = db.prepare('SELECT id FROM item_batches WHERE item_id = ? ORDER BY number').all(ctrl).map((b) => (b as { id: string }).id);
+    const order = await ok('POST', '/api/wholesale/orders', {
+      partyId: await customer('Raz'), date: '2026-10-05', currency: 'IQD', rateX100: 100, warehouseId, lines: [box(ctrl, 6), box(plain), box(ctrl, 1, 0)]
+    });
+    await ok('POST', `/api/wholesale/orders/${order.id}/approve`);
+    const picks = [{ lineNo: 1, picks: [{ batchId: batches[0], qtyMilli: 4_000 }, { batchId: batches[1], qtyMilli: 2_000 }] }];
+    // nobody named: refused, by the order's own line, and nothing is written
+    const refused = await call('POST', `/api/wholesale/orders/${order.id}/deliver`, { batches: picks });
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(refused.json().details[0]).toMatchObject({ code: 'ph_patient_required', line: 1, itemId: ctrl });
+    expect(logRows()).toEqual([]);
+    expect((await call('POST', `/api/wholesale/orders/${order.id}/deliver`, { controlled: [{ lineNo: 1, patient: 'x'.repeat(5_000) }] })).statusCode).toBe(400);
+
+    const done = await ok('POST', `/api/wholesale/orders/${order.id}/deliver`, { batches: picks, controlled: [{ lineNo: 1, ...record }, { lineNo: 3, patient: 'Mer' }] });
+    // the order's line 1 is lines 1 and 2 of the invoice, its line 3 is line 4
+    expect(logRows().map((r) => [r.invoice_id, r.line_no, r.patient])).toEqual([[done.invoiceId, 1, 'Las'], [done.invoiceId, 2, 'Las'], [done.invoiceId, 4, 'Mer']]);
+  });
+
+  it('a shop’s delivery order is delivered with the record of its lines', async () => {
+    await rules({ controlledPolicy: 'block' });
+    await ok('POST', '/api/accounts', { parentCode: '181', code: '1812', name: { ar: 'Raz', en: 'Raz', ku: 'Raz' } });
+    const driverId = (await ok('POST', '/api/delivery/drivers', { name: 'Raz', phone: '07701112233', cashAccount: '1812' })).id as string;
+    const order = await ok('POST', '/api/delivery/orders', { customerName: 'Las', phone: '07501112233', address: 'Erbil', warehouseId, payment: 'cod', fee: 1_000, lines: [box(plain), box(ctrl)] });
+    await ok('POST', `/api/delivery/orders/${order.id}/status`, { status: 'out', driverId });
+    const deliver = (extra: object = {}) => call('POST', `/api/delivery/orders/${order.id}/status`, { status: 'delivered', ...extra });
+    const refused = await deliver();
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(refused.json().details[0]).toMatchObject({ code: 'ph_patient_required', line: 2, itemId: ctrl });
+    const done = await deliver({ controlled: [{ lineNo: 2, ...record }] });
+    expect(done.statusCode, done.body).toBe(200);
+    expect(logRows()).toEqual([expect.objectContaining({ invoice_id: done.json().invoiceId, line_no: 2, patient: 'Las', prescriber: 'Raz', rx_seen: 1 })]);
+  });
+
   it('never asks a company whose plan has no pharmacy pack, whatever marks its items kept', async () => {
     await rules({ controlledPolicy: 'block' });
     writeSetting(db, 'trial_started', '2020-01-01');

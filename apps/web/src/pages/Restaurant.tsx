@@ -85,6 +85,8 @@ function OtherOrder({ order: o, now }: { order: OrderSummary; now: number }) {
   );
 }
 
+/** An area kept for families says so beside its name, unless the name itself is those words. */
+const areaIsFamily = (i18n: I18n, a: Pick<AreaView, 'name' | 'family'>): boolean => a.family && i18n.name(a.name).trim() !== i18n.t('rs_family');
 const orderPlace = (t: I18n['t'], o: Pick<OrderSummary, 'tableName' | 'kind'>): string => (o.tableName ? t('rs_table', { t: o.tableName }) : o.kind === 'delivery' ? t('rs_delivery') : t('rs_takeaway'));
 
 /**
@@ -152,7 +154,7 @@ function Room({ who }: { who: RestaurantPeople }) {
             <button type="button" role="tab" aria-selected={area === 'all'} className="btn" onClick={() => setArea('all')}>{t('rs_all')}</button>
             {areas.map((a) => (
               <button key={a.id} type="button" role="tab" aria-selected={area === a.id} className="btn" onClick={() => setArea(a.id)}>
-                {i18n.name(a.name)}{a.family && <span className="chip info small" style={{ marginInlineStart: 6 }}>{t('rs_family')}</span>}
+                {i18n.name(a.name)}{areaIsFamily(i18n, a) && <span className="chip info small" style={{ marginInlineStart: 6 }}>{t('rs_family')}</span>}
               </button>
             ))}
           </div>
@@ -172,7 +174,7 @@ function Room({ who }: { who: RestaurantPeople }) {
             {areas.length === 0 && (who.admin && data.available && data.rooms === 0 ? <QuickRoom onDone={() => floor.reload()} /> : <EmptyState icon="cup" title={t('rs_noRoom')} text={t('rs_noRoomAsk')} />)}
             {shown.map((a) => (
               <section key={a.id} className="stack" style={{ gap: 8 }} aria-label={i18n.name(a.name)}>
-                {areas.length > 1 && area === 'all' && <h3 style={{ margin: 0 }}>{i18n.name(a.name)}{a.family && <span className="chip info small" style={{ marginInlineStart: 8 }}>{t('rs_family')}</span>}</h3>}
+                {areas.length > 1 && area === 'all' && <h3 style={{ margin: 0 }}>{i18n.name(a.name)}{areaIsFamily(i18n, a) && <span className="chip info small" style={{ marginInlineStart: 8 }}>{t('rs_family')}</span>}</h3>}
                 <div className="rs-tables">
                   {a.tables.map((tb) => (
                     <TableTile key={tb.id} table={tb} order={tb.order} now={now}
@@ -846,7 +848,7 @@ export function BillContent({ order, people, sums, at = new Date() }: { order: O
         ))}
         {rounding !== 0 && <div className="pos-r-row small"><span>{t('tu_rounding')}</span><span className="num">{rounding > 0 ? '+' : '−'}{i18n.money(Math.abs(rounding), 'IQD')}</span></div>}
         <div className="pos-r-row pos-r-total"><span>{t('rs_total')}</span><span className="num">{i18n.money(sums.cash, 'IQD')}</span></div>
-        {people > 1 && shares.length > 0 && <div className="pos-r-row"><span>{t('rs_splitEvenly')} {i18n.int(people)}</span><span className="num">{i18n.money(shares[0]!, 'IQD')}</span></div>}
+        {people > 1 && shares.length > 0 && <div className="pos-r-row"><span>{t('rs_eachOf', { p: i18n.int(people) })}</span><span className="num">{i18n.money(shares[0]!, 'IQD')}</span></div>}
         <div className="pos-r-sep" />
         <div className="pos-r-center small">{t('rs_billNotReceipt')}</div>
         <RollFoot />

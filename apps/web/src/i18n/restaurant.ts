@@ -149,6 +149,8 @@ export const RESTAURANT_TEXT = {
   rs_printBill: ['طباعة الحساب', 'Print the bill', 'چاپکردنی حیساب'],
   rs_billLang: ['لغة الحساب', 'Bill language', 'زمانی حیساب'],
   rs_splitEvenly: ['يُقسم بالتساوي على', 'Shared evenly by', 'بەیەکسانی دابەش دەکرێت بەسەر'],
+  // on the narrow printed bill, before the amount
+  rs_eachOf: ['لكل شخص من {p}', 'Each of {p} pays', 'هەر کەسێک لە {p}'],
   rs_eachPays: ['يدفع كل شخص {a}', 'Each pays {a}', 'هەر کەسێک {a} دەدات'],
   rs_pay: ['دفع', 'Pay', 'پارەدان'],
   rs_payAll: ['دفع الكل', 'Pay all', 'پارەدانی هەمووی'],

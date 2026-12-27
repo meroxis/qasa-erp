@@ -15,7 +15,7 @@ import { createInvoice, postInvoice, withUnits } from './invoices.ts';
 import { createStockDoc, postStockDoc } from './stock-docs.ts';
 import { createAdjustment } from './adjustments.ts';
 import { batchMovesOf, batchSettings } from './batches.ts';
-import { checkCustomerLicence, customerLicence, type CustomerLicence } from './medicine-rules.ts';
+import { checkCustomerLicence, controlledAtPostSchema, customerLicence, type ControlledAtPost, type CustomerLicence } from './medicine-rules.ts';
 import { withItems } from './line-items.ts';
 import { aging } from './brief.ts';
 import { seesBooks, type Actor } from './auth.ts';
@@ -580,8 +580,14 @@ function inOrderLines<T>(orderLines: readonly number[], run: () => T): T {
  * The customer is checked again (things change between approval and the van): what was approved over a warning or by an
  * admin's override is let through the invoice's own limit check; something new that blocks needs an admin's override now.
  * `batches` (2.1): the batches chosen for a line; posting checks them (another item's, too little in one, one on hold).
+ * `controlled` (2.1): who each controlled medicine goes to, by the order's own line; a line that came from two batches is
+ * two lines of the invoice, and the register names the same person for both.
  */
-export function deliverOrder(db: Db, id: string, input: { date?: string | undefined; override?: Override | undefined; batches?: readonly LineBatches[] | undefined }, actor: Actor): OrderView {
+export function deliverOrder(
+  db: Db, id: string,
+  input: { date?: string | undefined; override?: Override | undefined; batches?: readonly LineBatches[] | undefined; controlled?: readonly ControlledAtPost[] | undefined },
+  actor: Actor
+): OrderView {
   requirePlan(db);
   const row = orderFor(db, id, actor);
   if (row.status !== 'approved') throw conflict('action_not_allowed', { status: row.status, action: 'deliver' });
@@ -602,7 +608,8 @@ export function deliverOrder(db: Db, id: string, input: { date?: string | undefi
         kind: 'sale', date, partyId: row.party_id, warehouseId: row.warehouse_id, currency: row.currency, rateX100: Number(row.rate_x100), payment: 'credit', discount: 0,
         notes: row.number, lines
       } as Parameters<typeof createInvoice>[1], actor.name);
-      return postInvoice(db, draft.id, actor.name, { overLimit: check !== 'ok' });
+      const records = (input.controlled ?? []).flatMap((r) => orderLines.flatMap((line, i) => (line === r.lineNo ? [{ ...r, lineNo: i + 1 }] : [])));
+      return postInvoice(db, draft.id, actor.name, { overLimit: check !== 'ok', ...(records.length ? { controlled: records } : {}) });
     });
     const res = db.prepare(`UPDATE ws_orders SET status = 'delivered', invoice_id = ?, limit_check = ?, override_by = COALESCE(?, override_by),
                               override_reason = COALESCE(?, override_reason), updated_at = ? WHERE id = ? AND status = 'approved'`)
@@ -1131,7 +1138,8 @@ const orderBody = z.object({
 }).strict();
 const deliverBody = z.object({
   date: isoDate.optional(), override: override.optional(),
-  batches: z.array(z.object({ lineNo: z.number().int().min(1).max(300), picks: z.array(z.object({ batchId: id, qtyMilli: qty }).strict()).min(1).max(20) }).strict()).max(300).optional()
+  batches: z.array(z.object({ lineNo: z.number().int().min(1).max(300), picks: z.array(z.object({ batchId: id, qtyMilli: qty }).strict()).min(1).max(20) }).strict()).max(300).optional(),
+  controlled: controlledAtPostSchema.optional()
 }).strict();
 const repBody = z.object({ userId: id, name: z.string().min(1).max(100), warehouseId: id, loadWarehouseId: id, cashAccount: account, active: z.boolean().optional() }).strict();
 

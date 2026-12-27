@@ -200,23 +200,23 @@ export function KitchenSetup({ onClose }: { onClose(): void }) {
     <Modal title={t('rs_kitchenSettings')} onClose={onClose}>
       {!draft ? null : (
         <div className="stack">
-          <fieldset className="stack" style={{ gap: 6 }}>
-            <legend>{t('rs_ticketsHow')}</legend>
+          <fieldset className="card pad stack" style={{ gap: 8 }}>
+            <legend><strong>{t('rs_ticketsHow')}</strong></legend>
             {(['print', 'screen'] as RsTicketMode[]).map((m) => (
-              <label key={m} className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+              <label key={m} className="row" style={{ gap: 8, alignItems: 'flex-start', flexWrap: 'nowrap' }}>
                 <input type="radio" name="rs-tickets" checked={draft.tickets === m} onChange={() => setDraft({ ...draft, tickets: m })} />
                 <span><strong>{t(`rs_tickets_${m}` as Key)}</strong><br /><span className="muted small">{t(`rs_tickets_${m}_help` as Key)}</span></span>
               </label>
             ))}
             {draft.tickets === 'print' && (
-              <label className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+              <label className="row" style={{ gap: 8, alignItems: 'flex-start', flexWrap: 'nowrap' }}>
                 <input type="checkbox" checked={phonesOn} disabled={!mine.data} onChange={(e) => setPhones(e.target.checked)} />
                 <span><strong>{t('rs_phonesHere')}</strong><br /><span className="muted small">{t('rs_phonesHereHelp')}{mine.data && mine.data.others > 0 ? ` ${t('rs_phonesOthers', { n: i18n.int(mine.data.others) })}` : ''}</span></span>
               </label>
             )}
           </fieldset>
-          <fieldset className="stack" style={{ gap: 6 }}>
-            <legend>{t('rs_stationsTitle')}</legend>
+          <fieldset className="card pad stack" style={{ gap: 8 }}>
+            <legend><strong>{t('rs_stationsTitle')}</strong></legend>
             <p className="muted small" style={{ margin: 0 }}>{t('rs_stationsHelp')}</p>
             {(cats.data ?? []).length === 0 ? <p className="muted small">{t('rs_noCategories')}</p> : (
               <table className="table">
