@@ -431,7 +431,7 @@ out on one day, and nothing before it: no beta, no tag, no Store package, no web
    MariaDB server.
 2. **The phone app 1.3.0** (versionCode 7: counting a shelf at a time, the waiter's tables, batches on an invoice's PDF),
    built as the phone app's README says. Put its SHA-256 and size in `PHONE_APP` (`apps/web/src/pages/Settings.tsx`) and on
-   the website's /phone/ pages. Phones on 1.2 keep working without the new features.
+   the website's /phone/ pages. Phones on 1.1 keep working without the new features (1.2.0 was never released).
 3. **The portal, then the website's legal pages** go first when their texts changed: `Legal::VERSION` in the portal is the
    website's `LEGAL_UPDATED`.
 4. **GitHub:** push `v2.1.0` on Pro's `main` first, then on the app's. The Store's "What's new" is in `store-listing.json`.
