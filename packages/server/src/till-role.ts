@@ -16,8 +16,11 @@ import type { ApiExtension } from './routes.ts';
  *
  * Asked about: active users who sell (the sales role) without the Point of sale role, who may sign in under the plan,
  * and who really worked at the till not long ago. Not asked about: a user an admin has saved since they last did (in
- * Users the role is there to be ticked: that was the admin's answer), and one an admin left without it here. Nothing
- * is asked while sign-in is off (then every PC is the owner) or when the company does not use the till.
+ * Users the role is there to be ticked: that was the admin's answer), and one an admin left without it here. A save in
+ * Users made while the app was still 1.5.1 or older answered nothing, as the role was not there to be ticked, and the
+ * log writes it just the same: so a save counts only from the first time anybody here was given one of the roles 1.5.2
+ * and 2.0 brought (firstTillRole). Nothing is asked while sign-in is off (then every PC is the owner) or when the
+ * company does not use the till.
  */
 
 /** The users an admin left without the till here: a list of user ids, with the company, so it holds on every PC. */
@@ -52,6 +55,17 @@ function lastShifts(db: Db): { of: Map<string, { shiftId: string; at: string }>;
   return { of, newest };
 }
 
+/**
+ * When a user was first saved with the Point of sale or the Supervisor role, which 1.5.1 and older don't have: from then
+ * on this company surely had the version whose Users page shows them. Empty: nobody ever was. (The roles come after the
+ * user name in the log's details, so a user called "pos" is not taken for the role.)
+ */
+function firstTillRole(db: Db): string {
+  const row = db.prepare(`SELECT MIN(at) AS at FROM audit_log WHERE entity = 'user' AND action IN ('create', 'update')
+                          AND (details LIKE ? OR details LIKE ?)`).get('%"roles":[%"pos"%', '%"roles":[%"supervisor"%') as { at: string | null } | undefined;
+  return row?.at ?? '';
+}
+
 /** The users to ask about, with what the Users page knows of them. */
 function askedAbout(db: Db): UserView[] {
   if (!signInRequired(db) || !posShown(getSettings(db))) return [];
@@ -67,12 +81,16 @@ function askedAbout(db: Db): UserView[] {
   // saved in Users, where the roles are: the branches a user is limited to are saved elsewhere, with no roles in sight
   const lastSaved = db.prepare("SELECT MAX(at) AS at FROM audit_log WHERE entity = 'user' AND entity_id = ? AND action = 'update' AND details LIKE ?");
   const at = (row: unknown) => (row as { at: string | null } | undefined)?.at ?? '';
+  const roleSince = firstTillRole(db);
   return without.filter((u) => {
     const shift = shifts.of.get(u.id);
     if (!shift) return false;
     const sale = at(lastSale.get(shift.shiftId, u.name));
     const last = sale > shift.at ? sale : shift.at;
-    return last >= since && at(lastSaved.get(u.id, '%"roles":%')) <= last;
+    if (last < since) return false;
+    // the admin's answer: saved after that last sale, and when the role was there to be ticked
+    const saved = at(lastSaved.get(u.id, '%"roles":%'));
+    return !(saved > last && roleSince !== '' && saved >= roleSince);
   });
 }
 

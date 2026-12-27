@@ -193,14 +193,14 @@ export function useStandingPicture(itemId: string, side: number): { box: RefObje
   return { box, has: !!version, picture };
 }
 
-/** An item's picture, or its initials when it has none. White behind it in both themes: a picture may have a transparent background. */
+/** An item's picture, whole (never cut to a square), or its initials when it has none. White behind it in both themes: a picture may have a transparent background. */
 export function ItemImage({ itemId, name, size = 36 }: { itemId: string; name: string; size?: number }) {
   const { box, url } = useItemPicture(itemId);
   const style = { inlineSize: size, blockSize: size, borderRadius: 'var(--r-md)', flexShrink: 0, overflow: 'hidden' } as const;
   return (
     <span ref={box} className="avatar mark" style={{ ...style, fontSize: Math.max(11, Math.round(size / 3)) }} aria-hidden={url ? undefined : true}>
       {url
-        ? <img src={url} alt={name} width={size} height={size} style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover', display: 'block', background: '#fff' }} />
+        ? <img src={url} alt={name} width={size} height={size} style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'contain', display: 'block', background: '#fff' }} />
         : initials(name)}
     </span>
   );
@@ -316,7 +316,7 @@ export function NewItemPicture({ value, onChange, size = 104 }: { value: Prepare
     <div className="stack" style={{ gap: 8, alignItems: 'center', inlineSize: size + 24, flexShrink: 0 }}>
       <span className="avatar mark" style={{ inlineSize: size, blockSize: size, borderRadius: 'var(--r-md)', overflow: 'hidden' }}>
         {value
-          ? <img src={`data:${value.mime};base64,${value.data}`} alt={t('it_picture')} width={size} height={size} style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover', display: 'block', background: '#fff' }} />
+          ? <img src={`data:${value.mime};base64,${value.data}`} alt={t('it_picture')} width={size} height={size} style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'contain', display: 'block', background: '#fff' }} />
           : <Icon name="plus" size={22} />}
       </span>
       <div className="row" style={{ justifyContent: 'center', gap: 4, flexWrap: 'nowrap' }}>

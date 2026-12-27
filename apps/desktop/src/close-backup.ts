@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { TextKey } from './texts.ts';
 
 /**
  * Back up when Qasa ERP closes (1.1, Settings → Backups, Pro), in the main process. When it is on and the books
@@ -67,6 +68,7 @@ export function takeCloseFailure(dir: string): { at: string; error: string } | n
 // made since (nor today). [Back up and close] [Close without backup] [Cancel], with "Don't ask again" (Settings →
 // Backups turns it back on). A backup that fails never keeps the app open: the error is shown and the person closes.
 // Only on the PC that keeps the books, and never while Windows shuts down.
+// 2.1: "Restart to update" stops the app as well, so it asks the same, with its own words (closeTexts).
 
 /** Should closing ask? Not when nothing ever changed, when a backup was made since the last change, or one was made today. */
 export function closeAskNeeded(input: { lastChangeAt: string | null; lastBackupAt: string | null; now?: Date }): boolean {
@@ -99,6 +101,28 @@ export function saveCloseAsk(dir: string, ask: boolean, at = new Date()): void {
 }
 
 export type AskChoice = 'backup' | 'close' | 'cancel';
+
+/** What stops the app: the person closes it, or (2.1) presses "Restart to update". The question and the setting are the same. */
+export type StopKind = 'close' | 'update';
+
+/** The words of the question, of the box while it backs up, and of what is said when that fails: "update" says update where closing says close. */
+export function closeTexts(kind: StopKind): Record<'ask' | 'detail' | 'backup' | 'without' | 'cancel' | 'never' | 'backingUp' | 'skip' | 'failed' | 'timeout' | 'anyway' | 'stay', TextKey> {
+  const update = kind === 'update';
+  return {
+    ask: update ? 'updateAsk' : 'closeAsk',
+    detail: 'closeAskDetail',
+    backup: update ? 'updateAskBackup' : 'closeAskBackup',
+    without: update ? 'updateAskWithout' : 'closeAskClose',
+    cancel: 'cancel',
+    never: 'closeAskNever',
+    backingUp: update ? 'updateBackingUp' : 'closeBackingUp',
+    skip: 'closeSkip',
+    failed: 'closeAskFailed',
+    timeout: 'closeAskTimeout',
+    anyway: update ? 'updateAskWithout' : 'closeAskCloseAnyway',
+    stay: 'closeAskStay'
+  };
+}
 
 export interface CloseFlowDeps {
   /** this PC keeps the books, and Windows is not shutting down */

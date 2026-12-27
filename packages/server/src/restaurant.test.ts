@@ -303,6 +303,43 @@ describe('who may do what', () => {
     expect(paid.statusCode, paid.body).toBe(200);
     expect(paid.json().order).toMatchObject({ status: 'closed', total: 12_000 });
   });
+
+  it('an order says its customer\'s language, for the bill, wherever it is read; a blind cashier still gets no sums of a closed one', async () => {
+    await trial();
+    const { tables } = await room();
+    const { tea } = await menu();
+    const customer = async (name: string, lang?: string) => {
+      const made = await call('POST', '/api/parties', { type: 'customer', name, ...(lang ? { lang } : {}) });
+      expect(made.statusCode, made.body).toBe(201);
+      return made.json().id as string;
+    };
+    const las = await customer('Las', 'ku');
+    const raz = await customer('Raz');
+    const order = await openAt(tables[0]!.id);
+    const url = `/api/restaurant/orders/${order.id}`;
+    const langOf = async () => (await call('GET', url)).json().partyLang;
+    // no customer yet
+    expect(await langOf()).toBeNull();
+    expect((await call('PUT', url, { partyId: raz })).json()).toMatchObject({ partyName: 'Raz', partyLang: null });
+    expect((await call('PUT', url, { partyId: las })).json()).toMatchObject({ partyName: 'Las', partyLang: 'ku' });
+    expect(await langOf()).toBe('ku');
+    // the room, the takeaways beside it and the list of orders
+    const out = (await call('POST', '/api/restaurant/orders', { kind: 'takeaway' })).json().id as string;
+    await call('PUT', `/api/restaurant/orders/${out}`, { partyId: las });
+    const floor = (await call('GET', '/api/restaurant/floor')).json() as { areas: { tables: { id: string; order: { partyLang: string | null } | null }[] }[]; orders: { id: string; partyLang: string | null }[] };
+    expect(floor.areas.flatMap((a) => a.tables).find((x) => x.id === tables[0]!.id)?.order?.partyLang).toBe('ku');
+    expect(floor.orders.find((x) => x.id === out)?.partyLang).toBe('ku');
+    const list = (await call('GET', '/api/restaurant/orders')).json().orders as { partyLang: string | null }[];
+    expect(list.map((x) => x.partyLang)).toEqual(['ku', 'ku']);
+    // paid by a cashier who closes blind: the language, and nothing of the money
+    await call('POST', `${url}/lines`, { lines: [{ itemId: tea.id, qtyMilli: 2_000 }] });
+    const who = await people({ cashier: ['pos'] });
+    expect((await call('PUT', '/api/pos/rules', { blindClose: true }, who.admin!)).statusCode).toBe(200);
+    as = who.cashier!;
+    const s = await shift();
+    expect((await call('POST', `${url}/pay`, { shiftId: s.id })).statusCode).toBe(200);
+    expect((await call('GET', url)).json()).toMatchObject({ status: 'closed', blind: true, total: 0, paid: 0, unpaid: 0, partyLang: 'ku', lines: [{ unitPrice: 0, amount: 0 }], sales: [{ total: 0 }] });
+  });
 });
 
 describe('stations, the kitchen screen, ready and served', () => {

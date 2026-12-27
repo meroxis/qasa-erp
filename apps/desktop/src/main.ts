@@ -21,7 +21,7 @@ import { isLang, text, type Lang, type TextKey } from './texts.ts';
 import { openNotices } from './notices.ts';
 import { booksBefore, markSeen, startVersion, type WhatsNew } from './whats-new.ts';
 import { databaseReason } from './database-reason.ts';
-import { closeFlow, noteCloseFailure, readCloseAsk, saveCloseAsk, takeCloseFailure, type AskChoice } from './close-backup.ts';
+import { closeFlow, closeTexts, noteCloseFailure, readCloseAsk, saveCloseAsk, takeCloseFailure, type AskChoice, type StopKind } from './close-backup.ts';
 import { printingHandlers } from './printing.ts';
 import { cachedPrinters, powershellPath, readWindowsPrinters } from './printer-info.ts';
 import { customerDisplayUrl, customerScreenOf, customerScreenPlan, drawerHandler, type CustomerScreenAt } from './till-desktop.ts';
@@ -1383,16 +1383,27 @@ function confirmUpdateWithOthers(): Promise<boolean> {
   }).catch(() => true);
 }
 
+/** "Restart to update" was pressed and its questions are open, or the server process is stopping for it. */
+let installing = false;
+
 /**
- * "Restart to update": only on the person's click. The server process closes the company file first. When the person
- * lets the other PCs finish, nothing stops: the update stays ready, for later or for when the app quits.
+ * "Restart to update": only on the person's click. The books are backed up first as at closing (2.1: the same
+ * question and the same settings), then the server process closes the company file. When the person lets the other PCs
+ * finish, or cancels, nothing stops: the update stays ready, for later or for when the app quits.
  */
 async function installUpdate(): Promise<void> {
-  if (updateState.status !== 'ready') return;
-  if (!(await confirmUpdateWithOthers())) return log('the update waits: other PCs are at work on this company file');
-  log('installing update', updateState.version);
-  await stopServer();
-  autoUpdater.quitAndInstall();
+  if (updateState.status !== 'ready' || installing) return;
+  installing = true;
+  try {
+    if (!(await confirmUpdateWithOthers())) return log('the update waits: other PCs are at work on this company file');
+    // stopping the server here means the quit that follows has nothing left to back up (before-quit, below)
+    if (!(await askBackupFirst('update'))) return log('the update waits: cancelled at the backup before it');
+    log('installing update', updateState.version);
+    await stopServer();
+    autoUpdater.quitAndInstall();
+  } finally {
+    installing = false;
+  }
 }
 
 // Settings → Updates and the banner (app-preload.ts → qasaUpdates)
@@ -1514,7 +1525,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', (event) => {
     if (quitReady || !child) return;
     event.preventDefault();
-    if (quitting) return;
+    // (closing asks once; an update that is asking, or stopping the server, goes on instead)
+    if (quitting || installing) return;
     quitting = true;
     log('quitting');
     void (async () => {
@@ -1533,40 +1545,7 @@ if (!app.requestSingleInstanceLock()) {
         }
       }).catch(() => true);
       if (!othersDone) return false;
-      const result = await closeFlow({
-        allowed: !remote && !sessionEnding && !!link,
-        autoNeeded: () => link!.call<boolean>('closingBackupNeeded', [], { timeoutMs: 5000 }),
-        autoBackup: () => link!.call<{ ok: boolean; file?: string; error?: string }>('closingBackup', [], { timeoutMs: 0 }),
-        askOn: () => readCloseAsk(app.getPath('userData')),
-        askNeeded: () => link!.call<boolean>('closeAskNeeded', [], { timeoutMs: 5000 }),
-        prompt: async () => {
-          const choices: AskChoice[] = ['backup', 'close', 'cancel'];
-          const { response, checkboxChecked } = await box({
-            type: 'question', title: 'Qasa ERP', message: rtlLines(t('closeAsk')), detail: rtlLines(t('closeAskDetail')),
-            buttons: [t('closeAskBackup'), t('closeAskClose'), t('cancel')], defaultId: 0, cancelId: 2, noLink: true, checkboxLabel: t('closeAskNever'), checkboxChecked: false
-          });
-          return { choice: choices[response] ?? 'cancel', never: checkboxChecked === true };
-        },
-        askOff: () => { saveCloseAsk(app.getPath('userData'), false); log('asking to back up at closing: off (from the question)'); },
-        backupNow: () => link!.call<{ ok: boolean; file?: string; error?: string }>('closeAskBackup', [], { timeoutMs: 0 }),
-        showBox: async (signal) => {
-          await box({ type: 'info', title: 'Qasa ERP', message: rtlLines(t('closeBackingUp')), buttons: [t('closeSkip')], noLink: true, signal });
-        },
-        failed: async (error) => {
-          const { response } = await box({
-            type: 'warning', title: 'Qasa ERP', message: rtlLines(t('closeAskFailed')), detail: error === 'timeout' ? t('closeAskTimeout') : error.slice(0, 200),
-            buttons: [t('closeAskCloseAnyway'), t('closeAskStay')], defaultId: 0, cancelId: 0, noLink: true
-          });
-          return response === 1 ? 'stay' : 'close';
-        }
-      }).catch((error: unknown) => ({ proceed: true, asked: false, outcome: { kind: 'failed' as const, error: error instanceof Error ? error.message : String(error) } }));
-      const { outcome } = result;
-      if (outcome.kind !== 'none') log('backup at closing:', outcome.kind, 'error' in outcome ? outcome.error : '');
-      // a failure the person was not shown (the automatic backup) is said at the next start
-      if (outcome.kind === 'failed' && !result.asked) {
-        try { noteCloseFailure(app.getPath('userData'), outcome.error); } catch { /* logged above */ }
-      }
-      return result.proceed;
+      return askBackupFirst('close');
     })().then((proceed) => {
       if (!proceed) {
         // Cancel, or back to the app after a backup that failed: nothing closes
@@ -1578,4 +1557,52 @@ if (!app.requestSingleInstanceLock()) {
     }, () => void stopServer().finally(() => { quitReady = true; app.quit(); }));
   });
   app.on('window-all-closed', () => app.quit());
+}
+
+// ——— the backup before the app stops ———
+
+/**
+ * The backup before the app stops, at closing or for "Restart to update" (close-backup.ts): the automatic one when it is
+ * on, else the question when the books changed and no backup was made since. False: the person cancelled, or went back
+ * to the app after a backup that failed, and nothing stops. Not on a PC connected to an office server, whose books are
+ * elsewhere, nor while Windows shuts down.
+ */
+async function askBackupFirst(kind: StopKind): Promise<boolean> {
+  const link = bridge;
+  const words = closeTexts(kind);
+  const box = (options: Electron.MessageBoxOptions) => (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+  const result = await closeFlow({
+    allowed: !remote && !sessionEnding && !!link,
+    autoNeeded: () => link!.call<boolean>('closingBackupNeeded', [], { timeoutMs: 5000 }),
+    autoBackup: () => link!.call<{ ok: boolean; file?: string; error?: string }>('closingBackup', [], { timeoutMs: 0 }),
+    askOn: () => readCloseAsk(app.getPath('userData')),
+    askNeeded: () => link!.call<boolean>('closeAskNeeded', [], { timeoutMs: 5000 }),
+    prompt: async () => {
+      const choices: AskChoice[] = ['backup', 'close', 'cancel'];
+      const { response, checkboxChecked } = await box({
+        type: 'question', title: 'Qasa ERP', message: rtlLines(t(words.ask)), detail: rtlLines(t(words.detail)),
+        buttons: [t(words.backup), t(words.without), t(words.cancel)], defaultId: 0, cancelId: 2, noLink: true, checkboxLabel: t(words.never), checkboxChecked: false
+      });
+      return { choice: choices[response] ?? 'cancel', never: checkboxChecked === true };
+    },
+    askOff: () => { saveCloseAsk(app.getPath('userData'), false); log('asking to back up at closing: off (from the question)'); },
+    backupNow: () => link!.call<{ ok: boolean; file?: string; error?: string }>('closeAskBackup', [], { timeoutMs: 0 }),
+    showBox: async (signal) => {
+      await box({ type: 'info', title: 'Qasa ERP', message: rtlLines(t(words.backingUp)), buttons: [t(words.skip)], noLink: true, signal });
+    },
+    failed: async (error) => {
+      const { response } = await box({
+        type: 'warning', title: 'Qasa ERP', message: rtlLines(t(words.failed)), detail: error === 'timeout' ? t(words.timeout) : error.slice(0, 200),
+        buttons: [t(words.anyway), t(words.stay)], defaultId: 0, cancelId: 0, noLink: true
+      });
+      return response === 1 ? 'stay' : 'close';
+    }
+  }).catch((error: unknown) => ({ proceed: true, asked: false, outcome: { kind: 'failed' as const, error: error instanceof Error ? error.message : String(error) } }));
+  const { outcome } = result;
+  if (outcome.kind !== 'none') log(kind === 'update' ? 'backup before the update:' : 'backup at closing:', outcome.kind, 'error' in outcome ? outcome.error : '');
+  // a failure the person was not shown (the automatic backup) is said at the next start
+  if (outcome.kind === 'failed' && !result.asked) {
+    try { noteCloseFailure(app.getPath('userData'), outcome.error); } catch { /* logged above */ }
+  }
+  return result.proceed;
 }

@@ -70,6 +70,14 @@ async function soldBefore(who: Record<string, H>, ...usernames: string[]): Promi
   later();
 }
 
+/** The owner is given the Point of sale role beside their own, a moment before the rest: the log shows the role is there to be given. */
+async function tillRoleInUse(admin: H): Promise<void> {
+  const owner = user('admin');
+  const saved = await put(`/api/users/${owner.id}`, { username: 'admin', name: owner.name, roles: ['admin', 'pos'], active: true }, admin);
+  expect(saved.statusCode, saved.body).toBe(200);
+  later();
+}
+
 const asked = async (h: H) => {
   const res = await get(URL, h);
   expect(res.statusCode, res.body).toBe(200);
@@ -120,6 +128,8 @@ describe('who an admin is asked about', () => {
 
   it('leaves out who an admin has saved since they last sold: the role was there to be ticked', async () => {
     const who = await signIn({ las: ['sales'], raz: ['sales'] });
+    // the roles of 1.5.2 are in use here: the owner tried the till
+    await tillRoleInUse(who.admin!);
     // saved by an admin before they last sold, in the old version: that was no answer
     await put(`/api/users/${user('las').id}`, { username: 'las', name: 'Las', roles: ['sales'], active: true }, who.admin!);
     later();
@@ -131,6 +141,39 @@ describe('who an admin is asked about', () => {
     await put(`/api/users/${user('raz').id}`, { username: 'raz', name: 'Raz', roles: ['sales', 'pos'], active: true }, who.admin!);
     later();
     await put(`/api/users/${user('raz').id}`, { username: 'raz', name: 'Raz', roles: ['sales'], active: true }, who.admin!);
+    expect(await asked(who.admin!)).toEqual([]);
+  });
+
+  it('still asks about who was only saved in Users on 1.5.1 after they last sold: the role was not there to be ticked', async () => {
+    const who = await signIn({ las: ['sales'], raz: ['sales'] });
+    await soldBefore(who, 'las', 'raz');
+    const save = (username: string, roles: string[]) =>
+      put(`/api/users/${user(username).id}`, { username, name: username[0]!.toUpperCase() + username.slice(1), roles, active: true }, who.admin!);
+    // saved in the old Users page (a name put right, say): the line in the log is the one today's page writes
+    expect((await save('las', ['sales'])).statusCode).toBe(200);
+    expect(lastLog('user').details).toEqual({ username: 'las', roles: ['sales'], active: true });
+    later();
+    expect(await asked(who.admin!)).toEqual(['las', 'raz']);
+    // somebody gets the role: only what is saved from then on is an answer, not what was saved before
+    expect((await save('raz', ['sales', 'pos'])).statusCode).toBe(200);
+    expect(await asked(who.admin!)).toEqual(['las']);
+    later();
+    expect((await save('las', ['sales'])).statusCode).toBe(200);
+    expect(await asked(who.admin!)).toEqual([]);
+  });
+
+  it('takes the Supervisor role in the log for the same proof, but no user who is called "pos"', async () => {
+    const who = await signIn({ las: ['sales'], pos: ['sales'], supervisor: ['viewer'] });
+    await soldBefore(who, 'las');
+    const save = (username: string, roles: string[]) => put(`/api/users/${user(username).id}`, { username, name: user(username).name, roles, active: true }, who.admin!);
+    expect((await save('pos', ['sales'])).statusCode).toBe(200);
+    expect((await save('las', ['sales'])).statusCode).toBe(200);
+    later();
+    expect(await asked(who.admin!)).toEqual(['las']);
+    expect((await save('supervisor', ['sales', 'supervisor'])).statusCode).toBe(200);
+    expect(await asked(who.admin!)).toEqual(['las']);
+    later();
+    expect((await save('las', ['sales'])).statusCode).toBe(200);
     expect(await asked(who.admin!)).toEqual([]);
   });
 

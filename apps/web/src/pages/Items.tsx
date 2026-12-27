@@ -735,7 +735,7 @@ function Brands({ list, error, onChanged }: { list: BrandView[]; error: unknown;
                   <td>
                     <bdi>{b.name}</bdi>
                     {(i18n.lang === 'ar' ? b.nameAr : i18n.lang === 'ku' ? b.nameKu : '') && <span className="muted" style={{ marginInlineStart: 8 }}>{brandLabel(b, i18n.lang)}</span>}
-                    {b.code && <span className="tree-code" style={{ marginInlineStart: 8 }}>{b.code}</span>}
+                    {b.code && <>{' '}<span className="tree-code">{b.code}</span></>}
                     {!b.active && <span className="chip" style={{ marginInlineStart: 8 }}>{t('inactive')}</span>}
                   </td>
                   <td>{countryName(i18n.lang, b.country)}</td>

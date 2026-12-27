@@ -262,6 +262,18 @@ export function marginOf(price: number, cost: number | null | undefined): number
   return Math.round(((price - cost) / price) * 100);
 }
 
+/** A dish in the list, with how many ingredients its recipe has; the open one is marked by more than its line's colour, and said to a screen reader. */
+export function DishButton({ name, parts, open, onOpen }: { name: string; parts: number | null; open: boolean; onOpen(): void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  return (
+    <button type="button" className={'rs-dish' + (open ? ' on' : '')} aria-pressed={open} onClick={onOpen}>
+      <span>{name}</span>
+      {parts !== null ? <span className="chip ok small">{t('rs_recipeN', { n: i18n.int(parts) })}</span> : <span className="chip small">{t('rs_noRecipe')}</span>}
+    </button>
+  );
+}
+
 export function Recipes({ who }: { who: RestaurantPeople }) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -314,17 +326,9 @@ export function Recipes({ who }: { who: RestaurantPeople }) {
         <input className="input" type="search" placeholder={t('rs_searchMenu')} aria-label={t('rs_searchMenu')} value={q} onChange={(e) => setQ(e.target.value)} />
         {items.data && dishes.length === 0 ? <EmptyState icon="cup" title={t('rs_dishes')} text={t('rs_noDishes')} /> : (
           <ul className="rs-dish-list">
-            {shown.map((d) => {
-              const r = recipeOf.get(d.id);
-              return (
-                <li key={d.id}>
-                  <button type="button" className={'rs-dish' + (dishId === d.id ? ' on' : '')} onClick={() => open(d.id)}>
-                    <span>{i18n.name(d.name)}</span>
-                    {r ? <span className="chip ok small">{t('rs_recipeN', { n: i18n.int(r.parts.length) })}</span> : <span className="chip small">{t('rs_noRecipe')}</span>}
-                  </button>
-                </li>
-              );
-            })}
+            {shown.map((d) => (
+              <li key={d.id}><DishButton name={i18n.name(d.name)} parts={recipeOf.get(d.id)?.parts.length ?? null} open={dishId === d.id} onOpen={() => open(d.id)} /></li>
+            ))}
           </ul>
         )}
       </section>

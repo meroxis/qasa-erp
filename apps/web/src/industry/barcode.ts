@@ -4,7 +4,7 @@
  * - EAN-13 when the code is 13 digits with a correct check digit (or 12 digits: the check digit is added) — what shop
  *   scanners and the goods already on Iraqi shelves use.
  * - Code 128 for anything else (item codes like "P-1", short numbers): set B for text, set C for long runs of digits,
- *   so a long number stays short on the label.
+ *   so a long number stays short on the label. A receipt's own barcode packs a shorter run at its end too (shortTail).
  *
  * Both give a list of bar and space widths in modules (narrowest bar = 1), starting with a bar.
  */
@@ -96,7 +96,15 @@ function digitRun(text: string, from: number): number {
   return n;
 }
 
-export function code128Values(text: string): number[] {
+export interface Code128Options {
+  /**
+   * 2.1: also pack 4 or 5 digits that end the text in set C ("INV-2026-0042": 11 modules shorter). Asked for by the till
+   * receipt alone, whose number must fit a 58 mm roll: labels already on the shelves keep the coding they were printed in.
+   */
+  shortTail?: boolean;
+}
+
+export function code128Values(text: string, { shortTail = false }: Code128Options = {}): number[] {
   if (!code128Encodable(text)) throw new Error('code128_invalid');
   const values: number[] = [];
   let set: 'B' | 'C';
@@ -106,7 +114,7 @@ export function code128Values(text: string): number[] {
   else { set = 'B'; values.push(START_B); }
   while (i < text.length) {
     const run = digitRun(text, i);
-    if (set === 'B' && run >= 6) {
+    if (set === 'B' && (run >= 6 || (shortTail && run >= 4 && i + run === text.length))) {
       // switch to C for an even number of the digits; an odd one left over is printed in B first
       if (run % 2 === 1) { values.push(text.charCodeAt(i) - 32); i++; }
       values.push(CODE_C);
@@ -128,8 +136,8 @@ export function code128Values(text: string): number[] {
   return values;
 }
 
-export function encodeCode128(text: string): Barcode {
-  const widths = code128Values(text).flatMap((v) => C128[v]!.split('').map(Number));
+export function encodeCode128(text: string, options?: Code128Options): Barcode {
+  const widths = code128Values(text, options).flatMap((v) => C128[v]!.split('').map(Number));
   return { kind: 'code128', text, widths, modules: widths.reduce((a, b) => a + b, 0) };
 }
 

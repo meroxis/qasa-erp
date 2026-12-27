@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { makeI18n } from './i18n.ts';
 import { csvCell } from './components.tsx';
@@ -35,6 +36,38 @@ describe('dollar amounts in Arabic and Kurdish', () => {
 
   it('keeps the marks out of Excel cells', () => {
     expect(csvCell(ar.money(150_000, 'USD'))).toBe('"$1,500.00"');
+  });
+});
+
+// ".ltr" and ".tree-code" turn the element itself left to right, so its "start" margin is its left one in every language: in
+// Arabic and Kurdish, where the code stands left of the name, the gap fell on the far side and "زيت 5 لترOIL-5" ran together.
+describe('an item\u2019s name and its code', () => {
+  const pages = ['.', './pages', './industry', './pos'].flatMap((dir) => readdirSync(new URL(`${dir}/`, import.meta.url))
+    .filter((f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx')).map((f) => `${dir}/${f}`));
+  const src = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+  it('are kept apart by a real space, never by a start margin on left-to-right text', () => {
+    const wrong: string[] = [];
+    let seen = 0;
+    for (const page of pages) {
+      const text = src(page);
+      for (const m of text.matchAll(/className="(?:[^"]* )?(?:ltr|tree-code)(?: [^"]*)?"/g)) {
+        seen++;
+        // the whole tag: from its "<" to the ">" that ends it (not the one of an arrow function)
+        const from = text.lastIndexOf('<', m.index);
+        const rest = text.slice(from);
+        const tag = rest.slice(0, rest.search(/[^=]>/) + 2);
+        if (/marginInlineStart/.test(tag)) wrong.push(`${page}: ${tag}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(50);
+    expect(wrong).toEqual([]);
+  });
+
+  it('on a purchase order, a quotation and the brands', () => {
+    expect(src('./pages/PurchaseOrders.tsx')).toContain("{i18n.name(l.itemName)}{' '}<span className=\"muted small ltr\">{l.itemCode}</span>");
+    expect(src('./pages/Quotes.tsx')).toContain("{l.itemCode && <>{' '}<span className=\"muted small ltr\">{l.itemCode}</span></>}");
+    expect(src('./pages/Items.tsx')).toContain("{b.code && <>{' '}<span className=\"tree-code\">{b.code}</span></>}");
   });
 });
 

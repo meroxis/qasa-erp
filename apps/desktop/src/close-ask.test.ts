@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { closeAskNeeded, closeFlow, readCloseAsk, saveCloseAsk, type CloseFlowDeps } from './close-backup.ts';
+import { closeAskNeeded, closeFlow, closeTexts, readCloseAsk, saveCloseAsk, type CloseFlowDeps, type StopKind } from './close-backup.ts';
 import { dataPlaceOf, officeName } from './data-place.ts';
+import { text } from './texts.ts';
 import { lastBookChange } from '@qasa/server';
 
 const lastBookChangeAt = (db: DatabaseSync) => lastBookChange(db)?.at ?? null;
@@ -152,6 +153,93 @@ describe('closing Qasa ERP', () => {
 
   it('lets the person skip a backup that is taking long', async () => {
     expect(await closeFlow(deps({ backupNow: () => never(), showBox: async () => {} }))).toEqual({ proceed: true, outcome: { kind: 'skipped' }, asked: true });
+  });
+});
+
+describe('"Restart to update" asks about a backup as closing does (2.1)', () => {
+  const LANGS = ['ar', 'en', 'ku'] as const;
+  const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const part = (from: string, to: string) => {
+    const start = main.indexOf(from);
+    expect(start, from).toBeGreaterThanOrEqual(0);
+    return main.slice(start, main.indexOf(to, start + 1));
+  };
+  const install = () => part('async function installUpdate(', "ipcMain.handle('updates:get'");
+  const askFirst = () => main.slice(main.indexOf('async function askBackupFirst('));
+
+  /** What main.ts does around the flow: the dialogs answer as the person would, and only a yes stops the server. */
+  async function update(over: Partial<CloseFlowDeps> = {}) {
+    const words = closeTexts('update');
+    const said: string[] = [];
+    const say = (...keys: (keyof typeof words)[]) => said.push(...keys.map((k) => text('en', words[k])));
+    const result = await closeFlow(deps({
+      prompt: async () => { say('ask', 'backup', 'without'); return { choice: 'backup', never: false }; },
+      showBox: () => { say('backingUp', 'skip'); return never(); },
+      failed: async () => { say('failed', 'anyway', 'stay'); return 'close'; },
+      ...over
+    }));
+    return { updates: result.proceed, outcome: result.outcome, said };
+  }
+
+  it('backs up and updates, updates without, and on Cancel nothing stops', async () => {
+    expect(await update()).toEqual({
+      updates: true, outcome: { kind: 'done', file: 'asked.qbak' },
+      said: ['Back up before the update?', 'Back up and update', 'Update without backup', 'Backing up before the update…', 'Skip this time']
+    });
+    const backupNow = vi.fn(async () => ({ ok: true }));
+    expect(await update({ prompt: async () => ({ choice: 'close', never: false }), backupNow })).toMatchObject({ updates: true, outcome: { kind: 'none' } });
+    expect(await update({ prompt: async () => ({ choice: 'cancel', never: false }), backupNow })).toMatchObject({ updates: false, outcome: { kind: 'none' } });
+    expect(backupNow).not.toHaveBeenCalled();
+    // the automatic backup at closing is on and due: made without a question
+    expect(await update({ autoNeeded: async () => true })).toMatchObject({ updates: true, outcome: { kind: 'done', file: 'auto.qbak' }, said: ['Backing up before the update…', 'Skip this time'] });
+    // nothing changed since the last backup, the question turned off, or a PC connected to an office: no question
+    for (const over of [{ askNeeded: async () => false }, { askOn: () => false }, { allowed: false }]) expect(await update(over)).toEqual({ updates: true, outcome: { kind: 'none' }, said: [] });
+  });
+
+  it('says that a backup failed, and the person updates without one or goes back to the app', async () => {
+    const failing = { backupNow: async () => ({ ok: false, error: 'disk full' }) };
+    const went = await update(failing);
+    expect(went).toMatchObject({ updates: true, outcome: { kind: 'failed', error: 'disk full' } });
+    expect(went.said.slice(-3)).toEqual(['The backup could not be made. Your books are as they were.', 'Update without backup', 'Go back to the app']);
+    expect(await update({ ...failing, failed: async () => 'stay' })).toMatchObject({ updates: false });
+  });
+
+  it('has its own words in each language, and none of them speaks of closing', () => {
+    const close = closeTexts('close');
+    const words = closeTexts('update');
+    const closing = { ar: /غلاق|غلق/, en: /clos/i, ku: /داخ|دابخ|دایبخ/ };
+    for (const key of Object.keys(words) as (keyof typeof words)[]) {
+      expect(new Set(LANGS.map((lang) => text(lang, words[key]))).size, key).toBe(3);
+      for (const lang of LANGS) expect(text(lang, words[key]), `${key} ${lang}`).not.toMatch(closing[lang]);
+    }
+    // the words at closing are the ones it had
+    for (const lang of LANGS) for (const key of ['ask', 'backup', 'without', 'backingUp', 'anyway'] as const) expect(text(lang, close[key]), `${key} ${lang}`).toMatch(closing[lang]);
+    expect([close.ask, close.detail, close.backup, close.without, close.never, close.failed, close.anyway]).toEqual(
+      ['closeAsk', 'closeAskDetail', 'closeAskBackup', 'closeAskClose', 'closeAskNever', 'closeAskFailed', 'closeAskCloseAnyway']);
+  });
+
+  it('is asked after the question about other PCs and before the server stops; a second click opens nothing', () => {
+    const steps = ['|| installing) return;', 'installing = true;', 'if (!(await confirmUpdateWithOthers())) return', "if (!(await askBackupFirst('update'))) return", 'await stopServer();', 'autoUpdater.quitAndInstall();', 'installing = false;'];
+    const at = steps.map((step) => install().indexOf(step));
+    expect(at.every((n) => n > 0), JSON.stringify(at)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    // an answer is always followed by the end of the asking, whatever happens between
+    expect(install()).toMatch(/\} finally \{\n {4}installing = false;/);
+  });
+
+  it('is the one flow closing has too: the same settings and calls, only the words differ', () => {
+    const quit = part("app.on('before-quit'", "app.on('window-all-closed'");
+    expect(quit.indexOf("return askBackupFirst('close');")).toBeGreaterThan(quit.indexOf('if (!othersDone) return false;'));
+    expect(quit).toContain('if (quitting || installing) return;');
+    expect(main.split('closeFlow({')).toHaveLength(2);
+    const flow = askFirst();
+    for (const line of ['allowed: !remote && !sessionEnding && !!link,', "'closingBackupNeeded'", "'closingBackup'", "readCloseAsk(app.getPath('userData'))", "'closeAskNeeded'", "'closeAskBackup'", 'closeTexts(kind)', 'noteCloseFailure(']) expect(flow).toContain(line);
+    // no word of closing is fixed in it: every text comes from closeTexts
+    expect(flow).not.toMatch(/\bt\('/);
+    // Cancel is the third button and the Esc key; a backup is the first and the Enter key
+    const kinds: StopKind[] = ['close', 'update'];
+    expect(kinds.map((k) => closeTexts(k).cancel)).toEqual(['cancel', 'cancel']);
+    expect(flow).toContain('buttons: [t(words.backup), t(words.without), t(words.cancel)], defaultId: 0, cancelId: 2');
   });
 });
 

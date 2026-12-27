@@ -667,6 +667,8 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
           busyLabel={printing ? t('sv_printing') : t('saving')} menuLabel={t('sv_more')} shortcut="F9" note={t('sv_remembered')} />
         <button type="button" className="btn" onClick={() => history.back()}>{t('cancel')}</button>
         {!canPost && <span className="muted small">{t('sv_onlyDraft')}</span>}
+        {/* 2.1: the total again, in the bar that lies over it until a long invoice is scrolled to its end */}
+        <span className="editor-total"><span className="muted">{t('totalDue')}</span><strong className="num"><DocAmount value={dueTotal} currency={currency} date={date} inline /></strong></span>
       </div>
     </div>
   );
