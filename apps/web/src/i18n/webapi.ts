@@ -71,6 +71,18 @@ export const WEBAPI_TEXT = {
     'Copy it now and put it in your website’s settings. It won’t be shown again; Qasa keeps only a fingerprint of it.',
     'ئێستا لەبەری بگرەوە و بیخەرە ناو ڕێکخستنەکانی ماڵپەڕەکەت. جارێکی تر پیشان نادرێتەوە؛ قاسە تەنها پەنجەمۆرەکەی دەهێڵێتەوە.'
   ],
+  wa_hookShownOnce: [
+    'انسخه الآن وضعه في إعدادات موقعك. لن يظهر مرة أخرى؛ قاصة تحفظه محمياً على هذا الحاسوب.',
+    'Copy it now and put it in your website’s settings. It won’t be shown again; Qasa keeps it protected on this PC.',
+    'ئێستا لەبەری بگرەوە و بیخەرە ناو ڕێکخستنەکانی ماڵپەڕەکەت. جارێکی تر پیشان نادرێتەوە؛ قاسە بە پارێزراوی لەم کۆمپیوتەرەدا دەیهێڵێتەوە.'
+  ],
+  wa_renewSecret: ['سرّ جديد', 'New secret', 'نهێنیی نوێ'],
+  wa_renewSecretConfirm: [
+    'إنشاء سرّ توقيع جديد لهذا الإشعار؟ لن يقبل الموقع الرسائل حتى تضع السرّ الجديد في إعداداته.',
+    'Make a new signing secret for this webhook? The website won’t accept messages until you put the new secret in its settings.',
+    'نهێنیی واژۆی نوێ بۆ ئەم ئاگادارکردنەوەیە دروست بکرێت؟ ماڵپەڕەکە نامەکان وەرناگرێت تا نهێنییە نوێیەکە دەخەیتە ناو ڕێکخستنەکانی.'
+  ],
+  wa_needsSecret: ['يحتاج سرّاً جديداً', 'Needs a new secret', 'پێویستی بە نهێنیی نوێیە'],
   wa_copy: ['نسخ', 'Copy', 'لەبەرگرتنەوە'],
   wa_copied: ['تم النسخ', 'Copied', 'لەبەرگیرایەوە'],
   wa_done: ['تم', 'Done', 'تەواو'],
@@ -113,6 +125,11 @@ export const WEBAPI_TEXT = {
   err_wa_url_https: ['يجب أن يبدأ العنوان بـ https://', 'The address must start with https://', 'ناونیشانەکە دەبێت بە https:// دەست پێبکات.'],
   err_wa_url_invalid: ['العنوان غير صحيح.', 'The address isn’t valid.', 'ناونیشانەکە دروست نییە.'],
   err_wa_events_required: ['اختر متى يُرسل الإشعار.', 'Pick when to send it.', 'هەڵبژێرە کەی بنێردرێت.'],
+  err_wa_secret_needed: [
+    'لا يستطيع هذا الحاسوب قراءة سرّ التوقيع (الدفاتر جاءت من حاسوب آخر). اضغط «سرّ جديد» وضعه في إعدادات موقعك.',
+    'This PC can’t read the signing secret (the books came from another PC). Press New secret and put it in your website’s settings.',
+    'ئەم کۆمپیوتەرە ناتوانێت نهێنیی واژۆکە بخوێنێتەوە (دەفتەرەکان لە کۆمپیوتەرێکی ترەوە هاتوون). «نهێنیی نوێ» دابگرە و بیخەرە ناو ڕێکخستنەکانی ماڵپەڕەکەت.'
+  ],
   err_wa_external_id_required: ['رقم الطلب في الموقع مطلوب.', 'The website’s order number is needed.', 'ژمارەی داواکاری لە ماڵپەڕ پێویستە.'],
   err_wa_lines_required: ['الطلب بلا مواد.', 'The order has no items.', 'داواکارییەکە هیچ کاڵایەکی تێدا نییە.'],
   err_wa_item_unknown: ['السطر {n}: المادة غير موجودة في قاصة.', 'Line {n}: the item isn’t in Qasa.', 'ڕیزی {n}: کاڵاکە لە قاسە نییە.'],
@@ -133,5 +150,6 @@ export const WEBAPI_TEXT = {
   e_webhook: ['إشعار لموقع', 'Webhook', 'ئاگادارکردنەوەی ماڵپەڕ'],
   e_web_order: ['طلب من الموقع', 'Website order', 'داواکاریی ماڵپەڕ'],
   a_revoke: ['إلغاء', 'Cancelled', 'هەڵوەشاندنەوە'],
-  a_office_key_renewed: ['مفتاح مكتب جديد للمواقع', 'New office key for websites', 'کلیلی نوێی نووسینگە بۆ ماڵپەڕەکان']
+  a_office_key_renewed: ['مفتاح مكتب جديد للمواقع', 'New office key for websites', 'کلیلی نوێی نووسینگە بۆ ماڵپەڕەکان'],
+  a_secret_renewed: ['سرّ توقيع جديد', 'New signing secret', 'نهێنیی واژۆی نوێ']
 } as const satisfies Record<string, readonly [string, string, string]>;

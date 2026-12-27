@@ -57,7 +57,7 @@ describe('how a website reaches this office', () => {
   it('has its words in Arabic, English and Kurdish, with no certificate code or port for Qasa Relay', () => {
     for (const key of [
       'wa_officeKey', 'wa_officeKeyHelp', 'wa_viaRelay', 'wa_onLan', 'err_relay_secret_unprotected', 'wa_renewOfficeKey', 'wa_renewOfficeKeyConfirm',
-      'wa_officeKeyRenewed', 'wa_officeKeyRemade', 'a_office_key_renewed'
+      'wa_officeKeyRenewed', 'wa_officeKeyRemade', 'a_office_key_renewed', 'wa_hookShownOnce', 'wa_renewSecret', 'wa_renewSecretConfirm', 'wa_needsSecret', 'err_wa_secret_needed', 'a_secret_renewed'
     ] as Key[]) {
       const [ar, en, ku] = LANGS.map((l) => makeI18n(l, 'western', () => {}, () => {}).t(key));
       expect(new Set([ar, en, ku]).size, key).toBe(3);
