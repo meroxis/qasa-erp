@@ -130,7 +130,7 @@ describe('a batch on hold', () => {
     expect(open({ number: '' })).toContain('all stock of this item with no number and the same expiry date goes on hold, and so does what arrives later');
     const release = open({ held: true });
     expect(release).toContain('Release a batch');
-    expect(release).toContain('someone else does');
+    expect(release).toContain('while someone else may approve entries');
     expect(open({ number: '' }, 'ar')).toContain('بلا رقم');
     expect(open({ number: '' }, 'ku')).toContain('ژمارەی وەجبەی نییە');
   });

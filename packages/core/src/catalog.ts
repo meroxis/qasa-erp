@@ -133,7 +133,7 @@ export const STARTER_LISTS: Record<StarterTrade, StarterList> = {
     name: n('موبايلات وحاسبات', 'Mobiles and computers', 'مۆبایل و کۆمپیوتەر'),
     categories: [
       { name: n('هواتف محمولة', 'Mobile phones', 'مۆبایل'), sub: [n('هواتف ذكية', 'Smartphones', 'مۆبایلی زیرەک'), n('هواتف عادية', 'Basic phones', 'مۆبایلی ئاسایی'), n('أجهزة لوحية', 'Tablets', 'تابلێت')] },
-      { name: n('حاسبات', 'Computers', 'کۆمپیوتەر'), sub: [n('حاسبات محمولة', 'Laptops', 'لاپتۆپ'), n('حاسبات مكتبية', 'Desktops', 'کۆمپیوتەری سەرمێز'), n('شاشات', 'Monitors', 'شاشە'), n('طابعات', 'Printers', 'پرینتەر')] },
+      { name: n('حاسبات', 'Computers', 'کۆمپیوتەر'), sub: [n('حاسبات محمولة', 'Laptops', 'لاپتۆپ'), n('حاسبات مكتبية', 'Desktops', 'کۆمپیوتەری سەرمێز'), n('شاشات', 'Monitors', 'شاشە'), n('طابعات', 'Printers', 'چاپکەر')] },
       {
         name: ACCESSORIES,
         sub: [
@@ -316,7 +316,7 @@ export const STARTER_LISTS: Record<StarterTrade, StarterList> = {
       { name: n('ورق ودفاتر', 'Paper and notebooks', 'کاغەز و دەفتەر'), sub: [n('دفاتر', 'Notebooks', 'دەفتەر'), n('ورق طباعة', 'Printing paper', 'کاغەزی چاپ'), n('ظروف', 'Envelopes', 'زەرف')] },
       { name: n('مستلزمات مدرسية', 'School supplies', 'پێداویستیی قوتابخانە'), sub: [n('حقائب مدرسية', 'School bags', 'جانتای قوتابخانە'), n('أدوات هندسية', 'Geometry sets', 'ئامێری ئەندازە'), n('ألوان', 'Colours', 'ڕەنگ')] },
       { name: n('لوازم مكتبية', 'Office supplies', 'پێداویستیی ئۆفیس'), sub: [n('ملفات', 'Files and folders', 'فایل و دۆسیە'), n('دباسات وخرامات', 'Staplers and punches', 'دەباسە و کونکەر'), n('لاصق وصمغ', 'Tape and glue', 'سەلۆتێپ و چەسپ')] },
-      { name: n('أحبار ومستلزمات طابعات', 'Ink and printer supplies', 'مەرەکەب و پێداویستیی پرینتەر') },
+      { name: n('أحبار ومستلزمات طابعات', 'Ink and printer supplies', 'مەرەکەب و پێداویستیی چاپکەر') },
       { name: n('أدوات رسم', 'Art supplies', 'کەرەستەی وێنەکێشان') }
     ],
     brands: [

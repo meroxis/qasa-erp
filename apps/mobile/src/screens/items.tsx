@@ -9,6 +9,7 @@ import { lookupBarcodeFor, namesFor, photoAfterLookup, SOURCE_NAMES, type Chosen
 import { money, nameIn, qty as qtyText } from '../i18n';
 import { useLists } from '../lists';
 import type { Purpose } from '../nav';
+import { deleteTemporary } from '../staff/files';
 import { radius, space } from '../theme';
 import {
   Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook
@@ -200,12 +201,21 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
     return () => { live = false; };
   }, [api, barcode, looksUp]);
 
-  /** A picture made small enough for the office (≤ 800 px, JPEG): the same size the desktop app keeps. */
+  /**
+   * A picture made small enough for the office (≤ 800 px, JPEG): the same size the desktop app keeps. It is drawn anew,
+   * so nothing the camera wrote into the original (the place it was taken) is in what the office gets; the original and
+   * the small file are deleted from this app's cache at once, and the form keeps the small one in memory.
+   */
   async function keepSmall(uri: string, width?: number) {
-    const picture = ImageManipulator.manipulate(uri);
-    const ref = await (width !== undefined && width > 0 && width <= 800 ? picture : picture.resize({ width: 800 })).renderAsync();
-    const saved = await ref.saveAsync({ compress: 0.7, format: SaveFormat.JPEG, base64: true });
-    if (saved.base64) setPhoto({ from: 'own', uri: saved.uri, base64: saved.base64 });
+    try {
+      const picture = ImageManipulator.manipulate(uri);
+      const ref = await (width !== undefined && width > 0 && width <= 800 ? picture : picture.resize({ width: 800 })).renderAsync();
+      const saved = await ref.saveAsync({ compress: 0.7, format: SaveFormat.JPEG, base64: true });
+      deleteTemporary(saved.uri);
+      if (saved.base64) setPhoto({ from: 'own', uri: `data:image/jpeg;base64,${saved.base64}`, base64: saved.base64 });
+    } finally {
+      deleteTemporary(uri);
+    }
   }
 
   async function shoot() {

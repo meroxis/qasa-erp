@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { dateText, KEYS, LANGS, ltr, money, parseNumber, qty, translate, type Lang } from '../src/i18n';
+import { dateText, KEYS, LANGS, ltr, money, parseNumber, privacyUrl, qty, translate, type Lang } from '../src/i18n';
 import { contrast, PALETTES, type Palette } from '../src/theme';
 
 const root = join(__dirname, '..');
@@ -176,6 +176,39 @@ describe('fonts', () => {
   it('ships with the fonts\' licence', () => {
     expect(readFileSync(join(fonts, 'NotoSansArabic-OFL.txt'), 'utf8')).toMatch(/SIL Open Font License/);
     expect(readFileSync(join(fonts, 'IBMPlexSans-OFL.txt'), 'utf8')).toMatch(/SIL Open Font License/);
+  });
+});
+
+describe('what the phone says about privacy', () => {
+  it('names the one thing an office may ask others about: the barcode of an item being added', () => {
+    const said = (lang: Lang) => translate(lang, 'pairPrivacy');
+    // (1.0 to 1.2 said that nothing goes to anyone else, which is not whole once product pictures are switched on)
+    expect(said('ar')).not.toMatch(/لا يصل شيء إلى أي جهة/);
+    expect(said('en')).not.toMatch(/Nothing goes to anyone/i);
+    expect(said('ku')).not.toMatch(/هیچ شتێک ناگاتە/);
+    expect(said('ar')).toMatch(/قواعد بيانات المنتجات المفتوحة عن باركود المادة/);
+    expect(said('en')).toMatch(/open product databases about the barcode of an item/);
+    expect(said('ku')).toMatch(/بارکۆدی ئەو کاڵایەی[^.]*بنکەدراوە کراوەکانی بەرهەمەکان/);
+    // short enough to be read before pairing
+    for (const lang of LANGS) expect(said(lang).length, lang).toBeLessThan(260);
+  });
+
+  it('opens the website\'s privacy policy in the app\'s language', () => {
+    expect(LANGS.map(privacyUrl)).toEqual(['https://qasaerp.com/privacy/', 'https://qasaerp.com/en/privacy/', 'https://qasaerp.com/ku/privacy/']);
+    expect(readFileSync(join(root, 'src/screens/more.tsx'), 'utf8')).toContain('Linking.openURL(privacyUrl(lang))');
+  });
+
+  it('sends an item\'s picture drawn anew and small, and leaves no copy of the original in the phone\'s cache', () => {
+    const screen = readFileSync(join(root, 'src/screens/items.tsx'), 'utf8');
+    const keep = screen.slice(screen.indexOf('async function keepSmall'), screen.indexOf('async function shoot'));
+    // both ways to a picture go through it: the camera's, and one chosen from the gallery
+    expect(screen.match(/await keepSmall\(/g)).toHaveLength(2);
+    expect(keep).toContain('picture.resize({ width: 800 })');
+    expect(keep).toContain('format: SaveFormat.JPEG');
+    expect(keep).toMatch(/deleteTemporary\(saved\.uri\);[\s\S]*finally \{\s*deleteTemporary\(uri\);/);
+    expect(screen).not.toContain('uri: saved.uri');
+    // what a stopped app left behind goes at the next start: the camera's, the gallery picker's and the small copies
+    expect(readFileSync(join(root, 'src/staff/files.ts'), 'utf8')).toContain("const TEMP_DIRS = ['Camera', 'ImagePicker', 'ImageManipulator'];");
   });
 });
 

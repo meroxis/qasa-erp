@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { migrate, openDatabase, SCHEMA_VERSION, schemaVersion, type Db } from './db.ts';
 import { buildApp } from './app.ts';
 import { postInvoice } from './invoices.ts';
+import { listEntries } from './journal.ts';
 import { todayIso } from '@qasa/core';
 
 let db: Db;
@@ -179,6 +180,75 @@ describe('purchase and sale invoices', () => {
     const tb = await trialBalance();
     expect(tb.get('1371')).toBe(5_400_000);
     expect(tb.get('1611')).toBe(823_600);
+  });
+});
+
+// 2.1: the vouchers list showed the sum of a posting's debits: a sale of 100,000 that cost 70,000 read 170,000
+describe('an invoice in the list of vouchers', () => {
+  type Row = { id: string; type: string; currency: string; total: number; baseTotal: number; docTotal: number | null };
+  const listed = async (query = '') => (await get(`/api/entries${query}`)).json() as Row[];
+  const row = async (id: string) => (await listed()).find((e) => e.id === id)!;
+
+  it('has its own total beside the sum of its lines, for a sale, its cancelling and a purchase', async () => {
+    const bought = (await postNew(purchase(10, 600_000, { discount: 100_000 }))).json();
+    expect(await row(bought.entryId)).toMatchObject({ type: 'purchase', total: 5_900_000, docTotal: 5_900_000 });
+
+    const sold = (await postNew(sale())).json();
+    const own = sold.lines.reduce((sum: number, l: { cost: number | null }) => sum + (l.cost ?? 0), 0);
+    expect(own).toBe(1_770_000);
+    expect(await row(sold.entryId)).toMatchObject({ type: 'sale', total: 2_520_800 + own, baseTotal: 2_520_800 + own, docTotal: 2_520_800 });
+
+    const cancelled = (await post(`/api/invoices/${sold.id}/cancel`, { date: '2026-09-27' })).json();
+    expect(await row(cancelled.cancelEntryId)).toMatchObject({ type: 'reversal', total: 2_520_800 + own, docTotal: 2_520_800 });
+    expect(await row(sold.entryId)).toMatchObject({ docTotal: 2_520_800 });
+    // the filters give the same figures
+    expect(await listed('?type=reversal')).toEqual([expect.objectContaining({ id: cancelled.cancelEntryId, docTotal: 2_520_800 })]);
+  });
+
+  it('has the return\'s own total for goods that came back and for goods sent back at another price', async () => {
+    const bought = (await postNew(purchase(10, 600_000))).json();
+    // a second lot moves the average cost to 620,000
+    await postNew(purchase(10, 640_000));
+    const sold = (await postNew(sale({ lines: [{ itemId: acId, qtyMilli: 11_000, unitPrice: 823_600 }] }))).json();
+    const back = await post(`/api/invoices/${sold.id}/returns`, { date: '2026-09-27', payment: 'credit', lines: [{ lineNo: 1, qtyMilli: 1000 }] });
+    expect(back.statusCode, back.body).toBe(201);
+    expect(await row(back.json().entryId)).toMatchObject({ type: 'sale_return', docTotal: 823_600, total: 823_600 + 620_000 });
+    // the ten that are left are worth 6,200,000 and go back for the 6,000,000 they were bought for: the difference is a line too
+    const sent = await post(`/api/invoices/${bought.id}/returns`, { date: '2026-09-27', payment: 'credit', lines: [{ lineNo: 1, qtyMilli: 10_000 }] });
+    expect(sent.statusCode, sent.body).toBe(201);
+    expect(await row(sent.json().entryId)).toMatchObject({ type: 'purchase_return', docTotal: 6_000_000, total: 6_200_000 });
+  });
+
+  it('has a dollar invoice\'s total in cents, and nothing for a voucher that is no invoice\'s', async () => {
+    await postNew(purchase(10, 600_000));
+    const dollars = (await postNew(sale({ currency: 'USD', rateX100: 142_000, lines: [{ itemId: acId, qtyMilli: 1000, unitPrice: 580_00 }] }))).json();
+    expect(await row(dollars.entryId)).toMatchObject({ currency: 'USD', docTotal: 580_00 });
+    const voucher = async (kind: string) => (await post('/api/vouchers', {
+      kind, date: '2026-09-27', cashAccountCode: '1811', description: 'Shop', currency: 'IQD', rateX100: 100, items: [{ accountCode: kind === 'payment' ? '33' : '42', amount: 5_000 }]
+    })).json().id as string;
+    const journal = (await post('/api/entries', {
+      date: '2026-09-27', description: 'From the owner', currency: 'IQD', rateX100: 100, lines: [{ accountCode: '1811', debit: 9_000, credit: 0 }, { accountCode: '21', debit: 0, credit: 9_000 }]
+    })).json().id as string;
+    for (const [id, total] of [[await voucher('receipt'), 5_000], [await voucher('payment'), 5_000], [journal, 9_000]] as const) {
+      expect(await row(id)).toMatchObject({ total, docTotal: null });
+    }
+  });
+
+  it('costs one more question for the whole list, answered through the invoices\' indexes, and none for an empty one', async () => {
+    const asked: string[] = [];
+    const watched: Db = { ...(db.dialect ? { dialect: db.dialect } : {}), exec: (sql) => db.exec(sql), prepare: (sql) => { asked.push(sql); return db.prepare(sql); }, close: () => undefined };
+    expect(listEntries(watched)).toEqual([]);
+    expect(asked).toHaveLength(1);
+    await postNew(purchase(10, 600_000));
+    await postNew(sale());
+    asked.length = 0;
+    expect(listEntries(watched)).toHaveLength(2);
+    const onInvoices = asked.filter((sql) => /\bFROM invoices\b/.test(sql));
+    expect(onInvoices).toHaveLength(1);
+    if (process.env.QASA_TEST_DB) return;
+    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${onInvoices[0]}`).all('a', 'b', 'a', 'b') as { detail: string }[]).map((r) => r.detail).join(' | ');
+    expect(plan).toMatch(/invoices_entry .*invoices_cancel_entry /);
+    expect(plan).not.toMatch(/SCAN invoices/);
   });
 });
 

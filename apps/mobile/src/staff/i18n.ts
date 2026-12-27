@@ -122,6 +122,11 @@ export const STAFF_T = {
   errItemNotStock: ['السطر {n}: الخدمات لا تُنقل في المخزن', 'Line {n}: services don’t move in stock', 'ڕیزی {n}: خزمەتگوزاری لە کۆگادا ناگوازرێتەوە'],
   errPoPending: ['لهذا الأمر فاتورة استلام مسودة؛ تُرحَّل أو تُحذف أولاً', 'This order has a draft receiving invoice; it is posted or deleted first', 'ئەم داواکارییە پسوولەی وەرگرتنی ڕەشنووسی هەیە؛ سەرەتا پۆست دەکرێت یان دەسڕدرێتەوە'],
   errPoOver: ['الكمية أكثر من المتبقي في أمر الشراء', 'More than is still to come on the order', 'بڕەکە زیاترە لەوەی لە داواکاریی کڕیندا ماوە'],
+  // batches, in the PC's own words (apps/web/src/i18n/batches.ts: err_batch_*; a test compares them)
+  errBatchInsufficient: ['السطر {n}: لا تكفي الكمية في الوجبة (المتوفر {a}).', 'Line {n}: not enough in the batch ({a} available).', 'ڕیزی {n}: بڕی وەجبەکە بەس نییە ({a} هەیە).'],
+  errBatchExpired: ['السطر {n}: المتوفر من غير المنتهي {a} فقط؛ الباقي منتهي الصلاحية.', 'Line {n}: only {a} is within its expiry date; the rest has expired.', 'ڕیزی {n}: تەنها {a} بەسەرنەچووە؛ ئەوانی تر بەسەرچوون.'],
+  errBatchInvalid: ['السطر {n}: الوجبة ليست لهذه المادة.', 'Line {n}: that batch isn’t this item’s.', 'ڕیزی {n}: ئەو وەجبەیە هی ئەم کاڵایە نییە.'],
+  errBatchHeld: ['السطر {n}: إحدى وجبات هذه المادة موقوفة. المتوفر من دونها {a}.', 'Line {n}: a batch of this item is on hold. {a} is available without it.', 'ڕیزی {n}: وەجبەیەکی ئەم کاڵایە ڕاگیراوە. بەبێ ئەو {a} هەیە.'],
 
   // ——— phone app 1.3: a restaurant's waiter ———
   rsTables: ['الطاولات', 'Tables', 'مێزەکان'],

@@ -63,7 +63,8 @@ export const CartLines = memo(function CartLines({ cart, currency, warehouseId, 
                   </button>
                 )}
               </span>
-              <BatchPick item={l.item} warehouseId={warehouseId} value={l.batchId ?? ''} onChange={(batchId) => onLine(key, { batchId })} />
+              {/* (2.1: a batch on hold shows in the list, marked, and can't be picked for a sale: the server refuses it) */}
+              <BatchPick item={l.item} warehouseId={warehouseId} value={l.batchId ?? ''} heldUsable={false} onChange={(batchId) => onLine(key, { batchId })} />
               {rxItems.has(l.item.id) && <RxTick seen={!!l.rxSeen} onChange={(rxSeen) => onLine(key, { rxSeen })} />}
               {offer > 0 && <span className="pos-line-offer small"><Icon name="tag" size={13} /> {offerNames[i + 1] ?? t('of_lineOffer')} −{i18n.money(offer, currency)}</span>}
             </div>

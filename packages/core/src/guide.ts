@@ -13,6 +13,9 @@ export const GUIDE_SLUGS = [
   'purchases-and-suppliers',
   'stock-items-warehouses-counts',
   'point-of-sale',
+  // 2.1: what a shop has beside its till (offers, delivery, debts to collect, consignment), and restaurants and cafés
+  'market-extras',
+  'restaurants-and-cafes',
   'banks-safes-and-cheques',
   'reports-final-accounts-year-end',
   'users-roles-and-sign-in',

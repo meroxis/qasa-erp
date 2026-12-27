@@ -192,7 +192,7 @@ describe('3 · a voucher a refund made', () => {
 describe('4 · the locks wrong PINs leave', () => {
   it('starts a cashier\'s count again when a supervisor types the right PIN', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     for (let round = 0; round < 2; round++) {
       for (let i = 0; i < 4; i++) expect((await wrongPin(shift.id, round * 4 + i, who.las!)).json()).toMatchObject({ details: [{ code: 'pin_wrong' }] });
@@ -203,7 +203,7 @@ describe('4 · the locks wrong PINs leave', () => {
 
   it('counts within fifteen minutes of the first wrong PIN: a typo every ten minutes never locks', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     for (let i = 0; i < 6; i++) {
       expect((await wrongPin(shift.id, i, who.las!)).json()).toMatchObject({ details: [{ code: 'pin_wrong' }] });
@@ -241,7 +241,7 @@ describe('4 · the locks wrong PINs leave', () => {
 
   it('lets an admin lift the locks (the fifteen minutes and the day), in the audit log; nobody else', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     for (let i = 0; i < 5; i++) await wrongPin(shift.id, i, who.las!);
     expect((await rightPin(shift.id, who.las!)).json()).toMatchObject({ error: 'pin_locked' });
@@ -267,7 +267,7 @@ describe('4 · the locks wrong PINs leave', () => {
 describe('5 · the rate of dollars at the till', () => {
   it('holds dollar notes and dollar sales to today\'s rate on the rate board (else the company\'s): 3% free, to 15% a supervisor\'s, beyond refused', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     // the till is told the rate it is held to: the company's while the board has none for today
     expect((await get('/api/pos/rules', who.las!)).json().rate).toMatchObject({ referenceX100: 142_000, freePct: 3, bandPct: 15 });
@@ -299,7 +299,7 @@ describe('5 · the rate of dollars at the till', () => {
 
   it('keeps a sale a cut-off till made at a rate that needs a supervisor waiting for one', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     const kept = (reference: string, rateX100: number) => sell(shift.id, {
       lines: [tea(10)], usdCash: { amount: 2000, rateX100 }, offline: { reference, soldAt: new Date().toISOString(), soldOn: TODAY }
@@ -326,7 +326,7 @@ describe('5 · the rate of dollars at the till', () => {
 
   it('takes a kept sale of a past day freely only at a rate within 3% of that day\'s rate and of today\'s; any other waits for a supervisor, none is a dead end (round four)', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     const day = (n: number) => addDays(TODAY, -n);
     db.prepare('UPDATE pos_shifts SET opened_at = ? WHERE id = ?').run(`${day(3)}T06:00:00.000Z`, shift.id);
@@ -369,7 +369,7 @@ describe('5 · the rate of dollars at the till', () => {
 describe('6 · what a discount or a price approval is for', () => {
   it('never lets a discount approved on a large basket become a larger share of a smaller one', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     expect((await put('/api/pos/rules', { supervisor: { ...RULES, discountPct: 10 } }, who.admin!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     // 8,000 off twenty teas (55,000): 14.5%
@@ -389,7 +389,7 @@ describe('6 · what a discount or a price approval is for', () => {
 
   it('holds a price approval to the currency it was given in', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     expect((await put('/api/pos/rules', { supervisor: { ...RULES, price: true } }, who.admin!)).statusCode).toBe(200);
     const phone = (await post('/api/items', { code: 'PH', name: { ar: 'هاتف', en: 'Phone', ku: 'مۆبایل' }, unit: 'piece', salePrice: 10_000, saleCurrency: 'USD', trackStock: false }, who.admin!)).json();
     const shift = await openShift(who.las!);
@@ -406,7 +406,7 @@ describe('6 · what a discount or a price approval is for', () => {
 describe('7 · a refund asked on the invoice screens', () => {
   it('is approved by a supervisor\'s PIN there, for someone with no till: that invoice, those lines, once, never by themselves', async () => {
     const who = await signIn({ sam: ['sales'], kay: ['pos'], raz: ['supervisor', 'sales'], vic: ['viewer'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     expect((await put('/api/pos/rules', { supervisor: { ...RULES, refund: true } }, who.admin!)).statusCode).toBe(200);
     // Kay's shift is open on the safe; Sam (sales, no till) sold on the invoice screen into it
     await openShift(who.kay!);

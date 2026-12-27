@@ -9,8 +9,9 @@ import { TillClothingButtons } from './industry/ClothingTools.tsx';
 import { may } from './may.ts';
 import { Gold } from './pages/Gold.tsx';
 import { Offers } from './pages/Offers.tsx';
+import { Users } from './pages/Users.tsx';
 import { SupervisorPinModal } from './pos/SupervisorPin.tsx';
-import { ScreenAddress } from './pos/TillRulesSettings.tsx';
+import { PinCard, ScreenAddress } from './pos/TillRulesSettings.tsx';
 
 // 2.0.3: buttons and texts of the till, the Offers page and the till's settings.
 
@@ -22,9 +23,9 @@ vi.mock('./components.tsx', async (importOriginal) => ({
 vi.mock('./pos.css', () => ({}));
 
 const LANGS = ['ar', 'en', 'ku'] as const;
-const render = (node: ReactNode, role: Role = 'admin', lang: (typeof LANGS)[number] = 'en', feature = 'clothingShop') => renderToStaticMarkup(
+const render = (node: ReactNode, role: Role = 'admin', lang: (typeof LANGS)[number] = 'en', feature = 'clothingShop', userKey?: string) => renderToStaticMarkup(
   <I18nContext.Provider value={makeI18n(lang, 'western', () => {}, () => {})}>
-    <DataContext.Provider value={{ accounts: [], settings: { businessTypes: ['clothingShop'] }, plan: { features: [feature] }, permissions: permissionsOf([role]) } as never}>{node}</DataContext.Provider>
+    <DataContext.Provider value={{ accounts: [], settings: { businessTypes: ['clothingShop'] }, plan: { features: [feature], limits: { users: null } }, permissions: permissionsOf([role]), userKey } as never}>{node}</DataContext.Provider>
   </I18nContext.Provider>
 );
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -50,14 +51,76 @@ describe('a supervisor’s own PIN', () => {
     expect(may(permissionsOf(['pos']), 'ownPin')).toBe(false);
   });
 
-  it('asks for a new PIN only, hidden while it is typed, and names no other person', () => {
+  it('asks for a new PIN, hidden while it is typed, and names no other person; with sign-in on for the account password too (2.1)', () => {
     for (const lang of LANGS) {
       const { t } = makeI18n(lang, 'western', () => {}, () => {});
-      const html = render(<SupervisorPinModal onClose={() => {}} />, 'supervisor', lang);
-      expect(html).toContain(t('tu_newPin'));
-      expect(html.match(/<input/g)).toHaveLength(1);
-      expect(html).toMatch(/<input[^>]*type="password"/);
+      // sign-in off: every PC is the owner, no password exists to ask for
+      const off = render(<SupervisorPinModal askPassword={false} onClose={() => {}} />, 'supervisor', lang);
+      expect(off).toContain(t('tu_newPin'));
+      expect(off.match(/<input/g)).toHaveLength(1);
+      expect(off).toMatch(/<input[^>]*type="password"/);
+      expect(off).not.toContain(t('currentPassword'));
+      expect(off).not.toContain('current-password');
+      // sign-in on: the PIN and the person's own password, both hidden, and Save waits for both
+      const on = render(<SupervisorPinModal askPassword onClose={() => {}} />, 'supervisor', lang);
+      expect(on).toContain(t('tu_newPin'));
+      expect(on).toContain(t('currentPassword'));
+      const inputs = on.match(/<input[^>]*>/g)!;
+      expect(inputs).toHaveLength(2);
+      for (const input of inputs) expect(input).toContain('type="password"');
+      expect(inputs[0]).toContain('autoComplete="off"');
+      expect(inputs[1]).toContain('autoComplete="current-password"');
+      expect(on).toMatch(/<button type="submit"[^>]*disabled=""/);
     }
+  });
+
+  it('is set in Settings the same way: the password field shows only with sign-in on (2.1)', () => {
+    for (const lang of LANGS) {
+      const { t } = makeI18n(lang, 'western', () => {}, () => {});
+      const off = render(<PinCard has={false} short={false} onSaved={() => {}} />, 'admin', lang, 'clothingShop', 'name:Mer');
+      expect(off.match(/<input/g)).toHaveLength(1);
+      expect(off).not.toContain('current-password');
+      const on = render(<PinCard has short={false} onSaved={() => {}} />, 'admin', lang, 'clothingShop', 'user:u1');
+      const inputs = on.match(/<input[^>]*>/g)!;
+      expect(inputs).toHaveLength(2);
+      expect(inputs[0]).toContain(`aria-label="${t('tu_newPin')}"`);
+      expect(inputs[1]).toContain('autoComplete="current-password"');
+      expect(inputs[1]).toContain(`aria-label="${t('currentPassword')}"`);
+      for (const input of inputs) expect(input).toContain('type="password"');
+    }
+    // both screens send the password in the request's body, and only when it was asked for
+    expect(source('./pos/rules-api.ts')).toContain("request<{ ok: true }>('PUT', '/api/pos/pin', { pin, ...(password ? { password } : {}) })");
+    expect(source('./pos/SupervisorPin.tsx')).toContain('tillRulesApi.setPin(pin, askPassword ? password : undefined)');
+    expect(source('./pos/TillRulesSettings.tsx')).toContain('tillRulesApi.setPin(pin, askPassword ? password : undefined)');
+    expect(source('./App.tsx')).toContain('<SupervisorPinModal askPassword={me.signInRequired} onClose={() => setSettingPin(false)} />');
+  });
+
+  it('is removed by an admin in Users, only for someone who has one, after a question that names them (2.1)', () => {
+    const person = { roles: ['supervisor'], active: true, hasPassword: true, createdAt: '2026-12-01T08:00:00.000Z', lastLoginAt: null, overLimit: false };
+    const me = { signInRequired: true, separateDuties: false, demo: false, user: { id: 'u1', name: 'Mer', username: 'mer', roles: ['admin'], permissions: permissionsOf(['admin']) } };
+    const texts = new Set<string>();
+    try {
+      for (const lang of LANGS) {
+        const { t } = makeI18n(lang, 'western', () => {}, () => {});
+        loaded.data = [{ ...person, id: 'u1', username: 'mer', name: 'Mer', roles: ['admin'], hasPin: false }, { ...person, id: 'u2', username: 'las', name: 'Las', hasPin: true },
+          // (a server from before 2.1 says nothing of PINs: no button)
+          { ...person, id: 'u3', username: 'raz', name: 'Raz' }];
+        const html = render(<Users me={me as never} onMeChanged={() => {}} />, 'admin', lang, 'roles', 'user:u1');
+        const rows = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>')).split('</tr>').filter((r) => r.includes('<td'));
+        expect(rows).toHaveLength(3);
+        expect(rows.map((r) => r.includes('data-action="remove-pin"')), lang).toEqual([false, true, false]);
+        expect(rows[1]).toContain(`>${t('tu_pinRemove')}</button>`);
+        // the question names the person and says what follows; no text is left in another language or with its gap unfilled
+        const asked = t('tu_pinRemoveQ', { name: 'Las' });
+        expect(asked).toContain('Las');
+        expect(asked).not.toContain('{name}');
+        for (const key of ['tu_pinRemove', 'tu_pinRemoveQ', 'tu_pinRemoved', 'a_remove_pin'] as const) { expect(t(key).trim(), key).not.toBe(''); texts.add(`${key}:${t(key)}`); }
+      }
+    } finally { loaded.data = null; }
+    expect(texts.size).toBe(12);
+    const users = source('./pages/Users.tsx');
+    expect(users).toContain("if (window.confirm(t('tu_pinRemoveQ', { name: u.name }))) void run(() => tillRulesApi.removePin(u.id), t('tu_pinRemoved'));");
+    expect(source('./pos/rules-api.ts')).toContain("request<{ ok: true }>('DELETE', `/api/users/${encodeURIComponent(userId)}/pos-pin`)");
   });
 });
 

@@ -46,6 +46,13 @@ export const OUTBOX_TEXT = {
   ob_sendNow: ['أرسل الآن', 'Send now', 'ئێستا بینێرە'],
   ob_supervisor: ['موافقة المشرف', 'Supervisor’s approval', 'ڕەزامەندی سەرپەرشتیار'],
   ob_supervisorHint: ['يحتاج هذا البيع موافقة المشرف (سعر أقل من القائمة أو خصم فوق الحد). يكتب المشرف رمزه هنا فيُرسل البيع، أو يتجاهله المدير.', 'This sale needs a supervisor’s approval (a price below the list, or a discount over the limit). A supervisor types their PIN here and the sale is sent, or an admin discards it.', 'ئەم فرۆشتنە پێویستی بە ڕەزامەندی سەرپەرشتیارە (نرخێکی خوار لیست یان داشکاندنی سەرووی سنوور). سەرپەرشتیار پینەکەی لێرە دەنووسێت و فرۆشتنەکە دەنێردرێت، یان بەڕێوەبەر پشتگوێی دەخات.'],
+  // 2.1: the same approval, for a kept sale whose stock is a batch put on hold: said before the PIN is typed
+  ob_supervisorHeld: ['بضاعة من وجبة موقوفة، وليس سعراً', 'goods from a batch on hold, not a price', 'کاڵا لە وەجبەیەکی ڕاگیراو، نەک نرخ'],
+  ob_supervisorHeldHint: [
+    'هذا البيع ليس عن سعر أو خصم: بضاعته من وجبة موقوفة (بضاعة أُوقف بيعها) وقد خرجت والكاشير غير متصل. إذا كتب المشرف رمزه هنا سُجّل البيع من الوجبة الموقوفة وكُتب الاسمان في سجل التدقيق وظهر في صفحة سحب الوجبة. أو يتجاهله المدير.',
+    'This sale is not about a price or a discount: its goods come from a batch on hold (stopped goods) and left while the till was cut off. If a supervisor types their PIN here, the sale is booked from the batch on hold, both names are written to the audit log, and it shows on the batch’s recall page. Or an admin discards it.',
+    'ئەم فرۆشتنە دەربارەی نرخ یان داشکاندن نییە: کاڵاکەی لە وەجبەیەکی ڕاگیراوە (کاڵای وەستێنراو) و کاتێک کاشێر بێ پەیوەندی بوو دەرچووە. ئەگەر سەرپەرشتیار پینەکەی لێرە بنووسێت، فرۆشتنەکە لە وەجبە ڕاگیراوەکە تۆمار دەکرێت، هەردوو ناوەکە لە تۆماری وردبینیدا دەنووسرێن و لە پەڕەی کێشانەوەی وەجبەکەدا دەردەکەوێت. یان بەڕێوەبەر پشتگوێی دەخات.'
+  ],
   ob_supervisorOk: ['تمت الموافقة؛ يُرسل البيع الآن', 'Approved; the sale is being sent', 'ڕەزامەندی درا؛ فرۆشتنەکە دەنێردرێت'],
   ob_discard: ['حذف من القائمة…', 'Discard…', 'لابردن لە لیستەکە…'],
   ob_discardTitle: ['حذف من قائمة الانتظار؟', 'Discard from the waiting list?', 'لە لیستی چاوەڕوانی لاببرێت؟'],

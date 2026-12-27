@@ -82,7 +82,7 @@ describe('a return at the till', () => {
     expect((await get(`/api/pos/shifts/${shift.id}/sale?q=${encodeURIComponent(eastern)}`, who.las!)).json().id).toBe(found.json().id);
 
     // the rules ask for a supervisor on refunds: without an approval the server refuses
-    expect((await put('/api/pos/pin', { pin: '407163' }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: '407163', password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     expect((await put('/api/pos/rules', { supervisor: { lineDelete: false, void: false, price: false, discountPct: 0, noSale: false, refund: true, creditOver: false } }, who.admin!)).statusCode).toBe(200);
     const body = { invoiceId: found.json().id, lines: [{ lineNo: 1, qtyMilli: 1_000 }] };
     expect((await post(`/api/pos/shifts/${shift.id}/returns`, body, who.las!)).json()).toMatchObject({ details: [{ code: 'pos_needs_supervisor', action: 'refund' }] });

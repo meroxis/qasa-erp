@@ -17,7 +17,8 @@ export const remember = (v: string) => { try { localStorage.setItem(REGISTER_KEY
 
 /**
  * qtyMilli: in the line's unit (null: the item's base unit); unitPrice: per that unit. batchId: the batch picked by
- * hand ('' automatic); rxSeen: a pharmacy's "prescription seen" tick (a reminder, not sent).
+ * hand ('' automatic); rxSeen: a pharmacy's "prescription seen" tick (a reminder; 2.1: for a controlled medicine it
+ * starts the tick of the question before the sale, and that one is sent and kept in the register).
  */
 export interface CartLine { item: ItemView; qtyMilli: number; unitPrice: number; unit: LineUnit; batchId?: string; rxSeen?: boolean }
 export const lineKey = (l: Pick<CartLine, 'item' | 'unit'>) => `${l.item.id}|${l.unit ?? ''}`;
@@ -36,6 +37,14 @@ export function cartCounts(cart: readonly CartLine[], base: (l: CartLine) => num
 }
 
 export const lineTotal = (l: CartLine) => Math.round((l.qtyMilli * l.unitPrice) / 1000);
+
+/**
+ * 2.1: the basket as the question about controlled medicines reads it (PharmacyPrompts useControlledBefore). A line's
+ * number is its place in the basket as it is now (1 on): the same place it has in the sale's `lines`, which is how the
+ * server finds the line of each answer, whatever was removed or moved before.
+ */
+export const controlledSaleLines = (cart: readonly CartLine[]) =>
+  cart.map((l, i) => ({ lineNo: i + 1, itemId: l.item.id, itemName: l.item.name, ...(l.rxSeen ? { rxSeen: true } : {}) }));
 
 export function money2(i18n: I18n, m: Money2): string {
   return m.USD ? `${i18n.money(m.IQD, 'IQD')} · ${i18n.money(m.USD, 'USD')}` : i18n.money(m.IQD, 'IQD');

@@ -12,8 +12,8 @@ describe('user guide addresses', () => {
     expect(guideUrl('industry-tools', 'ku')).toBe('https://qasaerp.com/ku/guide/industry-tools/');
   });
 
-  it('has the sixteen topics, each once, in lower-case words and dashes', () => {
-    expect(GUIDE_SLUGS).toHaveLength(16);
+  it('has the eighteen topics, each once, in lower-case words and dashes', () => {
+    expect(GUIDE_SLUGS).toHaveLength(18);
     expect(new Set(GUIDE_SLUGS).size).toBe(GUIDE_SLUGS.length);
     for (const slug of GUIDE_SLUGS) expect(slug).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
   });
@@ -27,6 +27,20 @@ describe('user guide addresses', () => {
         expect(isGuideUrl(url)).toBe(true);
       }
     }
+  });
+
+  it('knows the two topics of 2.1 in each language, on qasaerp.com only', () => {
+    for (const [slug, path] of [['market-extras', 'market-extras'], ['restaurants-and-cafes', 'restaurants-and-cafes']] as const) {
+      expect(LANGS.map((lang) => guideUrl(slug, lang))).toEqual([
+        `https://qasaerp.com/guide/${path}/`, `https://qasaerp.com/en/guide/${path}/`, `https://qasaerp.com/ku/guide/${path}/`
+      ]);
+      for (const bad of [
+        `http://qasaerp.com/guide/${path}/`, `https://my.qasaerp.com/guide/${path}/`, `https://qasaerp.com.evil.example/guide/${path}/`,
+        `https://qasaerp.com/guide/${path}`, `https://qasaerp.com/guide/${path}/?x=1`, `https://qasaerp.com/guide/${path}/#top`
+      ]) expect(isGuideUrl(bad), bad).toBe(false);
+    }
+    // medicine warehouses are a section of the industry tools' page, not a page of their own
+    expect(isGuideSlug('medicine-warehouse')).toBe(false);
   });
 
   it('refuses a topic that is not in the list, and falls back to Arabic for an unknown language', () => {

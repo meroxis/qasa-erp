@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DataContext } from './components.tsx';
 import { I18nContext, makeI18n } from './i18n.ts';
+import type { EntrySummary } from './api.ts';
 import { ChequeDetail } from './pages/Banking.tsx';
+import { EntriesTable } from './pages/Entries.tsx';
 import { CONSIGNMENT_TEXT } from './i18n/consignment.ts';
 import { PHONE_TEXT } from './i18n/phone.ts';
 import { RELAY_TEXT } from './i18n/relay.ts';
@@ -38,6 +40,30 @@ describe('a cheque’s amount', () => {
 
   it('names it once in the dialog of a cheque’s step', () => {
     expect(src('./pages/Banking.tsx')).not.toMatch(/i18n\.money\(([\w.]+)\.amount, \1\.currency\)\}(<\/strong>)? \{\1\.currency\}/);
+  });
+});
+
+describe('an invoice in the list of vouchers', () => {
+  const row = (more: Partial<EntrySummary>) => {
+    const entry = {
+      id: 'e1', number: 'SAL-1', type: 'sale', status: 'approved', date: '2026-12-20', description: 'Sale', currency: 'IQD', rateX100: 100, party: 'Mer', total: 170_000, baseTotal: 170_000, ...more
+    } as unknown as EntrySummary;
+    return renderToStaticMarkup(
+      <I18nContext.Provider value={i18n.en}><DataContext.Provider value={{ permissions: [], settings: null } as never}><EntriesTable entries={[entry]} /></DataContext.Provider></I18nContext.Provider>
+    );
+  };
+
+  it('shows what the invoice says, not the sum of its posting with the cost of the goods', () => {
+    expect(row({ docTotal: 100_000 })).toContain('100,000');
+    expect(row({ docTotal: 100_000 })).not.toContain('170,000');
+    expect(row({ docTotal: 580_00, currency: 'USD', total: 900_00 })).toContain(i18n.en.money(580_00, 'USD'));
+    // an invoice of nothing (a gift) is 0, not its cost
+    expect(row({ docTotal: 0 })).not.toContain('170,000');
+  });
+
+  it('shows the voucher\'s own amount where there is no invoice, or an older office PC does not say', () => {
+    expect(row({ type: 'receipt', docTotal: null })).toContain('170,000');
+    expect(row({})).toContain('170,000');
   });
 });
 
@@ -85,6 +111,11 @@ describe('texts that say what is true', () => {
 });
 
 describe('Kurdish words', () => {
+  it('call a printer چاپکەر in every text of the app\'s main list', () => {
+    expect(i18n.ku.t('f_pos')).toContain('چاپکەری وەسڵ');
+    expect(src('./i18n.ts')).not.toContain('پرینتەر');
+  });
+
   it('call posting to the books پۆست on the consignment page, never ناردن (send)', () => {
     expect(CONSIGNMENT_TEXT.cg_post).toEqual(['ترحيل', 'Post', 'پۆستکردن']);
   });

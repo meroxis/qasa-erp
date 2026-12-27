@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { featuresOf, needsNewerOffice, BUSINESS_FEATURES, type Me } from '../src/roles';
 import { LANGS, translate } from '../src/i18n';
 import { OfficeError } from '../src/answers';
-import { addDish, dishesBody, keepPicks, lineState, minutesSince, picksOf, putPicks, setDishCount, type DishDraft } from '../src/staff/waiter';
+import { addDish, dishesBody, forgetPicks, keepPicks, lineState, minutesSince, picksOf, putPicks, setDishCount, type DishDraft } from '../src/staff/waiter';
 
 // Phone app 1.3, a restaurant's waiter: the tables, a table's order, dishes sent to the kitchen and what is ready taken
 // to the table (an office of Qasa ERP 2.1 offers 'waiter' to restaurants only).
@@ -109,6 +109,16 @@ describe('dishes on their way to the office', () => {
     const first = putPicks('t4', async (d, k) => { if (!o.added.length) keepPicks('t4', { ...picksOf('t4'), draft: [pick('tea')] }); await o.add(d, k); }, key);
     await Promise.all([first, putPicks('t4', o.add, key)]);
     expect(o.added).toEqual(['kebab1', 'tea1']);
+  });
+
+  it('keeps picks in the app\'s memory only: never in a file or the outbox, and gone when the phone is unpaired', () => {
+    keepPicks('t5', { draft: [pick('tea')], sent: { key: 'key-9', dishes: [pick('kebab')] } });
+    forgetPicks();
+    expect(picksOf('t5')).toEqual({ draft: [], sent: null });
+    expect(readFileSync(join(root, 'src/staff/waiter.ts'), 'utf8')).not.toMatch(/SecureStore|expo-file-system|outbox/i);
+    const app = readFileSync(join(root, 'App.tsx'), 'utf8');
+    const unpair = app.slice(app.indexOf('const unpair = useCallback'), app.indexOf('}, [link, outbox]);'));
+    for (const step of ['outbox.wipe()', 'forgetOffice()', 'forgetPicks()', 'cleanTemporaryFiles()', 'wipePairing()']) expect(unpair).toContain(step);
   });
 });
 

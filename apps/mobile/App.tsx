@@ -19,6 +19,7 @@ import { Outbox, receiptPosted, type OutboxItem, type OutboxKind, type OutboxSum
 import { sendItem } from './src/send';
 import { cleanTemporaryFiles, sweepShared } from './src/staff/files';
 import type { StockLine } from './src/staff/stock';
+import { forgetPicks } from './src/staff/waiter';
 import { ExpenseScreen } from './src/screens/staff/expense';
 import { InvoiceScreen, InvoicesScreen } from './src/screens/staff/invoices';
 import { ShareScreen } from './src/screens/staff/share';
@@ -223,6 +224,8 @@ function Main() {
     setLink(null);
     await outbox.wipe();
     forgetOffice();
+    forgetPicks();
+    cleanTemporaryFiles();
     await wipePairing();
     setOffice(null);
     setMe(null);

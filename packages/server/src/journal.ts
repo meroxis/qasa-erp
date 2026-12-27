@@ -211,8 +211,11 @@ function approveOwn(db: Db, id: string, type: EntryType, date: string, who: Prep
 /** With the setting on, a new voucher of someone who may approve vouchers is approved as it is made. */
 const approvedAtOnce = (db: Db, who: Preparer | undefined): who is Preparer => !!who && vouchersNeedApproval(db) && approvesOwn(db, who);
 
-/** An entry in a list: no lines, and of its photo only whether it has one. */
-export type EntrySummary = Omit<EntryView, 'lines' | 'actions' | 'invoiceId' | 'stockDocId' | 'image'> & { hasImage: boolean };
+/**
+ * An entry in a list: no lines, and of its photo only whether it has one. `docTotal` (2.1): the invoice's own total when
+ * the entry is an invoice's posting or the cancelling of one, in the entry's currency; null for any other entry.
+ */
+export type EntrySummary = Omit<EntryView, 'lines' | 'actions' | 'invoiceId' | 'stockDocId' | 'image'> & { hasImage: boolean; docTotal: number | null };
 
 const isInvoiceType = (type: EntryType) => DOCUMENT_ENTRY_TYPES.includes(type);
 
@@ -781,6 +784,21 @@ export function isOwnVoucher(db: Db, id: string, userId: string): boolean {
   return !!db.prepare("SELECT 1 FROM entries WHERE id = ? AND prepared_by_id = ? AND type IN ('receipt', 'payment')").get(id, userId);
 }
 
+/**
+ * The own total of the invoice behind each of these entries. The debits of a sale's entry add up to the sale and the
+ * cost of what was sold, which is no figure anybody knows: a list shows what the invoice says. Asked only about entries
+ * the list already gives (the branch and own-voucher limits are theirs), and it is the price, never a cost.
+ */
+function invoiceTotals(db: Db, entryIds: readonly string[]): Map<string, number> {
+  const totals = new Map<string, number>();
+  if (!entryIds.length) return totals;
+  const marks = entryIds.map(() => '?').join(', ');
+  const rows = db.prepare(`SELECT entry_id, cancel_entry_id, total FROM invoices WHERE entry_id IN (${marks}) OR cancel_entry_id IN (${marks})`)
+    .all(...entryIds, ...entryIds) as { entry_id: string | null; cancel_entry_id: string | null; total: number }[];
+  for (const r of rows) for (const id of [r.entry_id, r.cancel_entry_id]) if (id) totals.set(id, Number(r.total));
+  return totals;
+}
+
 export function listEntries(db: Db, f: EntryFilters = {}): EntrySummary[] {
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -802,9 +820,10 @@ export function listEntries(db: Db, f: EntryFilters = {}): EntrySummary[] {
                ORDER BY e.date DESC, e.prepared_at DESC LIMIT ?`;
   params.push(f.limit ?? 500);
   const found = db.prepare(sql).all(...params) as unknown as (EntryRow & ApprovalRow & { total: number; base_total: number; has_image: number })[];
+  const ofInvoice = invoiceTotals(db, found.map((row) => row.id));
   return found.map((row) => {
     const { lines: _lines, actions: _actions, invoiceId: _invoiceId, stockDocId: _stockDocId, image: _image, ...summary } = toView(db, row, [], null, null, false, toApproval(row));
-    return { ...summary, total: row.total ?? 0, baseTotal: row.base_total ?? 0, hasImage: Number(row.has_image) === 1 };
+    return { ...summary, total: row.total ?? 0, baseTotal: row.base_total ?? 0, docTotal: ofInvoice.get(row.id) ?? null, hasImage: Number(row.has_image) === 1 };
   });
 }
 

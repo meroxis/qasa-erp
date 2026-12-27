@@ -73,6 +73,8 @@ export const picksOf = (orderId: string): Picks => kept.get(orderId) ?? NOTHING;
 export function keepPicks(orderId: string, picks: Picks): void {
   if (picks.draft.length || picks.sent) kept.set(orderId, picks); else kept.delete(orderId);
 }
+/** The phone is unpaired: what was picked was for that office's tables. */
+export const forgetPicks = (): void => kept.clear();
 
 /** The office said no: nothing was added. Anything else (no answer, an office in trouble) may have been done. */
 const refused = (e: unknown): boolean => e instanceof OfficeError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;

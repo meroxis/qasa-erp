@@ -89,7 +89,9 @@ Server: `packages/server/src/restaurant.ts` (schema 23: `rs_areas`, `rs_tables`,
   (an offer began or ended) is refused with both sums (`rs_total_changed`), nothing booked.
 - **The bill** prints what is left to pay on the receipt roll under the company's own header, shared evenly by the guests
   if asked (to the dinar: `rsEvenShares`). It is not a receipt. The table shows the bill was printed, never when printing
-  failed.
+  failed. It is in the customer's language when the order's customer has one, else in the screen's; **Bill language** in
+  the print window picks another for that bill (kept nowhere). Kitchen tickets are in the language of the PC that prints
+  them.
 - **Paying is the till's own sale** (`pos.ts sell`) on the cashier's open shift, in the same transaction as the order
   noting what it paid (`rs_paid`): the drawer, the receipt, discounts and credit over the limit (the till's own PIN
   window where its rules ask for a supervisor), the shift's expected cash and the books are the till's. Cash, or on the
@@ -130,8 +132,9 @@ served. Paying, cancelling what the kitchen has, moving and joining tables, and 
 phone link lets through only those routes and those keys (`pro/src/phone/staff-routes.ts`); creating an order and
 adding dishes carry a key, so an answer lost and sent again is made once: the very same dishes go again with the same key,
 and what is picked after that goes with its own (`putPicks` in `apps/mobile/src/staff/waiter.ts`). Leaving a table puts
-its picked dishes on the order without sending them, as on the PC; without the link they stay on the phone until the table
-is opened again. The kitchen's tickets for a phone's order print on the PC an admin chose (see The kitchen).
+its picked dishes on the order without sending them, as on the PC. When the link is lost they stay on the phone, for the
+table's next opening, only while the app stays open (they are in memory and in no file): closing the app or unpairing the
+phone drops them. The kitchen's tickets for a phone's order print on the PC an admin chose (see The kitchen).
 
 ## Not in 2.1 (ideas for later)
 

@@ -2,7 +2,7 @@ import { TILL_CARD_PAYMENTS } from '@qasa/core';
 import { useEffect, useState } from 'react';
 import { ROUNDING_STEPS, type CashRounding } from '@qasa/core';
 import { api, type ItemView, type UserView } from '../api.ts';
-import { AccountCombo, AmountInput, attempt, ErrorBox, Icon, useLoad, useToast } from '../components.tsx';
+import { AccountCombo, AmountInput, attempt, ErrorBox, Icon, useData, useLoad, useToast } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { href } from '../router.ts';
 import { tillsApi } from '../industry/pos-api.ts';
@@ -353,23 +353,36 @@ function PinAlert({ alert, locked, onCleared }: { alert: NonNullable<TillRulesVi
   );
 }
 
-/** A supervisor's own PIN (an admin is a supervisor too). */
-function PinCard({ has, short, onSaved }: { has: boolean; short: boolean; onSaved(): void }) {
+/**
+ * A supervisor's own PIN (an admin is a supervisor too). 2.1: with sign-in on the account password is asked with it,
+ * for a first PIN and a change alike (the server refuses without it and counts wrong ones): a PC left signed in must
+ * not be enough to set a PIN that approves at every till. With sign-in off every PC is the owner and nothing is asked.
+ */
+export function PinCard({ has, short, onSaved }: { has: boolean; short: boolean; onSaved(): void }) {
   const { t } = useI18n();
   const toast = useToast();
+  // (the app's own key for the person is 'user:<id>' only while sign-in is on: App.tsx userKey)
+  const askPassword = !!useData().userKey?.startsWith('user:');
   const [pin, setPin] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<unknown>(null);
   return (
     <div className="settings-group" data-setting="pos-pin">
       <div className="setting">
         <Icon name="key" size={20} className="setting-icon" />
         <div className="setting-text"><strong>{t('tu_myPin')}</strong><span>{t('tu_pinRule')}</span>{has && !short && <span className="small muted">✓</span>}{short && <span className="chip warn">{t('tu_pinShort')}</span>}</div>
-        <form className="setting-ctl row" style={{ gap: 8 }} onSubmit={(e) => {
+        <form className="setting-ctl row" style={{ gap: 8, flexWrap: 'wrap' }} onSubmit={(e) => {
           e.preventDefault();
-          void tillRulesApi.setPin(pin).then(() => { setPin(''); setError(null); toast(t('tu_pinSaved')); onSaved(); }, setError);
+          // the password is cleared after every try, right or wrong
+          void tillRulesApi.setPin(pin, askPassword ? password : undefined)
+            .then(() => { setPin(''); setError(null); toast(t('tu_pinSaved')); onSaved(); }, setError).finally(() => setPassword(''));
         }}>
-          <input className="input num ltr" type="password" inputMode="numeric" autoComplete="new-password" maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} aria-label={t('tu_myPin')} />
-          <button type="submit" className="btn" disabled={!/^\d{6,8}$/.test(pin)}>{t('tu_setPin')}</button>
+          {/* (not a password of the account: a browser must not offer to keep it as one, beside the real one) */}
+          <input className="input num ltr" type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+            aria-label={askPassword ? t('tu_newPin') : t('tu_myPin')} placeholder={askPassword ? t('tu_newPin') : undefined} />
+          {askPassword && <input className="input ltr" type="password" autoComplete="current-password" maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)}
+            aria-label={t('currentPassword')} placeholder={t('currentPassword')} />}
+          <button type="submit" className="btn" disabled={!/^\d{6,8}$/.test(pin) || (askPassword && !password)}>{t('tu_setPin')}</button>
           <ErrorBox error={error} />
         </form>
       </div>

@@ -3,8 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { roundCash, todayIso } from '@qasa/core';
 import { buildApp } from './app.ts';
 import { openDatabase, type Db } from './db.ts';
-import { resetLoginThrottle } from './auth.ts';
-import { resetDisplayTries, resetPinFailures } from './till-rules.ts';
+import { resetLoginThrottle, type Actor } from './auth.ts';
+import { removePin, resetDisplayTries, resetPinFailures, setPin } from './till-rules.ts';
 import { allowCardPaymentsForTests } from './pos.ts';
 
 // 2.0, Iraqi markets: dinar rounding, a supervisor's PIN, a blind close, the open-price item, credit at the till,
@@ -115,7 +115,7 @@ describe("a supervisor's PIN", () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
     expect((await put('/api/pos/pin', { pin: '123456' }, who.raz!)).json()).toMatchObject({ details: [{ code: 'pin_weak' }] });
     expect((await put('/api/pos/pin', { pin: '407193' }, who.las!)).statusCode).toBe(403);
-    expect((await put('/api/pos/pin', { pin: '407193' }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: '407193', password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     expect((await put('/api/pos/rules', { supervisor: { lineDelete: true, void: true, price: true, discountPct: 10, noSale: true, refund: true, creditOver: true } }, who.admin!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     // a discount over 10%: refused without the approval, taken with it, and the approval is used once
@@ -151,7 +151,7 @@ describe("a supervisor's PIN", () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
     // a PIN set now is 6 to 8 digits
     expect((await put('/api/pos/pin', { pin: '4071' }, who.raz!)).json()).toMatchObject({ details: [{ code: 'pin_invalid' }] });
-    expect((await put('/api/pos/pin', { pin: '407193' }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: '407193', password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     const first = await openShift(who.las!, 'X0');
     // a cashier holds one open shift: opening another to start the count again is refused
     expect((await post('/api/pos/shifts', { register: 'X1', cashAccountCode: '1811', warehouseId, openingCash: 0 }, who.las!)).json()).toMatchObject({ error: 'pos_shift_already_open' });
@@ -172,7 +172,7 @@ describe("a supervisor's PIN", () => {
 
   it('counts PINs sent all at once before checking them: a burst is locked after five (reliability review #1)', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: '407193' }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: '407193', password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     const guesses = Array.from({ length: 40 }, (_, i) => String(500000 + i)).concat('407193');
     const answers = await Promise.all(guesses.map((pin) => post('/api/pos/approve', { shiftId: shift.id, action: 'discount', pin, amount: 1_000, gross: 10_000 }, who.las!)));
@@ -216,10 +216,252 @@ describe("a supervisor's PIN", () => {
   });
 });
 
+// 2.1: a PIN approves voids and refunds at every till, so setting one asks for the account password (an open session
+// says only that a PC was left signed in), and an admin takes a forgotten one away without ever setting another's.
+describe('setting, changing and removing a PIN (2.1)', () => {
+  const PIN = '407193';
+  const RULES_ON = { supervisor: { lineDelete: true, void: true, price: true, discountPct: 10, noSale: true, refund: true, creditOver: true } };
+  const del = (url: string, h: H = owner) => app.inject({ method: 'DELETE', url, headers: h });
+  const pins = () => (db.prepare('SELECT user_id, pin_hash FROM pos_pins').all() as { user_id: string; pin_hash: string }[]);
+  const logged = (action: string) => (db.prepare('SELECT user, entity, entity_id, details FROM audit_log WHERE action = ? ORDER BY id').all(action) as
+    { user: string; entity: string; entity_id: string | null; details: string | null }[]).map((r) => ({ ...r, details: r.details ? JSON.parse(r.details) as Record<string, unknown> : null }));
+  const idOf = (username: string) => String((db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: string }).id);
+  const actorOf = (username: string, permissions: Actor['permissions']): Actor => ({ id: idOf(username), name: username, username, roles: [], permissions });
+  /** how a setPin called here ended (listened to from the start: the test does other things while it runs) */
+  const ended = (p: Promise<unknown>): Promise<unknown> => p.then(() => 'set', (e: unknown) => e);
+
+  it('asks for the account password: none or a wrong one changes nothing and is written to the log', async () => {
+    const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
+    const none = await put('/api/pos/pin', { pin: PIN }, who.raz!);
+    expect(none.statusCode).toBe(400);
+    expect(none.json()).toMatchObject({ error: 'validation', details: [{ code: 'password_wrong' }] });
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'not-the-password' }, who.raz!)).json()).toMatchObject({ details: [{ code: 'password_wrong' }] });
+    // somebody else's password proves nothing
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'admin-pass-123' }, who.raz!)).json()).toMatchObject({ details: [{ code: 'password_wrong' }] });
+    expect(pins()).toEqual([]);
+    expect(logged('set_pin')).toEqual([]);
+    expect(logged('password_failed')).toHaveLength(3);
+    expect(logged('password_failed')[0]).toMatchObject({ user: 'Raz', entity: 'user', entity_id: idOf('raz'), details: { source: 'local:loopback', for: 'pin' } });
+    // the right one sets it; a change asks again, and a wrong password leaves the PIN that was there
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).json()).toEqual({ ok: true });
+    const first = pins();
+    expect(first).toHaveLength(1);
+    expect((await put('/api/pos/pin', { pin: '825471', password: 'wrong-again' }, who.raz!)).statusCode).toBe(400);
+    expect((await put('/api/pos/pin', { pin: '825471' }, who.raz!)).statusCode).toBe(400);
+    expect(pins()).toEqual(first);
+    expect((await put('/api/pos/rules', RULES_ON, who.admin!)).statusCode).toBe(200);
+    const shift = await openShift(who.las!);
+    expect((await post('/api/pos/approve', { shiftId: shift.id, action: 'no_sale', pin: '825471' }, who.las!)).json()).toMatchObject({ details: [{ code: 'pin_wrong' }] });
+    expect((await post('/api/pos/approve', { shiftId: shift.id, action: 'no_sale', pin: PIN }, who.las!)).json()).toMatchObject({ approver: 'Raz' });
+    expect((await put('/api/pos/pin', { pin: '825471', password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
+    expect((await post('/api/pos/approve', { shiftId: shift.id, action: 'no_sale', pin: '825471' }, who.las!)).json()).toMatchObject({ approver: 'Raz' });
+    expect(logged('set_pin').map((l) => [l.user, l.entity_id, l.details])).toEqual([['Raz', idOf('raz'), {}], ['Raz', idOf('raz'), {}]]);
+  });
+
+  it('holds up guessing: five wrong passwords make the place wait, for a change of password too, and a burst is counted before it is checked', async () => {
+    const who = await signIn({ raz: ['supervisor'] });
+    for (let i = 0; i < 5; i++) expect((await put('/api/pos/pin', { pin: PIN, password: `guess-number-${i}` }, who.raz!)).json()).toMatchObject({ details: [{ code: 'password_wrong' }] });
+    // the right password waits as well, here and where the password is changed (one set of counters, one place to guess at)
+    const held = await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!);
+    expect(held.statusCode).toBe(429);
+    expect(held.json()).toMatchObject({ error: 'too_many_attempts' });
+    expect(held.json().details.retryAfterSeconds).toBeGreaterThan(0);
+    expect((await post('/api/auth/password', { current: 'raz-pass-123', password: 'raz-new-pass-456' }, who.raz!)).statusCode).toBe(429);
+    expect(pins()).toEqual([]);
+    // only the tries that were checked are in the log; signing in is not held up by them
+    expect(logged('password_failed')).toHaveLength(5);
+    expect((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'raz', password: 'raz-pass-123' }, headers: { 'x-qasa-client': '1' } })).statusCode).toBe(200);
+    // the other way round: wrong current passwords at a change of password hold up the PIN too
+    resetLoginThrottle();
+    for (let i = 0; i < 5; i++) expect((await post('/api/auth/password', { current: `guess-number-${i}`, password: 'raz-new-pass-456' }, who.raz!)).statusCode).toBe(400);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(429);
+    // eight at once: counted before the slow check, so no more than five are ever checked
+    resetLoginThrottle();
+    const burst = await Promise.all(Array.from({ length: 8 }, (_, i) => put('/api/pos/pin', { pin: PIN, password: `burst-number-${i}` }, who.raz!)));
+    expect(burst.filter((r) => r.statusCode === 400)).toHaveLength(5);
+    expect(burst.filter((r) => r.statusCode === 429)).toHaveLength(3);
+    expect(pins()).toEqual([]);
+  });
+
+  it('checks the PIN before the password: a weak or malformed PIN costs no try, and a right password starts the count again', async () => {
+    const who = await signIn({ raz: ['supervisor'] });
+    for (let i = 0; i < 8; i++) {
+      expect((await put('/api/pos/pin', { pin: '123456' }, who.raz!)).json()).toMatchObject({ details: [{ code: 'pin_weak' }] });
+      expect((await put('/api/pos/pin', { pin: '4071', password: 'not-the-password' }, who.raz!)).json()).toMatchObject({ details: [{ code: 'pin_invalid' }] });
+    }
+    expect(logged('password_failed')).toEqual([]);
+    // four wrong, then the right one, then four wrong again: never five in a row
+    for (let i = 0; i < 4; i++) expect((await put('/api/pos/pin', { pin: PIN, password: 'not-the-password' }, who.raz!)).statusCode).toBe(400);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
+    for (let i = 0; i < 4; i++) expect((await put('/api/pos/pin', { pin: PIN, password: 'not-the-password' }, who.raz!)).statusCode).toBe(400);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
+    // a body that is not what the route takes is refused as it is read
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'x'.repeat(201) }, who.raz!)).json()).toMatchObject({ error: 'validation', details: [{ code: 'schema' }] });
+    expect((await put('/api/pos/pin', { pin: PIN, password: 12345678 }, who.raz!)).json()).toMatchObject({ error: 'validation', details: [{ code: 'schema' }] });
+    expect((await put('/api/pos/pin', { pin: '4071934071934', password: 'raz-pass-123' }, who.raz!)).json()).toMatchObject({ error: 'validation', details: [{ code: 'schema' }] });
+  });
+
+  it('is for the person signed in only: a cashier sets none, a supervisor removes none, an admin removes but never sets another\'s', async () => {
+    const who = await signIn({ las: ['pos'], raz: ['supervisor'], mer: ['supervisor'] });
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'las-pass-123' }, who.las!)).statusCode).toBe(403);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
+    expect(pins().map((p) => p.user_id)).toEqual([idOf('raz')]);
+    for (const h of [who.raz!, who.mer!, who.las!]) expect((await del(`/api/users/${idOf('raz')}/pos-pin`, h)).statusCode).toBe(403);
+    // not signed in, or a request another site's page could send (no client header): refused
+    expect((await app.inject({ method: 'DELETE', url: `/api/users/${idOf('raz')}/pos-pin`, headers: { 'x-qasa-client': '1' } })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'DELETE', url: `/api/users/${idOf('raz')}/pos-pin`, headers: { cookie: who.admin!.cookie! } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'PUT', url: '/api/pos/pin', payload: { pin: PIN, password: 'raz-pass-123' }, headers: { cookie: who.raz!.cookie! } })).statusCode).toBe(403);
+    expect(pins()).toHaveLength(1);
+    expect(logged('remove_pin')).toEqual([]);
+    expect((await del('/api/users/nobody/pos-pin', who.admin!)).statusCode).toBe(404);
+    // the admin's own PIN is the admin's: there is no way to name another person when setting one
+    expect((await put('/api/pos/pin', { pin: '825471', password: 'admin-pass-123', userId: idOf('raz') }, who.admin!)).statusCode).toBe(200);
+    expect(pins().map((p) => p.user_id).sort()).toEqual([idOf('admin'), idOf('raz')].sort());
+  });
+
+  it('lets an admin remove a forgotten PIN: it approves nothing any more, the list says so, and the person sets a new one with their password', async () => {
+    const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/rules', RULES_ON, who.admin!)).statusCode).toBe(200);
+    const users = async () => ((await get('/api/users', who.admin!)).json() as { username: string; hasPin: boolean }[]).map((u) => [u.username, u.hasPin]);
+    expect(await users()).toEqual([['admin', false], ['las', false], ['raz', true]]);
+    const shift = await openShift(who.las!);
+    // an approval that PIN gave and nobody used yet, and wrong PINs Raz typed at a till of their own before giving up
+    const sale = { currency: 'IQD', discount: 1_000, lines: [tea(2)] };
+    const given = await post('/api/pos/approve', { shiftId: shift.id, action: 'discount', pin: PIN, amount: 1_000, gross: 5_500 }, who.las!);
+    expect(given.json()).toMatchObject({ approver: 'Raz', used: false });
+    db.prepare("INSERT INTO pos_pin_tries (k, n, since, locked_until, day_on, day_n) VALUES (?, 5, ?, ?, ?, 15)")
+      .run(`u:${idOf('raz')}`, new Date().toISOString(), new Date(Date.now() + 600_000).toISOString(), todayIso());
+    const lasTries = () => db.prepare('SELECT n FROM pos_pin_tries WHERE k = ?').get(`u:${idOf('las')}`);
+    const before = lasTries();
+
+    const removed = await del(`/api/users/${idOf('raz')}/pos-pin`, who.admin!);
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(removed.json()).toEqual({ ok: true });
+    expect(pins()).toEqual([]);
+    expect(await users()).toEqual([['admin', false], ['las', false], ['raz', false]]);
+    // the old PIN approves nothing, and what it approved a moment ago is not sold on
+    expect((await post('/api/pos/approve', { shiftId: shift.id, action: 'no_sale', pin: PIN }, who.las!)).json()).toMatchObject({ details: [{ code: 'pin_wrong' }] });
+    expect((await post(`/api/pos/shifts/${shift.id}/sales`, { ...sale, approvals: [given.json().token] }, who.las!)).json()).toMatchObject({ details: [{ code: 'pos_needs_supervisor' }] });
+    // only that person's count of wrong PINs went with it: nobody else's lock is lifted on the way
+    expect(db.prepare('SELECT 1 FROM pos_pin_tries WHERE k = ?').get(`u:${idOf('raz')}`)).toBeUndefined();
+    expect(before).toBeDefined();
+    expect(Number((lasTries() as { n: number }).n)).toBeGreaterThanOrEqual(1);
+    expect(logged('remove_pin')).toEqual([{ user: 'Admin', entity: 'user', entity_id: idOf('raz'), details: { approvalsEnded: 1 } }]);
+    // again: the same answer, nothing more in the log
+    expect((await del(`/api/users/${idOf('raz')}/pos-pin`, who.admin!)).json()).toEqual({ ok: true });
+    expect(logged('remove_pin')).toHaveLength(1);
+    // the new PIN is the person's own, with their own password
+    expect((await put('/api/pos/pin', { pin: '825471' }, who.raz!)).statusCode).toBe(400);
+    expect((await put('/api/pos/pin', { pin: '825471', password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
+    expect(await users()).toEqual([['admin', false], ['las', false], ['raz', true]]);
+  });
+
+  it('asks nothing with sign-in off, as before: every PC is the owner and no password is used', async () => {
+    expect((await put('/api/pos/pin', { pin: PIN })).json()).toEqual({ ok: true });
+    // (a password sent anyway is neither needed nor checked)
+    expect((await put('/api/pos/pin', { pin: '825471', password: 'whatever-it-is' })).statusCode).toBe(200);
+    expect(pins()).toHaveLength(1);
+    expect(logged('password_failed')).toEqual([]);
+    const ownerId = (await get('/api/users')).json()[0].id as string;
+    expect((await get('/api/users')).json()[0]).toMatchObject({ hasPin: true });
+    // the owner has a password from a time sign-in was on: still nothing is asked while it is off
+    expect((await post(`/api/users/${ownerId}/password`, { password: 'admin-pass-123' })).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'DELETE', url: `/api/users/${ownerId}/pos-pin`, headers: owner })).json()).toEqual({ ok: true });
+    expect(pins()).toEqual([]);
+    expect((await get('/api/users')).json()[0]).toMatchObject({ hasPin: false });
+  });
+
+  it('looks again where the PIN is written: a password changed, a role taken away or sign-in switched on meanwhile refuses it', async () => {
+    const who = await signIn({ raz: ['supervisor'] });
+    const raz = actorOf('raz', ['posSupervise']);
+    // the password is changed while the old one is still being checked (its owner saw a stranger at their PC)
+    const stale = ended(setPin(db, raz, { pin: PIN, password: 'raz-pass-123' }, 'net:10.0.0.9'));
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run('scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA$' + 'B'.repeat(86), raz.id);
+    expect(await stale).toMatchObject({ status: 403, details: { need: 'password' } });
+    // made inactive, or no longer a supervisor, meanwhile
+    const who2 = await signInAgain();
+    const gone = ended(setPin(db, raz, { pin: PIN, password: 'raz-pass-456' }, 'net:10.0.0.9'));
+    db.prepare('UPDATE users SET roles = ? WHERE id = ?').run(JSON.stringify(['pos']), raz.id);
+    expect(await gone).toMatchObject({ status: 403, details: { need: 'posSupervise' } });
+    db.prepare('UPDATE users SET roles = ?, active = 0 WHERE id = ?').run(JSON.stringify(['supervisor']), raz.id);
+    await expect(setPin(db, raz, { pin: PIN, password: 'raz-pass-456' }, 'net:10.0.0.9')).rejects.toMatchObject({ status: 403 });
+    expect(pins()).toEqual([]);
+    expect(who.raz && who2).toBeTruthy();
+
+    async function signInAgain(): Promise<boolean> {
+      expect((await post(`/api/users/${raz.id}/password`, { password: 'raz-pass-456' }, who.admin!)).statusCode).toBe(200);
+      return true;
+    }
+  });
+
+  it('refuses a person with no password while sign-in is on, and one that started before sign-in was switched on', async () => {
+    await post('/api/plan/trial', {});
+    const ownerId = (await get('/api/users')).json()[0].id as string;
+    expect((await post('/api/users', { username: 'mer', name: 'Mer', roles: ['supervisor'] })).statusCode).toBe(201);
+    const mer = actorOf('mer', ['posSupervise']);
+    const ownerActor: Actor = { id: ownerId, name: 'Admin', username: 'admin', roles: ['admin'], permissions: ['admin', 'posSupervise'] };
+    // asked with sign-in off (nothing to prove), written after it was switched on: refused
+    expect((await post(`/api/users/${ownerId}/password`, { password: 'admin-pass-123' })).statusCode).toBe(200);
+    const early = ended(setPin(db, ownerActor, { pin: PIN }));
+    expect((await put('/api/auth/signin', { on: true })).statusCode).toBe(200);
+    expect(await early).toMatchObject({ status: 403, details: { need: 'password' } });
+    // nobody can have signed in without a password: not let through unasked, whatever is sent
+    await expect(setPin(db, mer, { pin: PIN })).rejects.toMatchObject({ status: 403 });
+    await expect(setPin(db, mer, { pin: PIN, password: '' })).rejects.toMatchObject({ status: 403 });
+    expect(pins()).toEqual([]);
+    // and nobody at all without being a user
+    await expect(setPin(db, { ...mer, id: null }, { pin: PIN })).rejects.toMatchObject({ status: 403 });
+    expect(() => removePin(db, 'nobody', 'Admin')).toThrow();
+  });
+
+  it('takes two requests at once: each proves the password, one PIN stays, and it is the one that approves', async () => {
+    const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
+    const both = await Promise.all([
+      put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!),
+      put('/api/pos/pin', { pin: '825471', password: 'raz-pass-123' }, who.raz!)
+    ]);
+    expect(both.map((r) => r.statusCode)).toEqual([200, 200]);
+    expect(pins()).toHaveLength(1);
+    expect((await put('/api/pos/rules', RULES_ON, who.admin!)).statusCode).toBe(200);
+    const shift = await openShift(who.las!);
+    const tries = await Promise.all([PIN, '825471'].map(async (pin) => (await post('/api/pos/approve', { shiftId: shift.id, action: 'no_sale', pin }, who.las!)).statusCode));
+    expect(tries.sort()).toEqual([200, 400]);
+    // a removal and a new PIN at once end one way or the other, never half
+    const race = await Promise.all([
+      put('/api/pos/pin', { pin: '639205', password: 'raz-pass-123' }, who.raz!),
+      app.inject({ method: 'DELETE', url: `/api/users/${idOf('raz')}/pos-pin`, headers: who.admin! })
+    ]);
+    expect(race.map((r) => r.statusCode)).toEqual([200, 200]);
+    expect(pins().length).toBeLessThanOrEqual(1);
+  });
+
+  it('never writes or answers a PIN, its hash or a password', async () => {
+    const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
+    const said: string[] = [];
+    const keep = <T extends { body: string }>(r: T): T => { said.push(r.body); return r; };
+    keep(await put('/api/pos/pin', { pin: PIN, password: 'secret-wrong-pass' }, who.raz!));
+    keep(await put('/api/pos/pin', { pin: '123456', password: 'raz-pass-123' }, who.raz!));
+    keep(await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!));
+    keep(await put('/api/pos/pin', { pin: '9'.repeat(13), password: 'raz-pass-123' }, who.raz!));
+    keep(await get('/api/users', who.admin!));
+    keep(await get('/api/pos/rules', who.admin!));
+    const hash = pins()[0]!.pin_hash;
+    keep(await del(`/api/users/${idOf('raz')}/pos-pin`, who.admin!));
+    keep(await get('/api/audit', who.admin!));
+    const log = JSON.stringify(db.prepare('SELECT * FROM audit_log').all());
+    const secrets = [PIN, '123456', '9'.repeat(13), 'secret-wrong-pass', 'raz-pass-123', hash, hash.split('$').pop()!];
+    for (const text of [...said, log]) for (const secret of secrets) expect(text.includes(secret), secret).toBe(false);
+    expect(log).toContain('remove_pin');
+    expect(log).toContain('password_failed');
+  });
+});
+
 describe('a refund at the till (security review #6)', () => {
   it('needs a supervisor on the server for a return or a cancel of a till sale, and an exchange only on the cashier\'s own shift', async () => {
     const who = await signIn({ las: ['pos', 'sales'], kay: ['pos', 'sales'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: '407193' }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: '407193', password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     expect((await put('/api/pos/rules', { supervisor: { lineDelete: false, void: false, price: false, discountPct: 0, noSale: false, refund: true, creditOver: false } }, who.admin!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     const sale = (await post(`/api/pos/shifts/${shift.id}/sales`, { currency: 'IQD', discount: 0, lines: [tea(2)] }, who.las!)).json();
@@ -281,7 +523,7 @@ describe('the open-price item', () => {
 describe('credit at the till', () => {
   it("shows the customer's debt and puts a sale over the limit through only with a supervisor's approval", async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: '407193' }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: '407193', password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     expect((await put('/api/pos/rules', { supervisor: { lineDelete: false, void: false, price: false, discountPct: 0, noSale: false, refund: false, creditOver: true } }, who.admin!)).statusCode).toBe(200);
     const ali = (await post('/api/parties', { type: 'customer', name: 'Ali', creditLimit: 3_000 }, who.admin!)).json();
     const shift = await openShift(who.las!);

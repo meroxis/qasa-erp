@@ -1,7 +1,7 @@
 import { createContext, useContext, useState } from 'react';
 import { Linking, View } from 'react-native';
 import { OfficeError } from '../api';
-import { LANG_NAMES, LANGS, money, type Lang } from '../i18n';
+import { LANG_NAMES, LANGS, money, privacyUrl, type Lang } from '../i18n';
 import { hashPin, validPin, weakPin, type AutoLock, type LockSettings } from '../lock';
 import { isPending, type OutboxItem } from '../outbox';
 import { actsAs, lockRequired } from '../roles';
@@ -26,8 +26,6 @@ export interface Prefs {
 }
 export const PrefsCtx = createContext<Prefs | null>(null);
 const usePrefs = () => useContext(PrefsCtx)!;
-
-export const PRIVACY_URL = 'https://qasaerp.com/privacy/';
 
 export function MoreScreen() {
   const { t, lang } = useLook();
@@ -211,7 +209,7 @@ export function SecurityScreen({ required = false }: { required?: boolean } = {}
 // ——— about ———
 
 export function AboutScreen() {
-  const { t } = useLook();
+  const { t, lang } = useLook();
   const { nav, company, me } = useApp();
   const prefs = usePrefs();
   const who = actsAs(me);
@@ -226,7 +224,7 @@ export function AboutScreen() {
         <ListItem icon="user" title={t('actsAs')} subtitle={who ?? t('owner')} />
       </Group>
       <Txt v="caption" tone="ink2">{t('pairPrivacy')}</Txt>
-      <Button kind="secondary" icon="shield" label={t('privacy')} onPress={() => void Linking.openURL(PRIVACY_URL)} />
+      <Button kind="secondary" icon="shield" label={t('privacy')} onPress={() => void Linking.openURL(privacyUrl(lang))} />
       <Txt v="caption" tone="ink3">{t('credits')}</Txt>
     </Screen>
   );

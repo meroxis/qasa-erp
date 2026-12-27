@@ -1046,7 +1046,7 @@ export function App() {
                 />
               </header>
               {changingPassword && <PasswordModal needsCurrent onClose={() => setChangingPassword(false)} />}
-              {settingPin && <SupervisorPinModal onClose={() => setSettingPin(false)} />}
+              {settingPin && <SupervisorPinModal askPassword={me.signInRequired} onClose={() => setSettingPin(false)} />}
               {searching && <CommandPalette viewer={viewer} onClose={() => setSearching(false)} />}
               {touring && settings && settings.businessTypes !== null && <Tour user={favUser} businessTypes={settings.businessTypes} office={dataPlace?.kind === 'office'} onClose={() => setTouring(false)} />}
               {/* the first time an admin opens the company: what does it do? (decides the menu; changed later under System) */}

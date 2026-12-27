@@ -25,6 +25,7 @@ import { canSwitchCompanies } from '../industry/companies-api.ts';
 import { ICON_TONES, type Tone } from '../tones.ts';
 import { cloudChoices } from './cloud-providers.ts';
 import { backupFailureKey, backupNoticeKey } from '../industry/BackupNotice.tsx';
+import { previousServerAsked, PreviousServerNotice, type PreviousServer } from '../industry/PreviousServerNotice.tsx';
 import { batchesApi, type BatchSettingsView } from '../industry/batches-api.ts';
 import { ProductLookupSettingCard } from '../industry/ProductLookup.tsx';
 import { LoyaltySettingsCard } from '../industry/Loyalty.tsx';
@@ -719,9 +720,10 @@ function RelaySection({ status, onChange }: { status: NetworkStatus & RelayField
 /**
  * Where the company database is: the company file on this PC, or (Business) the company's own MariaDB/MySQL server.
  * Moving is check first (the server's certificate is settled before any password goes to it), then copy and restart.
+ * 2.1: a server left behind at a failed start is named here, with the form filled in again but for the password.
  * Hidden in builds without Pro.
  */
-function DatabaseCard() {
+export function DatabaseCard() {
   const { t, digitsOf } = useI18n();
   const [status, setStatus] = useState<DatabaseStatus | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -735,14 +737,36 @@ function DatabaseCard() {
   const [matches, setMatches] = useState(false);
   /** the self-signed certificate's fingerprint the admin confirmed; it goes with every later check and the move */
   const [confirmed, setConfirmed] = useState<string | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  /** the home page's "Go back to this server…" brought the admin here */
+  const [askedFor, setAskedFor] = useState(false);
 
   const served = useBuildHas('database');
   useEffect(() => {
     if (!served) return;
-    api.database().then(setStatus, (e) => {
+    api.database().then((s) => {
+      setStatus(s);
+      if (previousServerAsked() && s.previous) {
+        if (s.available) openPrevious(s.previous);
+        setAskedFor(true);
+      }
+    }, (e) => {
       if (!(e instanceof ApiError && e.status === 404)) setError(e);
     });
   }, [served]);
+  // (the card is the last of its page)
+  useEffect(() => { if (askedFor) card.current?.scrollIntoView?.({ block: 'start' }); }, [askedFor]);
+
+  /** The form with what was kept of the server left behind; the password is typed again. */
+  function openPrevious(p: PreviousServer) {
+    setForm({ host: p.host, port: String(p.port), database: p.database, user: p.user, password: '' });
+    setShowCa(false);
+    setCheck(null);
+    setMatches(false);
+    setConfirmed(null);
+    setError(null);
+    setOpen(true);
+  }
 
   // any change to the form means the server has to be checked again
   function change(patch: Partial<typeof form>) {
@@ -775,7 +799,8 @@ function DatabaseCard() {
   }
 
   async function move(mode: 'copy' | 'use') {
-    if (!window.confirm(t(mode === 'copy' ? 'dbMoveQ' : 'dbUseQ', { host: form.host.trim() }))) return;
+    const updates = mode === 'use' && check?.step === 'ready' && check.updates;
+    if (!window.confirm(t(mode === 'copy' ? 'dbMoveQ' : 'dbUseQ', { host: form.host.trim() }) + (updates ? `\n\n${t('dbUpdatesFirst')}` : ''))) return;
     setBusy(true);
     setError(null);
     try {
@@ -807,7 +832,7 @@ function DatabaseCard() {
   const confirmedPath = check?.step === 'confirm_certificate' && matches;
 
   return (
-    <div className="card pad stack">
+    <div className="card pad stack" ref={card}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h2>{t('dbTitle')}</h2>
         <span className={'chip ' + (status.kind === 'server' ? 'ok' : '')}>{status.kind === 'server' ? t('dbOnServer') : t('dbOnFile')}</span>
@@ -816,7 +841,7 @@ function DatabaseCard() {
 
       {status.kind === 'server' && server && (
         <>
-          <p className="muted" style={{ margin: 0 }}>{t('dbOnServerHelp')}</p>
+          <p className="muted" style={{ margin: 0 }}>{t('dbOnServerHelp')} {t('dbBackupBeforeUpdate')}</p>
           <div className="grid-2">
             <div className="field"><span>{t('dbServer')}</span><strong className="ltr">{server.host}:{server.port} / {server.database}</strong></div>
             <div className="field"><span>{t('dbUser')}</span><span className="ltr">{server.user}</span></div>
@@ -831,6 +856,9 @@ function DatabaseCard() {
       {status.kind === 'file' && (
         <>
           <p className="muted" style={{ margin: 0 }}>{t('dbHelp')}</p>
+          {status.previous && !restarting && (
+            <PreviousServerNotice previous={status.previous} onOpen={status.available ? () => openPrevious(status.previous!) : undefined} onForgotten={() => setStatus({ ...status, previous: null })} />
+          )}
           {!status.available && <div className="alert"><PlanNote k="dbNeedsBusiness" /> <a href={href('plans')}>{t('planLicense')}</a></div>}
           {status.available && !open && <div><button type="button" className="btn" onClick={() => setOpen(true)}>{t('dbMoveOpen')}</button></div>}
           {status.available && open && (
@@ -871,7 +899,9 @@ function DatabaseCard() {
                   {check.state === 'empty'
                     ? <div className="small">{t('dbEmpty')}</div>
                     : <div className="small">{t('dbHasCompany', { name: check.company?.name || '—', n: digitsOf(String(check.company?.entries ?? 0)) })}</div>}
-                  {check.inUse && <div className="small" style={{ color: 'var(--bad)' }}>{t('dbInUseNow')}</div>}
+                  {check.updates && !check.inUse && <div className="alert warn small" role="status">{t('dbUpdatesFirst')}</div>}
+                  {/* (an update ends by itself: nobody is sent to look for another PC) */}
+                  {check.inUse && <div className="small" style={{ color: 'var(--bad)' }}>{t(check.updating ? 'err_database_updating' : 'dbInUseNow')}</div>}
                   {check.broadAccount && <div className="alert warn small" role="status">{t('dbBroadAccount')}</div>}
                 </div>
               )}

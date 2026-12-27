@@ -8,6 +8,9 @@ export const isRtl = (lang: Lang) => lang !== 'en';
 /** Each language's own name, for the language switch. */
 export const LANG_NAMES: Record<Lang, string> = { ar: 'العربية', en: 'English', ku: 'کوردی' };
 
+/** The website's privacy policy in the app's language (Arabic is the site's own; English and Kurdish have a folder each). */
+export const privacyUrl = (lang: Lang) => `https://qasaerp.com/${lang === 'ar' ? '' : `${lang}/`}privacy/`;
+
 const BASE = {
   appName: ['قاصة ERP', 'Qasa ERP', 'قاسە ERP'],
   welcome: ['امسح، اعرف السعر والمخزون، وبِع واستلم — من هاتفك.', 'Scan, check prices and stock, sell and collect — from your phone.', 'بارکۆد بخوێنەوە، نرخ و ماوەی کۆگا ببینە، بفرۆشە و پارە وەربگرە — لە مۆبایلەکەتەوە.'],
@@ -26,10 +29,12 @@ const BASE = {
     'From then on the phone connects by itself: on the office Wi-Fi, or from anywhere through Qasa Relay when the PC has it on.',
     'دواتر مۆبایلەکە خۆی پەیوەندی دەکات: لەسەر وایفایی نووسینگە، یان لە هەر شوێنێکەوە لە ڕێگەی Qasa Relay ئەگەر لەسەر کۆمپیوتەرەکە چالاک بێت.'
   ],
+  // not "nothing goes to anyone else": an office whose admin switched product pictures on asks the open databases about
+  // the barcode of an item being added (packages/server/src/product-lookup.ts), so that is said where it matters
   pairPrivacy: [
-    'الاتصال مشفّر من هذا الهاتف إلى حاسوبك، ولا يصل شيء إلى أي جهة أخرى.',
-    'The link is encrypted from this phone to your PC. Nothing goes to anyone else.',
-    'پەیوەندییەکە لەم مۆبایلەوە تا کۆمپیوتەرەکەت شفرەکراوە، و هیچ شتێک ناگاتە هیچ لایەنێکی تر.'
+    'الاتصال مشفّر من هذا الهاتف إلى حاسوب المكتب، وما تُدخله يصل إليه وحده. وإن فعّل المدير صور المواد، يسأل حاسوب المكتب قواعد بيانات المنتجات المفتوحة عن باركود المادة التي تضيفها، ولا يرسل غيره.',
+    'The link is encrypted from this phone to your office PC, and what you enter goes only there. If your admin has switched on product pictures, the office PC asks open product databases about the barcode of an item you add, and sends nothing else.',
+    'پەیوەندییەکە لەم مۆبایلەوە تا کۆمپیوتەری نووسینگە شفرەکراوە، و ئەوەی دەینووسیت تەنها دەگاتە ئەوێ. ئەگەر بەڕێوەبەر وێنەی کاڵاکانی چالاک کردبێت، کۆمپیوتەری نووسینگە بارکۆدی ئەو کاڵایەی زیادی دەکەیت لە بنکەدراوە کراوەکانی بەرهەمەکان دەپرسێت و هیچی تر نانێرێت.'
   ],
   pair: ['امسح رمز الربط', 'Scan the pairing code', 'کۆدی بەستنەوە بخوێنەوە'],
   pairing: ['جارٍ الربط…', 'Pairing…', 'بەستنەوە دەکرێت…'],

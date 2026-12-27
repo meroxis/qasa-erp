@@ -9,16 +9,23 @@ import { qty } from '../i18n';
 
 const count = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
 
+/** The line it is about and how much there is (thousandths): what a refusal over stock or a batch says. */
+const lineAndAvailable = (d: Record<string, unknown>) =>
+  (count(d.line) !== null && count(d.available) !== null ? { n: count(d.line)!, a: qty(count(d.available)!) } : null);
+
 export const STAFF_ERRORS: Record<string, ErrorText> = {
   photo_invalid: 'errPhotoInvalid',
   photo_too_large: 'errPhotoTooLarge',
   date_future: 'errDateFuture',
   expense_date_too_old: { key: 'errExpenseTooOld', vars: (d) => (count(d.days) !== null ? { d: count(d.days)! } : null) },
   cash_account_invalid: 'errCashAccount',
-  stock_insufficient: {
-    key: 'errStockInsufficient',
-    vars: (d) => (count(d.line) !== null && count(d.available) !== null ? { n: count(d.line)!, a: qty(count(d.available)!) } : null)
-  },
+  stock_insufficient: { key: 'errStockInsufficient', vars: lineAndAvailable },
+  // stock with batches (Qasa ERP 2.1): what the office says when goods to be moved are in a batch that is short, past its
+  // expiry date, another item's or on hold; the phone chooses no batch and can't take one off hold
+  batch_insufficient: { key: 'errBatchInsufficient', vars: lineAndAvailable },
+  batch_expired: { key: 'errBatchExpired', vars: lineAndAvailable },
+  batch_held: { key: 'errBatchHeld', vars: lineAndAvailable },
+  batch_invalid: { key: 'errBatchInvalid', vars: (d) => (count(d.line) !== null ? { n: count(d.line)! } : null) },
   same_warehouse: 'errSameWarehouse',
   item_not_stock: { key: 'errItemNotStock', vars: (d) => (count(d.line) !== null ? { n: count(d.line)! } : null) },
   po_receipt_pending: 'errPoPending',

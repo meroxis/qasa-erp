@@ -2,7 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { inCategory, categoriesApi } from '../industry/categories-api.ts';
 import {
   isWeighedUnit, normalizeForSearch, POS_QUICK_MAX, posBigTiles, rateFromX100, rateToX100, cashToTake, toWesternDigits, type CurrencyCode, type Lang, type OfferRule, TILL_CARD_PAYMENTS } from '@qasa/core';
-import { api, ApiError, serverReachable, setRefundApproval, type InvoiceView, type ItemView, type PartyView } from '../api.ts';
+import { api, ApiError, serverReachable, setRefundApproval, type ControlledAtPost, type InvoiceView, type ItemView, type PartyView } from '../api.ts';
 import { ErrorBox, Icon, Modal, useData, useLoad, usePageNav, useToast, type PickOption } from '../components.tsx';
 import { makeI18n, useI18n, type I18n } from '../i18n.ts';
 import { href } from '../router.ts';
@@ -21,14 +21,14 @@ import {
 import { salePriceFor, unitChoices, type LineUnit } from '../industry/units.ts';
 import { useExpiredConfirm } from '../industry/BatchFields.tsx';
 import { pharmacyApi, type MedicineView } from '../industry/pharmacy-api.ts';
-import { useControlledPrompt, usePharmacyOn, useRxItems } from '../industry/PharmacyPrompts.tsx';
+import { useControlledBefore, useControlledPrompt, usePharmacyOn, useRxItems } from '../industry/PharmacyPrompts.tsx';
 import { LoyaltyUse } from '../industry/Loyalty.tsx';
 import { QuickItemForm } from '../industry/QuickItemForm.tsx';
 import { addRowKind, anyItemMatches, mayAddItem, typedForForm, western } from '../industry/item-quick-add.ts';
 import { findByScaleBarcode } from '../industry/scale-barcode.ts';
 import { offerName, offersApi, tillOfferPreview } from '../industry/offers-api.ts';
 import { may } from '../may.ts';
-import { cartCounts, fromServerOrTill, lineKey, lineTotal, tillWho, type CartLine } from './shared.ts';
+import { cartCounts, controlledSaleLines, fromServerOrTill, lineKey, lineTotal, tillWho, type CartLine } from './shared.ts';
 import { medicineLine, PosCategories, PosTile, QuickRow } from './Tiles.tsx';
 import { Receipt, ReceiptWhatsApp, printReceipt } from './Receipt.tsx';
 import { CloseShift } from './CloseShift.tsx';
@@ -238,6 +238,8 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
   const pharmacy = usePharmacyOn();
   const [medicines, setMedicines] = useState<Map<string, MedicineView>>(new Map());
   const controlled = useControlledPrompt();
+  // 2.1: who a controlled medicine goes to is asked before the sale is sent; a company that is no pharmacy asks nothing
+  const before = useControlledBefore();
   const rxItems = useRxItems(pharmacy);
   useEffect(() => {
     if (!pharmacy || !q.trim()) return;
@@ -563,7 +565,9 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     return () => window.clearTimeout(timer);
   }, [screenState, till?.id, till?.customerDisplay, offline]);
 
-  const keepHere = async (sale: SaleInput, key: string) => {
+  const keepHere = async (asSent: SaleInput, key: string) => {
+    // 2.1: what is kept on this PC never names a patient (payTillSale sends none here; dropped again, to be sure)
+    const { controlled: _records, ...sale } = asSent;
     const box = outboxClient();
     if (!box) throw new ApiError(0, 'network', null);
     const refusal = offlineRefusal(sale);
@@ -616,7 +620,12 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     return list;
   };
 
+  // 2.1: the answer to the question about controlled medicines, for the second try of the same Pay only (an approval
+  // that ran out is asked for again; the patient is not). In memory, and taken back at once.
+  const askedOnce = useRef<readonly ControlledAtPost[] | null>(null);
   const pay = async (exact = false, have?: readonly HeldApproval[], print = false): Promise<void> => {
+    const asked = askedOnce.current;
+    askedOnce.current = null;
     if (!canPay) return;
     printNext.current = print;
     // a dollar rate far from the day's is a slip of a digit: said here, before anything is sent or kept for later
@@ -631,6 +640,12 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     }
     const held = await askBeforePay(have ?? approvals);
     if (held === null) { focusSearch(); return; }
+    // 2.1: who each controlled medicine goes to, asked before the sale is sent. A till that is cut off asks nothing and
+    // sends nothing: the sale is kept on this PC without any patient's name, and its lines show as missing in the log.
+    const cutOff = !!outboxClient() && (!serverReachable() || waitingMine > 0);
+    const records = asked ?? (cutOff ? [] : await before.ask({ lines: controlledSaleLines(cart), partyLicenceNo: customers.find((p) => p.id === partyId)?.licenceNo ?? null }));
+    // the question was closed: nothing is sent, and the basket stays as it is
+    if (records === null) { focusSearch(); return; }
     const tokens = held.map((a) => a.token);
     let again: HeldApproval[] | null = null;
     setBusy(true);
@@ -654,6 +669,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
       };
       const done = await payTillSale({
         sale,
+        controlled: records,
         outbox: outboxClient() ? {
           held: saleKey.current, hold: (h) => { saleKey.current = h; },
           keepFirst: !serverReachable() || waitingMine > 0
@@ -683,6 +699,10 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
       if (usdRate) setUsdRateText(String(rateFromX100(usdRate)));
       const saleRate = companyRateOf(e, 'pos_rate_far');
       if (saleRate) setRateText(String(rateFromX100(saleRate)));
+      // refused for want of a patient the till did not ask for (a medicine marked controlled since the till opened):
+      // the list is read again, so the next Pay asks. Like a batch on hold (batch_held), it is said as the server says
+      // it and the basket stays.
+      if (e instanceof ApiError && e.code === 'validation' && Array.isArray(e.details) && (e.details as { code?: string }[]).some((d) => d.code === 'ph_patient_required')) before.refresh();
       // an approval the till sent that the server no longer takes (it ran out while the basket waited, or was used):
       // dropped, and asked for again, once
       again = have ? null : dropDead(held, e);
@@ -691,6 +711,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
       setUnsure(!!saleKey.current?.lost);
       setBusy(false);
     }
+    if (again) askedOnce.current = records;
     if (again) await pay(exact, again, print);
   };
 
@@ -855,6 +876,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
       {expired.dialog}
       {supervisor.dialog}
       {addingItem !== null && <QuickItemForm typed={addingItem} sale warehouseId={shift.warehouseId} onDone={addedItem} onClose={() => { setAddingItem(null); focusSearch(); }} />}
+      {before.dialog}
       {controlled.dialog}
       <div className="visually-hidden" aria-live="polite" role="status">{said}</div>
       <StatusBar shift={shift} till={till} offline={offline} waiting={keptHere.length} held={held.length} drawer={drawerOnCash} onHeld={() => setShowHeld(true)} />

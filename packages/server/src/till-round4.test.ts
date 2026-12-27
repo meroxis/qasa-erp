@@ -131,7 +131,7 @@ describe('2 · a cash sales return, cancelled', () => {
 
   it('needs the supervisor the refund needed, for that very return, when the company asks one for refunds', async () => {
     const who = await signIn({ las: ['pos', 'sales'], raz: ['supervisor', 'sales'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     expect((await put('/api/pos/rules', { supervisor: { ...RULES, refund: true } }, who.admin!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     const sale = (await sell(shift.id, { lines: [tea(2)] }, who.las!)).json();

@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { businessPages, type Names } from '@qasa/core';
-import type { ControlledAtPost } from '../api.ts';
-import { buildHas, useData } from '../components.tsx';
+import { api, type ControlledAtPost, type ControlledPolicy } from '../api.ts';
+import { buildHas, Icon, Modal, useData } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
-import { ControlledRecord } from '../pages/Pharmacy.tsx';
+import { ControlledFields, ControlledRecord, type ControlledValues } from '../pages/Pharmacy.tsx';
 import { pharmacyApi, type ControlledLine } from './pharmacy-api.ts';
 
 /**
  * The pharmacy's reminders on a sale (Pro, a company that is a pharmacy): the Rx badge and the "prescription seen" tick
  * on each line of a prescription-only medicine (a reminder, never enforced), and the patient and prescription asked for
- * each controlled medicine once the sale is posted, from the POS or the sale invoice.
+ * each controlled medicine: before the sale is posted (2.1), and afterwards for what is still missing, from the POS
+ * or the sale invoice.
  */
 
 /**
@@ -58,15 +59,169 @@ export interface ControlledSale {
   partyLicenceNo: string | null;
 }
 
+/** A controlled line of the sale, as the question shows it. */
+export type ControlledAskLine = ControlledSale['lines'][number];
+
+/** What the question needs to know, each read when it is needed. Null: it could not be read. */
+export interface ControlledKnown {
+  /** the item ids of the controlled medicines */
+  ids(): Promise<ReadonlySet<string> | null>;
+  /** the company's rule: 'warn' lets the sale go without a record ("Later"), 'block' does not */
+  policy(): Promise<ControlledPolicy | null>;
+}
+
+/**
+ * What the question before a sale comes to. Nothing is asked, and nothing is sent ([]), when the sale has no
+ * controlled medicine, when its buyer has a licence number (the server keeps that number with the sale: a pharmacy
+ * buying from a warehouse names no patient), and when what the question needs cannot be read: a sale is never held up
+ * by a list that did not load, and its lines then show as missing in the log, as before 2.1. Else `show` puts the
+ * question to the person: their records, [] for "Later", or null when they closed it (the sale is not posted).
+ */
+export async function controlledQuestion(
+  sale: ControlledSale, known: ControlledKnown, show: (lines: ControlledAskLine[], block: boolean) => Promise<ControlledAtPost[] | null>
+): Promise<ControlledAtPost[] | null> {
+  if (!sale.lines.length || sale.partyLicenceNo?.trim()) return [];
+  let lines: ControlledAskLine[];
+  let policy: ControlledPolicy | null;
+  try {
+    const ids = await known.ids();
+    if (!ids) return [];
+    lines = sale.lines.filter((l) => ids.has(l.itemId));
+    // (the rule is read only for a sale that has such a medicine: every other sale asks the server nothing)
+    if (!lines.length) return [];
+    policy = await known.policy();
+  } catch {
+    return [];
+  }
+  if (!policy) return [];
+  return show(lines, policy === 'block');
+}
+
+/**
+ * The records a Record press sends: one for each line with a patient typed, with only what was typed (the server
+ * refuses a field it does not know, and writes nothing for a line with nobody named).
+ */
+export function controlledAnswer(lines: readonly Pick<ControlledAskLine, 'lineNo'>[], values: readonly ControlledValues[]): ControlledAtPost[] {
+  return lines.flatMap((l, i) => {
+    const v = values[i];
+    const patient = v?.patient.trim();
+    if (!v || !patient) return [];
+    const prescriber = v.prescriber.trim();
+    const prescriptionNo = v.prescriptionNo.trim();
+    return [{ lineNo: l.lineNo, patient, ...(prescriber ? { prescriber } : {}), ...(prescriptionNo ? { prescriptionNo } : {}), ...(v.rxSeen ? { rxSeen: true } : {}) }];
+  });
+}
+
+/** Whether Record can be pressed: under 'block' every line names its patient, under 'warn' at least one does. */
+export const controlledReady = (values: readonly Pick<ControlledValues, 'patient'>[], block: boolean): boolean =>
+  block ? values.every((v) => v.patient.trim()) : values.some((v) => v.patient.trim());
+
+/**
+ * The question itself, over the sale: the fields of each controlled line (the "prescription seen" tick starts as the
+ * line's own). Enter records and the sale goes on; Escape goes back to the sale, which is not posted. "Later" (only
+ * while the company's rule is a warning) posts the sale with no record. Nothing typed here is kept anywhere on this
+ * PC: it goes with the sale to the server, or is gone when the window closes.
+ */
+export function ControlledAsk({ lines, block, onDone }: { lines: readonly ControlledAskLine[]; block: boolean; onDone(records: ControlledAtPost[] | null): void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const [values, setValues] = useState<ControlledValues[]>(() => lines.map((l) => ({ patient: '', prescriber: '', prescriptionNo: '', rxSeen: !!l.rxSeen })));
+  const ready = controlledReady(values, block);
+  // one buyer for the whole sale is the usual case: the first line's details go to the lines still empty
+  const sameForAll = () => setValues((vs) => vs.map((v, i) => (i === 0 || v.patient.trim() ? v : { ...v, patient: vs[0]!.patient, prescriber: vs[0]!.prescriber, prescriptionNo: vs[0]!.prescriptionNo })));
+  return (
+    <Modal title={t('ph_askTitle')} onClose={() => onDone(null)} stay>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ready) onDone(controlledAnswer(lines, values)); }}>
+        <p className="muted small" style={{ margin: 0 }}>{t(block ? 'ph_askHelpBlock' : 'ph_askHelpWarn')}</p>
+        {lines.map((l, i) => (
+          <ControlledFields key={l.lineNo} name={i18n.name(l.itemName)} value={values[i]!} autoFocus={i === 0}
+            onChange={(v) => setValues((vs) => vs.map((x, j) => (j === i ? v : x)))} />
+        ))}
+        {lines.length > 1 && <button type="button" className="link-btn small" style={{ alignSelf: 'flex-start' }} disabled={!values[0]!.patient.trim()} onClick={sameForAll}>{t('ph_sameForAll')}</button>}
+        {block && !ready && <div className="small" style={{ color: 'var(--bad)' }}>{t('ph_askNeedsAll')}</div>}
+        <div className="row">
+          <button type="submit" className="btn primary" disabled={!ready}><Icon name="check" size={16} />{t('ph_record')}</button>
+          {!block && <button type="button" className="btn" onClick={() => onDone([])}>{t('ph_later')}</button>}
+          <button type="button" className="btn" onClick={() => onDone(null)}>{t('ph_backToSale')}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** How long a Pay waits for what the question needs before it goes on without asking. */
+const ASK_WAIT_MS = 3_000;
+/** How old the list of controlled medicines may be before it is read again (behind the sale, never in its way). */
+const IDS_FRESH_MS = 5 * 60_000;
+
+/** `p`, or null when it takes longer than `ms`. */
+const within = <T,>(p: Promise<T>, ms: number): Promise<T | null> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    p.then((v) => { clearTimeout(timer); resolve(v); }, () => { clearTimeout(timer); resolve(null); });
+  });
+
+// When the question was last put to a person and answered (a record, or "Later"): the reminder after that sale
+// (useControlledPrompt) does not ask the same thing a second time.
+let answeredAt = 0;
+const ANSWER_HOLDS_MS = 2 * 60_000;
+
 /**
  * 2.1: who each controlled medicine goes to, asked before the sale is posted. `ask` answers with what to send along
- * (`controlled` of api.postInvoice): an empty list when there is nothing to send, null when the person closed the
- * question, and then the sale is not posted. For now it asks nothing: the details are still asked for after the sale
- * (useControlledPrompt), as before 2.1.
+ * (`controlled` of api.postInvoice, or of a till sale): an empty list when there is nothing to send, null when the
+ * person closed the question, and then the sale is not posted.
+ *
+ * A sale with no controlled medicine is answered at once, with no request: the list of controlled medicines is read
+ * when the screen opens and kept in memory. A list or a rule that cannot be read (or takes over a few seconds) never
+ * holds a sale up: nothing is asked, and the sale's lines show as missing in the log, to be recorded afterwards.
+ * `refresh`: reads the list again (a sale the server refused for want of a patient the screen did not ask for).
  */
-export function useControlledBefore(): { dialog: ReactNode; ask(sale: ControlledSale): Promise<ControlledAtPost[] | null> } {
-  const ask = useCallback(async (_sale: ControlledSale): Promise<ControlledAtPost[] | null> => [], []);
-  return { dialog: null, ask };
+export function useControlledBefore(): { dialog: ReactNode; ask(sale: ControlledSale): Promise<ControlledAtPost[] | null>; refresh(): void } {
+  const on = usePharmacyOn();
+  const [open, setOpen] = useState<{ lines: ControlledAskLine[]; block: boolean } | null>(null);
+  const answer = useRef<((records: ControlledAtPost[] | null) => void) | null>(null);
+  const known = useRef<{ ids: ReadonlySet<string> | null; at: number; loading: Promise<ReadonlySet<string> | null> | null; policy: ControlledPolicy | null }>({ ids: null, at: 0, loading: null, policy: null });
+  const load = useCallback((): Promise<ReadonlySet<string> | null> => {
+    const k = known.current;
+    if (!k.loading) {
+      k.loading = pharmacyApi.controlledItemIds().then((r): ReadonlySet<string> | null => { k.ids = new Set(r); k.at = Date.now(); return k.ids; }, () => null)
+        .finally(() => { k.loading = null; });
+    }
+    return k.loading;
+  }, []);
+  useEffect(() => { if (on) void load(); }, [on, load]);
+  // a question left open when the screen goes away is closed: its sale is not posted
+  useEffect(() => () => { answer.current?.(null); answer.current = null; }, []);
+  const finish = (records: ControlledAtPost[] | null) => {
+    setOpen(null);
+    if (records) answeredAt = Date.now();
+    answer.current?.(records);
+    answer.current = null;
+  };
+  const ask = useCallback(async (sale: ControlledSale): Promise<ControlledAtPost[] | null> => {
+    answeredAt = 0;
+    if (!on) return [];
+    const k = known.current;
+    return controlledQuestion(sale, {
+      ids: async () => {
+        // the list in memory answers at once; an old one is read again behind the sale
+        if (k.ids) { if (Date.now() - k.at > IDS_FRESH_MS) void load(); return k.ids; }
+        return within(load(), ASK_WAIT_MS);
+      },
+      // the rule as it is now (an admin may have changed it since the screen opened); the one last read when it can't be
+      policy: async () => {
+        const now = await within(api.medicineSettings(), ASK_WAIT_MS);
+        if (now) k.policy = now.controlledPolicy;
+        return k.policy;
+      }
+    }, (lines, block) => new Promise((resolve) => {
+      answer.current?.(null);
+      answer.current = resolve;
+      setOpen({ lines, block });
+    }));
+  }, [on, load]);
+  const refresh = useCallback(() => { if (on) { known.current.at = 0; void load(); } }, [on, load]);
+  return { dialog: open ? <ControlledAsk lines={open.lines} block={open.block} onDone={finish} /> : null, ask, refresh };
 }
 
 // a sale posted from the invoice editor, whose page opens next: that page asks (the editor is gone by then)
@@ -80,12 +235,18 @@ export function askControlledOnOpen(invoiceId: string): void {
 /**
  * After a sale is posted: when it sold controlled medicines whose details are missing, the dialog asks for them now
  * (or later, from the pharmacy log). `openedId`: the sale whose page this is, asked for once if the editor posted it.
+ * 2.1: the question is put before the sale now (useControlledBefore), so this is only for what is still missing with
+ * nobody asked: a sale whose question could not be read. A person who answered the question just before (a record for
+ * some lines, or "Later") is not asked again here.
  */
 export function useControlledPrompt(openedId?: string): { dialog: ReactNode; check(invoiceId: string): void } {
   const on = usePharmacyOn();
   const [lines, setLines] = useState<ControlledLine[] | null>(null);
   const check = useCallback((invoiceId: string) => {
     if (!on) return;
+    const answered = Date.now() - answeredAt < ANSWER_HOLDS_MS;
+    answeredAt = 0;
+    if (answered) return;
     pharmacyApi.controlled({ missing: '1' }).then((all) => {
       const mine = controlledOf(all, invoiceId);
       if (mine.length) setLines(mine);

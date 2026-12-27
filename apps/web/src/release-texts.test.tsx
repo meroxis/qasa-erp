@@ -62,7 +62,7 @@ it('shows Qasa Relay as included on Pro and Business, as the release notes and t
 });
 
 it('calls the trial a free month, once per PC and without Qasa Relay', () => {
-  for (const k of ['planTrialChip', 'trialEndedNote', 'trialHelp', 'trialStarted', 'e_trial', 'err_trial_unavailable', 'startTrial'] as Key[]) {
+  for (const k of ['planTrialChip', 'trialEndedNote', 'trialHelp', 'trialStarted', 'e_trial', 'err_trial_unavailable', 'startTrial', 'trialEnds'] as Key[]) {
     expect(en.t(k).toLowerCase(), k).toContain('free month');
     for (const text of all(k)) expect(text, k).not.toMatch(/Pro trial|تجربة Pro|تاقیکردنەوەی Pro/);
   }

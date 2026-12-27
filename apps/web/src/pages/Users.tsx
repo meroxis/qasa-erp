@@ -4,6 +4,7 @@ import { PlanChip } from '../plan-note.tsx';
 import { api, request, ROLES, type Me, type Role, type UserView } from '../api.ts';
 import { ErrorBox, Icon, Logo, Modal, useData, useLoad, useToast } from '../components.tsx';
 import { VoucherApprovalSetting } from '../industry/VoucherApproval.tsx';
+import { tillRulesApi } from '../pos/rules-api.ts';
 import { useI18n, type Key } from '../i18n.ts';
 import { href } from '../router.ts';
 import { inWindowsApp } from '../industry/data-place.ts';
@@ -283,6 +284,9 @@ export function Users({ me, onMeChanged }: { me: Me; onMeChanged(me: Me | null):
                   <div className="row cell-actions-row">
                     <button type="button" className="btn small" onClick={() => { setFormError(null); setEditing({ id: u.id, username: u.username, name: u.name, roles: u.roles, active: u.active, password: '' }); }}>{t('actEdit')}</button>
                     {!me.demo && <button type="button" className="btn small" onClick={() => { setFormError(null); setPasswordFor(u); setNewPassword(''); }}>{u.hasPassword ? t('changePassword') : t('setPassword')}</button>}
+                    {/* 2.1: a forgotten supervisor PIN is taken away here; the admin never sets one for another person (the server has no way to) */}
+                    {u.hasPin && <button type="button" className="btn small" data-action="remove-pin" disabled={busy}
+                      onClick={() => { if (window.confirm(t('tu_pinRemoveQ', { name: u.name }))) void run(() => tillRulesApi.removePin(u.id), t('tu_pinRemoved')); }}>{t('tu_pinRemove')}</button>}
                   </div>
                 </td>
               </tr>

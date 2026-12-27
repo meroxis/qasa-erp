@@ -93,7 +93,13 @@ export const NO_RULES: TillRulesView = {
 export const tillRulesApi = {
   rules: () => request<TillRulesView>('GET', '/api/pos/rules'),
   save: (input: TillRulesInput) => request<unknown>('PUT', '/api/pos/rules', input),
-  setPin: (pin: string) => request<{ ok: true }>('PUT', '/api/pos/pin', { pin }),
+  /**
+   * one's own PIN. `password`: the account password, asked with sign-in on (2.1: an open session alone sets no PIN);
+   * it goes in the request's body only, never in an address, and is kept nowhere here
+   */
+  setPin: (pin: string, password?: string) => request<{ ok: true }>('PUT', '/api/pos/pin', { pin, ...(password ? { password } : {}) }),
+  /** an admin takes a forgotten PIN away; the person sets a new one with their own password (the admin never sets it) */
+  removePin: (userId: string) => request<{ ok: true }>('DELETE', `/api/users/${encodeURIComponent(userId)}/pos-pin`),
   clearPinAlert: () => request<{ ok: true }>('DELETE', '/api/pos/pin-alert'),
   /** an admin lifts the locks wrong PINs left (written to the audit log) */
   unlockPins: () => request<{ ok: true }>('POST', '/api/pos/pin-unlock', {}),

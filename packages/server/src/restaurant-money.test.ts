@@ -154,7 +154,7 @@ describe('a discount over the till\'s limit', () => {
     const customer = await ok('POST', '/api/parties', { type: 'customer', name: 'Raz', creditLimit: 1_000 });
     const who = await people({ las: ['pos'], raz: ['pos', 'supervisor'] });
     await ok('PUT', '/api/pos/rules', { supervisor: { ...RULES, discountPct: 10, creditOver: true } }, who.admin);
-    await ok('PUT', '/api/pos/pin', { pin: '407163' }, who.raz);
+    await ok('PUT', '/api/pos/pin', { pin: '407163', password: 'raz-pass-123' }, who.raz);
     as = who.las!;
     const s = await shift();
     const o = await takeaway([[tea.id, 4]]);

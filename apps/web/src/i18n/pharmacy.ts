@@ -56,5 +56,27 @@ export const PHARMACY_TEXT = {
   err_ph_generic_required: ['اكتب الاسم العلمي للدواء الخاضع للرقابة.', 'Enter the generic name of a controlled medicine.', 'ناوی زانستیی دەرمانی ژێر چاودێری بنووسە.'],
   err_ph_not_controlled: ['هذا الدواء ليس خاضعاً للرقابة.', 'This medicine isn’t controlled.', 'ئەم دەرمانە ژێر چاودێری نییە.'],
   err_ph_not_posted_sale: ['السطر ليس من فاتورة بيع مرحّلة.', 'That line isn’t on a posted sale.', 'ئەو ڕیزە لە پسوولەیەکی فرۆشتنی پۆستکراودا نییە.'],
-  err_ph_patient_required: ['اكتب اسم المريض.', 'Enter the patient’s name.', 'ناوی نەخۆش بنووسە.']
+  err_ph_patient_required: ['اكتب اسم المريض.', 'Enter the patient’s name.', 'ناوی نەخۆش بنووسە.'],
+  // 2.1: the log's new columns, and the register of one controlled medicine. The words say what was recorded in the
+  // app, and where the quantities come from; nothing about what a medicine is for or what a rule outside the app asks.
+  ph_viewLog: ['سجل المبيعات', 'Sales log', 'تۆماری فرۆشتنەکان'],
+  ph_viewRegister: ['سجل دواء واحد', 'Register of one medicine', 'تۆماری یەک دەرمان'],
+  ph_buyerLicence: ['رقم إجازة الزبون', 'Customer’s licence no.', 'ژمارەی مۆڵەتی کڕیار'],
+  ph_rxSeenCol: ['شوهدت الوصفة', 'Prescription seen', 'ڕەچەتە بینرا'],
+  ph_rxSeenYes: ['نعم', 'Yes', 'بەڵێ'],
+  ph_party: ['المجهز / الزبون', 'Supplier / customer', 'دابینکەر / کڕیار'],
+  ph_toWhom: ['صُرف إلى', 'Given to', 'درا بە'],
+  ph_openingQty: ['الكمية قبل الفترة', 'Quantity before the period', 'بڕ پێش ماوەکە'],
+  ph_closingQty: ['الكمية في آخر الفترة', 'Quantity at the end of the period', 'بڕ لە کۆتایی ماوەکە'],
+  ph_registerPick: ['اختر دواءً خاضعاً للرقابة', 'Choose a controlled medicine', 'دەرمانێکی ژێر چاودێری هەڵبژێرە'],
+  ph_registerPickHelp: [
+    'اختر دواءً لعرض سجله: ما دخل وما خرج وإلى من، والكمية الباقية بعد كل حركة.',
+    'Choose a medicine to see its register: what came in, what went out and to whom, and the quantity left after each move.',
+    'دەرمانێک هەڵبژێرە بۆ بینینی تۆمارەکەی: چی هاتووە، چی دەرچووە و بۆ کێ، و بڕی ماوە دوای هەر جووڵەیەک.'
+  ],
+  ph_registerHelp: [
+    'الرصيد هو رصيد بطاقة المادة: حسب ما سُجّل في البرنامج من شراء وبيع ومرتجعات وحركات أخرى.',
+    'The balance is that of the item’s stock card: according to the records entered in the app (purchases, sales, returns and other moves).',
+    'ڕەسیدەکە هی کارتی کاڵاکەیە: بەپێی ئەوەی لە بەرنامەکەدا تۆمار کراوە (کڕین، فرۆشتن، گەڕاوەکان و جووڵەکانی تر).'
+  ]
 } as const;

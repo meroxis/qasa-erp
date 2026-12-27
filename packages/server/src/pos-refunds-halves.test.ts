@@ -181,16 +181,27 @@ describe('the other documents that moved a shift\'s cash', () => {
 
   it('are found through the index on when they were approved, never by reading every approved document', async (ctx) => {
     if (onServer) return ctx.skip('SQLite\'s own way of reading');
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'entries_status_approved'").get()) return ctx.skip('version 24 brings the index');
+    // (company file version 24 brings both indexes: a file without them fails here, it is not passed over)
+    const indexes = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as { name: string }[]).map((r) => r.name);
+    expect(indexes).toEqual(expect.arrayContaining(['entries_status_approved', 'pos_shifts_cash_opened']));
     const shift = (await open('Counter 1')).json();
     const asked: string[] = [];
     const watched: Db = { exec: (sql) => db.exec(sql), prepare: (sql) => { asked.push(sql); return db.prepare(sql); }, close: () => undefined };
+    const planOf = (sql: string) => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array.from({ length: (sql.match(/\?/g) ?? []).length }, () => 'x')) as { detail: string }[]).map((r) => r.detail);
     const plans = () => {
       asked.length = 0;
       getShift(watched, shift.id);
       const onEntries = asked.filter((sql) => /\bFROM entries e\b/.test(sql));
       expect(onEntries).toHaveLength(2);
-      return onEntries.map((sql) => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array.from({ length: (sql.match(/\?/g) ?? []).length }, () => 'x')) as { detail: string }[]).map((r) => r.detail));
+      // whether a newer shift was on the same safe is asked again for every invoice of the shift's time
+      const onShifts = asked.filter((sql) => /\bFROM pos_shifts o\b/.test(sql));
+      expect(onShifts.length).toBeGreaterThan(0);
+      for (const sql of onShifts) {
+        const steps = planOf(sql).filter((step) => /^(SEARCH|SCAN) o\b/.test(step));
+        expect(steps.length, sql).toBeGreaterThan(0);
+        for (const step of steps) expect(step).toContain('INDEX pos_shifts_cash_opened (cash_account=?');
+      }
+      return onEntries.map(planOf);
     };
     // an open shift has no upper limit of time, a closed one has
     const seen = plans();
