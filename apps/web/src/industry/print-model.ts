@@ -1,6 +1,7 @@
 import type { BusinessType, CurrencyCode, EntryType, InvoiceDocKind, Lang, Names, PrintDoc, UnitCode } from '@qasa/core';
 import type { EntryView, InvoiceView } from '../api.ts';
 import type { QuoteView } from './quotes-api.ts';
+import { invoiceRows } from './bonus-api.ts';
 
 /**
  * What a printed paper says, whatever it came from (an invoice, a quotation, a voucher, a POS sale). The print
@@ -16,6 +17,8 @@ export interface PrintItemLine {
   description: string;
   unit: UnitCode | null;
   qtyMilli: number;
+  /** 2.1: goods free with the line, in the same unit: the paper prints "10 + 2", at the line's one amount */
+  freeQtyMilli?: number;
   unitPrice: number;
   /** lines have no discount of their own: a discount is on the whole paper (PrintModel.discount) */
   amount: number;
@@ -32,7 +35,11 @@ export interface PrintModel {
   validUntil: string | null;
   status: 'draft' | 'final' | 'cancelled';
   partyRole: 'customer' | 'supplier' | 'party';
-  party: { name: string; code: string | null; phone: string | null; address: string | null } | null;
+  party: {
+    name: string; code: string | null; phone: string | null; address: string | null;
+    /** 2.1: a customer's licence as their card has it: its number, and its last day (printed when filled) */
+    licenceNo?: string | null; licenceExpiry?: string | null;
+  } | null;
   currency: CurrencyCode;
   rateX100: number;
   lines: PrintItemLine[];
@@ -113,6 +120,8 @@ export const POS_TITLE = 'pos_receipt';
 
 const docOfInvoice = (kind: InvoiceDocKind): PrintDoc => (kind === 'sale' ? 'sale' : kind === 'purchase' ? 'purchase' : 'return');
 
+const typedQty = (l: InvoiceView['lines'][number]): number => (l.lineUnit && l.unitQtyMilli !== null ? l.unitQtyMilli : l.qtyMilli);
+
 export function invoiceModel(v: InvoiceView, extra: { barcodes?: Map<string, string>; partyBalance?: number | null; pos?: boolean } = {}): PrintModel {
   const saleSide = v.kind === 'sale' || v.kind === 'sale_return';
   return {
@@ -124,13 +133,20 @@ export function invoiceModel(v: InvoiceView, extra: { barcodes?: Map<string, str
     validUntil: null,
     status: v.status === 'posted' ? 'final' : v.status === 'cancelled' ? 'cancelled' : 'draft',
     partyRole: saleSide ? 'customer' : 'supplier',
-    party: v.partyName ? { name: v.partyName, code: v.partyCode, phone: v.partyPhone, address: v.partyAddress } : null,
+    party: v.partyName ? {
+      name: v.partyName, code: v.partyCode, phone: v.partyPhone, address: v.partyAddress,
+      ...(saleSide ? { licenceNo: v.partyLicenceNo ?? null, licenceExpiry: v.partyLicenceExpiry ?? null } : {})
+    } : null,
     currency: v.currency,
     rateX100: v.rateX100,
-    lines: v.lines.map((l) => ({
-      itemId: l.itemId, code: l.itemCode, barcode: extra.barcodes?.get(l.itemId) ?? null, name: l.itemName, description: l.description,
-      unit: l.lineUnit ?? l.unit, qtyMilli: l.lineUnit && l.unitQtyMilli !== null ? l.unitQtyMilli : l.qtyMilli, unitPrice: l.unitPrice, amount: l.amount
-    })),
+    // 2.1: a paid line and the free one after it are one line on paper
+    lines: invoiceRows(v.lines).map(({ paid, free }) => {
+      const l = (paid ?? free)!;
+      return {
+        itemId: l.itemId, code: l.itemCode, barcode: extra.barcodes?.get(l.itemId) ?? null, name: l.itemName, description: l.description,
+        unit: l.lineUnit ?? l.unit, qtyMilli: typedQty(l), ...(paid && free ? { freeQtyMilli: typedQty(free) } : {}), unitPrice: l.unitPrice, amount: l.amount
+      };
+    }),
     accountLines: [],
     subtotal: v.subtotal,
     discount: v.discount,

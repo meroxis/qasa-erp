@@ -511,7 +511,7 @@ export function reorderSuggestions(db: Db, warehouses: readonly string[] | null 
   for (const o of open) for (const l of progress(db, o.id)) onOrder.set(l.item_id, (onOrder.get(l.item_id) ?? 0) + l.remaining);
   const lastBuy = db.prepare(`
     SELECT i.party_id, p.name, i.currency, il.unit_price, il.unit_factor_milli FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id JOIN parties p ON p.id = i.party_id
-    WHERE il.item_id = ? AND i.kind = 'purchase' AND i.status = 'posted' ORDER BY i.date DESC, i.created_at DESC LIMIT 1`);
+    WHERE il.item_id = ? AND i.kind = 'purchase' AND i.status = 'posted' AND il.unit_price > 0 ORDER BY i.date DESC, i.created_at DESC LIMIT 1`);
   const groups = new Map<string, ReorderGroup>();
   for (const it of items) {
     const onHand = Number(it.on_hand);

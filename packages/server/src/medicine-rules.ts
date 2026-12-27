@@ -1,9 +1,11 @@
 import { z } from 'zod';
-import { isExpired } from '@qasa/core';
+import { isExpired, pairBonus, toWesternDigits } from '@qasa/core';
 import type { Db } from './db.ts';
 import { transaction } from './db.ts';
 import { audit } from './audit.ts';
-import { AppError, conflict } from './errors.ts';
+import { AppError, conflict, invalid } from './errors.ts';
+import { planStatus } from './license.ts';
+import { withItems } from './line-items.ts';
 import { readSetting, writeSetting } from './settings.ts';
 import type { ApiExtension } from './routes.ts';
 
@@ -109,26 +111,125 @@ export interface ControlledAtPost {
   rxSeen?: boolean | undefined;
 }
 
-/** The lines (their numbers) that sell a controlled medicine. Filled in with the posting rules: none is named yet. */
-export function controlledLines(_db: Db, _lines: readonly { lineNo: number; itemId: string }[]): number[] {
-  return [];
+/**
+ * The records as a request sends them with a sale (the invoice screen's post, the till's sale): bounded like the
+ * register's own fields, at most one sale's lines, and nothing else in them.
+ */
+export const controlledAtPostSchema = z.array(z.object({
+  lineNo: z.number().int().min(1).max(10_000),
+  patient: z.string().max(200).optional(),
+  prescriber: z.string().max(200).optional(),
+  prescriptionNo: z.string().max(100).optional(),
+  rxSeen: z.boolean().optional()
+}).strict()).max(300);
+
+/** Text typed by people, as the register keeps it: no control characters, spaces collapsed, Western digits, at most `max` characters. */
+const clean = (text: string | undefined | null, max: number): string =>
+  toWesternDigits((text ?? '').normalize('NFKC')).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/** A line of a sale, as far as these rules look at it (`unitPrice` and `unit` tell a free quantity from the line it goes with). */
+export interface ControlledSaleLine { lineNo: number; itemId: string; unitPrice?: number | undefined; unit?: string | null | undefined }
+
+/**
+ * The lines (their numbers) that sell a controlled medicine: the items so marked on their medicine card. Only for a
+ * company whose plan has the pharmacy pack, which is where the mark is set and the register is read: a company without
+ * it is never asked anything (a mark left from a plan it once had changes nothing at its counter).
+ */
+export function controlledLines(db: Db, lines: readonly { lineNo: number; itemId: string }[]): number[] {
+  const ids = [...new Set(lines.map((l) => l.itemId))];
+  const marked = new Set<string>();
+  // (a few hundred ids at a time: a server database limits how many values one statement takes)
+  for (let i = 0; i < ids.length; i += 200) {
+    const part = ids.slice(i, i + 200);
+    const rows = db.prepare(`SELECT item_id FROM pharma_details WHERE controlled = 1 AND item_id IN (${part.map(() => '?').join(', ')})`).all(...part) as { item_id: string }[];
+    for (const r of rows) marked.add(r.item_id);
+  }
+  // the plan is read only when a marked item is sold: every other sale costs one small query here
+  if (!marked.size || !planStatus(db).features.includes('pharmacy')) return [];
+  return lines.filter((l) => marked.has(l.itemId)).map((l) => l.lineNo);
 }
 
 export interface ControlledSale {
   invoiceId: string;
-  lines: readonly { lineNo: number; itemId: string }[];
+  lines: readonly ControlledSaleLine[];
   partyId: string | null;
   records: readonly ControlledAtPost[];
   /** a sale a cut-off till made and kept: nothing is asked of it any more */
   kept: boolean;
 }
 
+/** A row of the register as a sale writes it. */
+interface ControlledRow { lineNo: number; patient: string; prescriber: string; prescriptionNo: string; rxSeen: boolean; partyLicence: string | null }
+
+/** What a sale does to the register: the rows it writes, and the controlled lines it leaves with nobody named. */
+export interface ControlledPlan {
+  rows: readonly ControlledRow[];
+  /** lines with no record: they show as missing in the log and are recorded afterwards, as before 2.1 */
+  missing: readonly number[];
+  /** the company refuses such a sale, and this one went through all the same because a cut-off till had already made it */
+  pastBlock: boolean;
+}
+
 /**
- * Writes the register's rows for a sale, inside the transaction that posts it. Filled in with the posting rules, and
- * called by nothing until then: controlled medicines are recorded after the sale, as before 2.1.
+ * Works out the register's rows for a sale before anything is written, and refuses the sale when the company's rule is
+ * 'block' and a controlled line names nobody (ph_patient_required, with the line). For each controlled line:
+ * a buyer whose card has a licence number (a pharmacy buying from a warehouse) stands for the patient, and the number
+ * is kept as it was on that day; else the patient the record names; else nobody. A free quantity written right after
+ * its paid line ("10 + 2") takes that line's record when it has none of its own, so nobody is refused for a line they
+ * never saw. Records for any other line number are left aside: only what is controlled reaches the register.
  */
-export function recordControlledAtPost(_db: Db, _sale: ControlledSale, _user: string): void {
-  // (see above)
+export function planControlled(db: Db, sale: Omit<ControlledSale, 'invoiceId'>): ControlledPlan {
+  const controlled = controlledLines(db, sale.lines);
+  if (!controlled.length) return { rows: [], missing: [], pastBlock: false };
+  const recordOf = new Map<number, ControlledAtPost>();
+  for (const r of sale.records) if (!recordOf.has(r.lineNo)) recordOf.set(r.lineNo, r);
+  if (sale.lines.every((l) => l.unitPrice !== undefined)) {
+    for (const row of pairBonus(sale.lines.map((l) => ({ ...l, unitPrice: l.unitPrice!, qtyMilli: 0 })))) {
+      const shared = row.paid && row.free ? recordOf.get(row.paid.lineNo) : undefined;
+      if (shared && !recordOf.has(row.free!.lineNo)) recordOf.set(row.free!.lineNo, shared);
+    }
+  }
+  const buyer = sale.partyId ? db.prepare("SELECT licence_no FROM parties WHERE id = ? AND type = 'customer'").get(sale.partyId) as { licence_no: string | null } | undefined : undefined;
+  const partyLicence = buyer?.licence_no?.trim() || null;
+  const rows: ControlledRow[] = [];
+  const missing: number[] = [];
+  for (const lineNo of controlled) {
+    const r = recordOf.get(lineNo);
+    const patient = clean(r?.patient, 200);
+    if (!partyLicence && !patient) { missing.push(lineNo); continue; }
+    rows.push({ lineNo, patient, prescriber: clean(r?.prescriber, 200), prescriptionNo: clean(r?.prescriptionNo, 100), rxSeen: r?.rxSeen === true, partyLicence });
+  }
+  const block = missing.length > 0 && controlledPolicy(db) === 'block';
+  if (block && !sale.kept) {
+    const itemOf = new Map(sale.lines.map((l) => [l.lineNo, l.itemId]));
+    throw invalid(withItems(db, missing.map((line) => ({ code: 'ph_patient_required', line })), (line) => itemOf.get(line)));
+  }
+  return { rows, missing, pastBlock: block };
+}
+
+/**
+ * Writes the register's rows for a sale, inside the transaction that posts it: a posting that fails leaves no row, and
+ * a row never stands without its sale. Each row has its audit entry in the shape a later record has (Pro's pharmacy
+ * pack), so the register's history reads the same wherever a row was written. The audit table (admins only) and the
+ * register are the only places a patient's name or a licence number goes: never a console or a file.
+ * `plan`: what planControlled answered before the transaction (worked out here when not given).
+ */
+export function recordControlledAtPost(db: Db, sale: ControlledSale, user: string, plan: ControlledPlan = planControlled(db, sale)): void {
+  const now = new Date().toISOString();
+  // (delete, then insert: the same on both databases, and a row left by anything before this posting never blocks it)
+  const drop = db.prepare('DELETE FROM pharma_controlled_log WHERE invoice_id = ? AND line_no = ?');
+  const insert = db.prepare(`INSERT INTO pharma_controlled_log (invoice_id, line_no, patient, prescriber, prescription_no, notes, recorded_by, recorded_at, rx_seen, party_licence)
+                             VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`);
+  for (const r of plan.rows) {
+    drop.run(sale.invoiceId, r.lineNo);
+    insert.run(sale.invoiceId, r.lineNo, r.patient, r.prescriber, r.prescriptionNo, user, now, r.rxSeen ? 1 : 0, r.partyLicence);
+    audit(db, user, 'record', 'pharma_controlled', `${sale.invoiceId}:${r.lineNo}`, {
+      after: { patient: r.patient, prescriber: r.prescriber, prescriptionNo: r.prescriptionNo, notes: null, rxSeen: r.rxSeen, partyLicence: r.partyLicence },
+      atSale: true
+    });
+  }
+  // a kept sale the rule would have refused: on record, so whoever reads the register knows why these lines name nobody
+  if (plan.pastBlock) audit(db, user, 'controlled_missing', 'invoice', sale.invoiceId, { lines: plan.missing, kept: true });
 }
 
 // ——— the API ———

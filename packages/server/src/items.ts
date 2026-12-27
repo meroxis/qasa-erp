@@ -476,6 +476,8 @@ export function updateItem(db: Db, id: string, input: ItemInput, user: string): 
       UNION ALL SELECT 1 FROM invoice_lines WHERE item_id = ? AND cost IS NOT NULL LIMIT 1`).get(id, id)) throw conflict('item_has_recipe');
   const trackExpiry = trackStock && (input.trackExpiry ?? current.trackExpiry);
   const trackBatches = trackStock && (trackExpiry || (input.trackBatches ?? current.trackBatches));
+  // 2.1: without batches no sale asks which one it takes, so a batch on hold would be sold again: released first
+  if (current.trackBatches && !trackBatches && db.prepare('SELECT 1 FROM item_batches WHERE item_id = ? AND held_at IS NOT NULL LIMIT 1').get(id)) throw conflict('batch_on_hold');
   const name = itemNames(input.name);
   // the purchase price: absent keeps what is written; null clears it; a price takes the currency sent, else the sale currency
   const purchasePrice = input.purchasePrice === undefined ? current.purchasePrice ?? null : input.purchasePrice;

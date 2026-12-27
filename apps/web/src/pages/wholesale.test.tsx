@@ -1,8 +1,89 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactElement, ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { BUSINESS_FEATURE, BUSINESS_TYPES, PLANS } from '@qasa/core';
+import { api, ApiError } from '../api.ts';
+import { DataContext, errorMessages } from '../components.tsx';
+import { I18nContext, isKey, makeI18n } from '../i18n.ts';
 import { NAV } from '../nav.ts';
 import { WHOLESALE_TEXT } from '../i18n/wholesale.ts';
-import { wholesaleTabsFor, WHOLESALE_TABS } from './Wholesale.tsx';
+import { BatchPick } from '../industry/BatchFields.tsx';
+import { wholesaleApi, type OrderLineView, type OrderView, type RepView, type ShortDatedLine } from '../industry/wholesale-api.ts';
+import {
+  DeliverWindow, FreeQuantities, LicenceChip, licenceState, lineBatches, OrderActions, OrderForm, orderLines, orderReady, orderRows, OrderWindow, Settings, ShortDatedWindow, shortDatedLines,
+  splitState, vanMoveBody, VanMoveForm, wholesaleTabsFor, WHOLESALE_TABS
+} from './Wholesale.tsx';
+
+// There is no browser here. A window is either rendered to plain markup, or worked by hand: while `hand.on` the hooks
+// keep their state between two calls of the component, and its buttons are found in the tree it returns.
+const hand = vi.hoisted(() => ({ on: false, at: 0, state: [] as unknown[], contexts: new Map<unknown, unknown>(), data: {} as Record<string, unknown> }));
+vi.mock('react', async (original) => {
+  const real = await original<typeof import('react')>();
+  const value = (v: unknown, was?: unknown) => (typeof v === 'function' ? (v as (was: unknown) => unknown)(was) : v);
+  return {
+    ...real,
+    useState: (first: unknown) => {
+      if (!hand.on) return real.useState(first);
+      const i = hand.at++;
+      if (!(i in hand.state)) hand.state[i] = value(first);
+      return [hand.state[i], (next: unknown) => { hand.state[i] = value(next, hand.state[i]); }];
+    },
+    useEffect: (run: () => void, deps?: unknown[]) => { if (hand.on) run(); else real.useEffect(run, deps); },
+    useMemo: (make: () => unknown, deps: unknown[]) => (hand.on ? make() : real.useMemo(make, deps)),
+    useContext: (c: never) => (hand.on ? hand.contexts.get(c) : real.useContext(c))
+  };
+});
+vi.mock('../components.tsx', async (original) => ({
+  ...(await original<typeof import('../components.tsx')>()),
+  useToast: () => () => {},
+  // what a page loads, by the name of the call ("items", "parties", …)
+  useLoad: (load: () => unknown) => ({ data: Object.entries(hand.data).find(([call]) => String(load).includes(`.${call}(`))?.[1] ?? null, error: null, loading: false, reload: () => {} })
+}));
+
+const LANGS = ['ar', 'en', 'ku'] as const;
+const i18n = Object.fromEntries(LANGS.map((l) => [l, makeI18n(l, 'western', () => {}, () => {})])) as Record<(typeof LANGS)[number], ReturnType<typeof makeI18n>>;
+const data = { accounts: [], permissions: ['admin'], plan: null } as never;
+const html = (node: ReactNode, lang: (typeof LANGS)[number] = 'en') =>
+  renderToStaticMarkup(<I18nContext.Provider value={i18n[lang]}><DataContext.Provider value={data}>{node}</DataContext.Provider></I18nContext.Provider>);
+
+type Node = ReactElement<Record<string, unknown>>;
+function flatten(value: unknown): Node[] {
+  if (Array.isArray(value)) return value.flatMap(flatten);
+  if (!value || typeof value !== 'object' || !('props' in value)) return [];
+  return [value as Node, ...flatten((value as Node).props.children)];
+}
+/** Works a component by hand: `see()` is what it shows now, in English. */
+function open<P>(component: (props: P) => unknown, props: P) {
+  hand.state = [];
+  hand.contexts = new Map<unknown, unknown>([[I18nContext, i18n.en], [DataContext, data]]);
+  const see = () => {
+    hand.on = true;
+    hand.at = 0;
+    try { return flatten(component(props)); } finally { hand.on = false; }
+  };
+  const part = (type: unknown) => see().filter((n) => n.type === type);
+  const button = (label: string) => see().find((n) => n.type === 'button' && n.props.children === label);
+  return { see, part, button, press: async (label: string) => { (button(label)!.props.onClick as () => void)(); await new Promise((done) => setTimeout(done)); } };
+}
+
+const name = (text: string) => ({ ar: text, en: text, ku: text });
+const line = (patch: Partial<OrderLineView>): OrderLineView => ({
+  lineNo: 1, itemId: 'med', itemCode: 'MED', itemName: name('Medicine'), qtyMilli: 10_000, unit: null, unitQtyMilli: null, unitPrice: 4_000, amount: 40_000, trackBatches: true, ...patch
+});
+const order = (patch: Partial<OrderView>): OrderView => ({
+  id: 'o1', number: 'SO-2026-00001', repId: null, repName: null, partyId: 'shop', partyName: 'Shop B', date: '2026-11-20', warehouseId: 'main', currency: 'IQD', rateX100: 100, status: 'approved',
+  total: 40_000, limitCheck: 'ok', overrideBy: null, overrideReason: null, approvedBy: 'Las', approvedAt: '2026-11-20T09:00:00.000Z', invoiceId: null, invoiceNumber: null, notes: '', createdBy: 'Raz',
+  createdAt: '2026-11-20T08:00:00.000Z', lines: [line({})], actions: ['deliver', 'cancel'], partyLicenceNo: null, partyLicenceExpiry: null, licence: 'ok', ...patch
+});
+const withFree = [line({}), line({ lineNo: 2, qtyMilli: 2_000, unitPrice: 0, amount: 0 })];
+const med = { id: 'med', code: 'MED', name: name('Medicine'), unit: 'box', units: [{ unit: 'carton', factorMilli: 10_000, salePrice: 40_000 }], salePrice: 4_000, trackBatches: true, barcode: '' };
+const tea = { id: 'tea', code: 'TEA', name: name('Tea'), unit: 'box', units: [], salePrice: 2_000, trackBatches: false, barcode: '' };
+
+beforeEach(() => {
+  hand.on = false;
+  hand.data = {};
+  vi.restoreAllMocks();
+});
 
 // Wholesale and distribution (1.8): a business type of its own, on the paid plans, with its page in the industry menu
 // for companies that chose it; reps, routes and the rules are an admin's.
@@ -34,4 +115,274 @@ describe('wholesale and distribution', () => {
       expect(words[2], key).not.toMatch(/[a-z]{3,}_/);
     }
   });
+});
+
+describe('a quantity given free with a line (2.1)', () => {
+  const carton = { unit: 'carton', unitQtyMilli: 3_000, qtyMilli: 30_000, unitPrice: 40_000, amount: 120_000 } as const;
+
+  it('is one row of the form, and the paid line with a line at price 0 after it in the order', () => {
+    const lines = [...withFree, line({ lineNo: 3, itemId: 'tea', ...carton }), line({ lineNo: 4, itemId: 'sugar', qtyMilli: 1_000, unitPrice: 0, amount: 0 })];
+    const rows = orderRows(lines);
+    expect(rows).toEqual([
+      { itemId: 'med', unit: '', qty: 10_000, free: 2_000, price: 4_000 }, { itemId: 'tea', unit: 'carton', qty: 3_000, free: null, price: 40_000 }, { itemId: 'sugar', unit: '', qty: null, free: 1_000, price: null }
+    ]);
+    // saved again as it was
+    expect(orderLines(rows)).toEqual([
+      { itemId: 'med', qtyMilli: 10_000, unitPrice: 4_000 }, { itemId: 'med', qtyMilli: 2_000, unitPrice: 0 }, { itemId: 'tea', unit: 'carton', unitQtyMilli: 3_000, unitPrice: 40_000 },
+      { itemId: 'sugar', qtyMilli: 1_000, unitPrice: 0 }
+    ]);
+    // in the unit of its line
+    expect(orderLines([{ itemId: 'tea', unit: 'carton', qty: 10_000, free: 1_000, price: 40_000 }])).toEqual([
+      { itemId: 'tea', unit: 'carton', unitQtyMilli: 10_000, unitPrice: 40_000 }, { itemId: 'tea', unit: 'carton', unitQtyMilli: 1_000, unitPrice: 0 }
+    ]);
+    expect(orderLines([{ itemId: '', unit: '', qty: 1_000, free: 1_000, price: 5 }, { itemId: 'tea', unit: '', qty: null, free: null, price: 5 }])).toEqual([]);
+  });
+
+  it('never leaves a quantity out of the order without saying so', () => {
+    const row = { itemId: 'med', unit: '' as const, qty: 10_000, free: 2_000, price: 4_000 };
+    expect(orderReady([row])).toBe(true);
+    expect(orderReady([row, { itemId: '', unit: '', qty: null, free: null, price: null }])).toBe(true);
+    expect(orderReady([row, { ...row, price: null }])).toBe(false);
+    expect(orderReady([{ ...row, qty: null, free: null }])).toBe(false);
+    expect(orderReady([{ ...row, qty: null }])).toBe(true);
+  });
+
+  it('is written "10 + 2" in the order’s window, and under the shop in the list, left to right in every language', () => {
+    for (const lang of LANGS) {
+      const shown = html(<OrderWindow order={order({ lines: withFree })} licencePolicy="off" onClose={() => {}} />, lang);
+      expect(shown, lang).toContain(`<td class="num">${i18n[lang].ltr('10 + 2')}</td>`);
+      // one row, at the price of what is paid
+      expect(shown.match(/<tr>/g), lang).toHaveLength(3);
+      expect(html(<FreeQuantities order={order({ lines: withFree })} />, lang), lang).toContain(`Medicine ${i18n[lang].ltr('10 + 2')}`);
+    }
+    // an order with nothing free says nothing of it, and a quantity is written in the unit its price is for
+    expect(html(<FreeQuantities order={order({})} />)).toBe('');
+    expect(html(<OrderWindow order={order({ lines: [line({ unit: 'carton', unitQtyMilli: 3_000, qtyMilli: 30_000 })] })} licencePolicy="off" onClose={() => {}} />)).toContain('<td class="num">3 carton</td>');
+    // only the first three, and how many more
+    const many = Array.from({ length: 5 }, (_, i) => [line({ lineNo: 2 * i + 1, itemId: `i${i}` }), line({ lineNo: 2 * i + 2, itemId: `i${i}`, qtyMilli: 1_000, unitPrice: 0, amount: 0 })]).flat();
+    const listed = html(<FreeQuantities order={order({ lines: many })} />);
+    expect(listed.match(/10 \+ 1/g)).toHaveLength(3);
+    expect(listed).toContain(i18n.en.ltr('+2'));
+  });
+
+  it('has its box beside the quantity in the form, filled in again when the order is opened', async () => {
+    hand.data = { items: [med], parties: [{ id: 'shop', code: '1', name: 'Shop B', phone: '' }], warehouses: [] };
+    const saved = vi.spyOn(wholesaleApi, 'updateOrder').mockResolvedValue(order({}));
+    const form = open(OrderForm, { reps: [], licencePolicy: 'off', order: order({ status: 'draft', lines: withFree }), onClose: () => {} });
+    const box = () => form.see().find((n) => n.props.ariaLabel === 'Free quantity (bonus)')!;
+    expect(box().props.value).toBe(2_000);
+    (box().props.onChange as (v: number) => void)(3_000);
+    expect(box().props.value).toBe(3_000);
+    await form.press('Save');
+    expect(saved.mock.calls[0]![1].lines).toEqual([{ itemId: 'med', qtyMilli: 10_000, unitPrice: 4_000 }, { itemId: 'med', qtyMilli: 3_000, unitPrice: 0 }]);
+  });
+});
+
+describe('the batches of a van’s load (2.1)', () => {
+  const rep = { id: 'raz', name: 'Raz', warehouseId: 'van', loadWarehouseId: 'main' } as RepView;
+  const asked: ShortDatedLine[] = [
+    { line: 1, itemId: 'med', batch: 'OLD', expiry: '2026-10-31', state: 'expired', qtyMilli: 20_000 }, { line: 1, itemId: 'med', batch: '', expiry: '2027-01-10', state: 'near', qtyMilli: 5_000 }
+  ];
+  const refusal = new ApiError(409, 'ws_van_short_dated', { lines: asked });
+
+  it('sends the batch chosen for a line, and a confirmation only when there was one', () => {
+    const lines = [
+      { key: 0, itemId: 'med', unit: 'carton' as const, qty: 3_000, batchId: 'b1' }, { key: 1, itemId: 'tea', unit: '' as const, qty: 1_000, batchId: '' }, { key: 2, itemId: '', unit: '' as const, qty: 1_000, batchId: '' }
+    ];
+    expect(vanMoveBody('load', '2026-11-20', lines, false)).toEqual({ direction: 'load', date: '2026-11-20', lines: [{ itemId: 'med', unit: 'carton', unitQtyMilli: 3_000, batchId: 'b1' }, { itemId: 'tea', qtyMilli: 1_000 }] });
+    expect(vanMoveBody('load', '2026-11-20', lines, true)).toMatchObject({ confirmShortDated: true });
+    expect(shortDatedLines(refusal)).toEqual(asked);
+    for (const other of [null, new Error('x'), new ApiError(409, 'ws_credit_blocked', { lines: asked }), new ApiError(409, 'ws_van_short_dated', null), new ApiError(409, 'ws_van_short_dated', { lines: [] })]) {
+      expect(shortDatedLines(other)).toBeNull();
+    }
+  });
+
+  it('picks from the warehouse the goods leave, and starts again when the item changes', () => {
+    hand.data = { items: [med, tea] };
+    for (const [direction, from, held] of [['load', 'main', false], ['unload', 'van', true]] as const) {
+      const form = open(VanMoveForm, { rep, direction, date: '2026-11-20', onClose: () => {} });
+      const item = () => form.see().find((n) => n.props.placeholder === 'Item')!;
+      expect(form.part(BatchPick)).toEqual([]);
+      (item().props.onChange as (id: string) => void)('med');
+      expect(form.part(BatchPick)[0]!.props, direction).toMatchObject({ warehouseId: from, heldUsable: held, value: '' });
+      (form.part(BatchPick)[0]!.props.onChange as (id: string) => void)('b1');
+      expect(form.part(BatchPick)[0]!.props.value).toBe('b1');
+      (item().props.onChange as (id: string) => void)('tea');
+      expect(form.part(BatchPick)).toEqual([]);
+      (item().props.onChange as (id: string) => void)('med');
+      expect(form.part(BatchPick)[0]!.props.value).toBe('');
+    }
+  });
+
+  it('asks in a window about stock past its date or near it, and only a yes sends the confirmation', async () => {
+    hand.data = { items: [med] };
+    const moved = vi.spyOn(wholesaleApi, 'moveVan').mockRejectedValue(refusal);
+    const closed = vi.fn();
+    const form = open(VanMoveForm, { rep, direction: 'load', date: '2026-11-20', onClose: closed });
+    (form.see().find((n) => n.props.placeholder === 'Item')!.props.onChange as (id: string) => void)('med');
+    (form.see().find((n) => n.props.ariaLabel === 'Qty')!.props.onChange as (v: number) => void)(25_000);
+    await form.press('Save');
+    expect(moved.mock.calls).toEqual([['raz', { direction: 'load', date: '2026-11-20', lines: [{ itemId: 'med', qtyMilli: 25_000 }] }]]);
+    // the window took the form's place; "no" goes back to the form with what was written, and sends nothing
+    const window = () => form.part(ShortDatedWindow)[0];
+    expect(window()!.props.lines).toEqual(asked);
+    expect(form.button('Save')).toBeUndefined();
+    (window()!.props.onNo as () => void)();
+    expect(window()).toBeUndefined();
+    expect(form.see().find((n) => n.props.ariaLabel === 'Qty')!.props.value).toBe(25_000);
+    expect(moved).toHaveBeenCalledTimes(1);
+    expect(closed).not.toHaveBeenCalled();
+    // asked again on the next save, and sent with the confirmation after a yes
+    await form.press('Save');
+    expect(moved.mock.calls[1]![1]).not.toHaveProperty('confirmShortDated');
+    moved.mockResolvedValue({ id: 'd1', number: 'ST-2026-0001' });
+    (window()!.props.onYes as () => void)();
+    await new Promise((done) => setTimeout(done));
+    expect(moved.mock.calls[2]![1]).toEqual({ direction: 'load', date: '2026-11-20', lines: [{ itemId: 'med', qtyMilli: 25_000 }], confirmShortDated: true });
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows each batch with its date and quantity, and its two buttons do what they say', () => {
+    const answers: string[] = [];
+    const props = { lines: asked, items: [med] as never, busy: false, onYes: () => { answers.push('yes'); }, onNo: () => { answers.push('no'); } };
+    const shown = html(<ShortDatedWindow {...props} />);
+    for (const part of ['MED · Medicine', 'OLD', 'No number', i18n.en.date('2026-10-31'), '<span class="chip bad">Expired</span>', '<span class="chip warn">Near</span>', '20 box', 'Nothing has been loaded yet']) expect(shown).toContain(part);
+    const window = open(ShortDatedWindow, props);
+    (window.button('Load them anyway')!.props.onClick as () => void)();
+    (window.button('Cancel')!.props.onClick as () => void)();
+    expect(answers).toEqual(['yes', 'no']);
+    // Escape and a press beside the window are a no
+    (window.see()[0]!.props.onClose as () => void)();
+    expect(answers).toEqual(['yes', 'no', 'no']);
+  });
+});
+
+describe('the batches of a delivery (2.1)', () => {
+  const lines = [line({}), line({ lineNo: 2, itemId: 'tea', trackBatches: false }), line({ lineNo: 3, unit: 'carton', unitQtyMilli: 5_000, qtyMilli: 50_000, unitPrice: 40_000 })];
+
+  it('sends what was chosen: the whole line from one batch, or its parts, in the line’s own unit', () => {
+    const o = order({ lines });
+    expect(lineBatches(o, {})).toEqual([]);
+    expect(lineBatches(o, { 1: [{ key: 0, batchId: 'a', qty: null }], 3: [{ key: 0, batchId: 'a', qty: 2_000 }, { key: 1, batchId: 'b', qty: 3_000 }] })).toEqual([
+      { lineNo: 1, picks: [{ batchId: 'a', qtyMilli: 10_000 }] }, { lineNo: 3, picks: [{ batchId: 'a', qtyMilli: 2_000 }, { batchId: 'b', qtyMilli: 3_000 }] }
+    ]);
+    // the parts add up to the line, each with its batch
+    const parts = (a: number | null, b: number | null, second = 'b') => splitState(lines[2]!, [{ key: 0, batchId: 'a', qty: a }, { key: 1, batchId: second, qty: b }]);
+    expect(parts(2_000, 3_000)).toEqual({ left: 0, ok: true });
+    expect(parts(2_000, null)).toEqual({ left: 3_000, ok: false });
+    expect(parts(2_000, 4_000)).toEqual({ left: -1_000, ok: false });
+    expect(parts(2_000, 3_000, '')).toEqual({ left: 0, ok: false });
+    expect(parts(5_000, 0)).toEqual({ left: 0, ok: false });
+    expect(splitState(lines[2]!, [{ key: 0, batchId: '', qty: null }])).toEqual({ left: 0, ok: true });
+  });
+
+  it('delivers an order with no such item at once, and asks first for any other', async () => {
+    const sent = vi.spyOn(wholesaleApi, 'deliver').mockResolvedValue(order({}));
+    const plain = open(OrderActions, { order: order({ lines: [lines[1]!] }), onDone: () => {} });
+    await plain.press('Deliver and invoice');
+    expect(sent.mock.calls).toEqual([['o1', undefined, []]]);
+
+    const done = vi.fn();
+    const actions = open(OrderActions, { order: order({ lines }), onDone: done });
+    await actions.press('Deliver and invoice');
+    expect(sent).toHaveBeenCalledTimes(1);
+    const window = () => actions.part(DeliverWindow)[0];
+    (window()!.props.onChange as (p: object) => void)({ 1: [{ key: 0, batchId: 'a', qty: null }] });
+    // over the credit limit: an admin's reason sends the same batches again
+    sent.mockRejectedValueOnce(new ApiError(409, 'ws_credit_blocked', null));
+    (window()!.props.onDeliver as () => void)();
+    await new Promise((next) => setTimeout(next));
+    actions.see();
+    expect(window()).toBeUndefined();
+    (actions.see().find((n) => n.type === 'input')!.props.onChange as (e: object) => void)({ target: { value: 'Owner said yes' } });
+    await actions.press('Override as admin');
+    expect(sent.mock.calls.slice(1)).toEqual([
+      ['o1', undefined, [{ lineNo: 1, picks: [{ batchId: 'a', qtyMilli: 10_000 }] }]], ['o1', { reason: 'Owner said yes' }, [{ lineNo: 1, picks: [{ batchId: 'a', qtyMilli: 10_000 }] }]]
+    ]);
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(window()).toBeUndefined();
+  });
+
+  it('lists the lines whose item keeps batches, never offers one on hold, and waits until a split adds up', () => {
+    let picks: object = {};
+    const props = { order: order({ lines: [...lines, line({ lineNo: 4, qtyMilli: 1_000, unitPrice: 0, amount: 0 })] }), busy: false, error: null, onDeliver: () => {}, onClose: () => {} };
+    const window = () => open(DeliverWindow, { ...props, picks: picks as never, onChange: (p: object) => { picks = p; } });
+    expect(window().part(BatchPick).map((n) => [(n.props.item as { id: string }).id, n.props.warehouseId, n.props.heldUsable])).toEqual([['med', 'main', false], ['med', 'main', false], ['med', 'main', false]]);
+    expect(window().button('Deliver and invoice')!.props.disabled).toBe(false);
+    // the free line is marked as one
+    expect(html(<DeliverWindow {...props} picks={{}} onChange={() => {}} />)).toContain('<span class="chip">+ bonus</span>');
+    // another batch on the first line: its two rows ask for a quantity each
+    (window().button('Add another batch')!.props.onClick as () => void)();
+    expect(picks).toEqual({ 1: [{ key: 0, batchId: '', qty: null }, { key: 1, batchId: '', qty: null }] });
+    expect(window().button('Deliver and invoice')!.props.disabled).toBe(true);
+    expect(html(<DeliverWindow {...props} picks={picks as never} onChange={() => {}} />)).toContain('10 still to be given a batch');
+    picks = { 1: [{ key: 0, batchId: 'a', qty: 6_000 }, { key: 1, batchId: 'b', qty: 4_000 }] };
+    expect(window().button('Deliver and invoice')!.props.disabled).toBe(false);
+  });
+
+  it('says which line of the order was refused', () => {
+    const error = new ApiError(400, 'validation', [{ code: 'ws_batch_qty_mismatch', line: 2 }, { code: 'ws_batch_split_amount', line: 3 }]);
+    expect(errorMessages(error, i18n.en)).toEqual([expect.stringMatching(/^Line 2: .*do not add up/), expect.stringMatching(/^Line 3: .*amount approved/)]);
+    expect(errorMessages(new ApiError(409, 'ws_van_short_dated', { lines: [] }), i18n.en)[0]).toContain('confirm the load');
+  });
+});
+
+describe('the customer’s recorded licence (2.1)', () => {
+  it('stands as the server says it: no number, a date gone by, or in order', () => {
+    const today = '2026-11-20';
+    expect(licenceState(undefined, today, today)).toBeNull();
+    // a server that does not send it: nothing is said
+    expect(licenceState({}, today, today)).toBeNull();
+    expect(licenceState({ licenceNo: null, licenceExpiry: '2027-01-01' }, today, today)).toBe('missing');
+    expect(licenceState({ licenceNo: 'PH-1207', licenceExpiry: null }, today, today)).toBe('ok');
+    expect(licenceState({ licenceNo: 'PH-1207', licenceExpiry: today }, today, today)).toBe('ok');
+    expect(licenceState({ licenceNo: 'PH-1207', licenceExpiry: '2026-11-19' }, today, today)).toBe('ended');
+    // an order for later, and one dated earlier that is still to be delivered
+    expect(licenceState({ licenceNo: 'PH-1207', licenceExpiry: '2026-11-25' }, '2026-11-26', today)).toBe('ended');
+    expect(licenceState({ licenceNo: 'PH-1207', licenceExpiry: '2026-11-19' }, '2026-11-10', today)).toBe('ended');
+  });
+
+  it('shows a chip where the company asks for one, in words about what is recorded and nothing more', () => {
+    const chip = (state: 'ok' | 'missing' | 'ended' | null, policy: 'off' | 'warn' | 'block', lang: (typeof LANGS)[number] = 'en') => html(<LicenceChip state={state} expiry="2026-11-19" policy={policy} />, lang);
+    expect(chip('missing', 'warn')).toBe('<span class="chip warn">No licence number on the customer’s card</span>');
+    expect(chip('ended', 'block')).toBe(`<span class="chip bad">The customer’s licence date has passed · ${i18n.en.date('2026-11-19')}</span>`);
+    for (const nothing of [chip('missing', 'off'), chip('ok', 'block'), chip(null, 'warn')]) expect(nothing).toBe('');
+    for (const [key, words] of Object.entries(WHOLESALE_TEXT)) for (const w of words) expect(w, key).not.toMatch(/unlicen[sc]ed|invalid licen[sc]e|illegal|compliant|غير مرخّ?ص|بێ مۆڵەت/i);
+    // on the order's window and on the form
+    expect(html(<OrderWindow order={order({ licence: 'missing' })} licencePolicy="warn" onClose={() => {}} />)).toContain('No licence number on the customer’s card');
+    expect(html(<OrderWindow order={order({ licence: 'missing' })} licencePolicy="off" onClose={() => {}} />)).not.toContain('licence');
+    hand.data = { items: [], parties: [{ id: 'shop', code: '1', name: 'Shop B', phone: '', licenceNo: null, licenceExpiry: null }], warehouses: [] };
+    const form = (policy: 'off' | 'warn') => html(<OrderForm reps={[]} licencePolicy={policy} partyId="shop" date="2026-11-20" onClose={() => {}} />);
+    expect(form('warn')).toContain('No licence number on the customer’s card');
+    expect(form('off')).not.toContain('licence');
+  });
+
+  it('has its rule on the wholesale settings, saved with the rest, and says what refusing takes with it', async () => {
+    const settings = { creditPolicy: 'warn', overdueDays: 30, overduePolicy: 'off', officeCashAccount: '181', vanShortAccount: '' } as const;
+    const shown = html(<Settings settings={settings} licencePolicy="warn" onChange={() => {}} />);
+    expect(shown).toContain('No customer licence recorded, or its date has passed');
+    expect(shown).toContain('Block also refuses every sale invoice with no customer');
+    // a rule that could not be read is not shown, and so never written over
+    expect(html(<Settings settings={settings} licencePolicy={null} onChange={() => {}} />)).not.toContain('licence');
+
+    const saved = vi.spyOn(wholesaleApi, 'saveSettings').mockResolvedValue(settings);
+    const rule = vi.spyOn(api, 'updateMedicineSettings').mockResolvedValue({ licencePolicy: 'block', controlledPolicy: 'warn' });
+    const form = open(Settings, { settings, licencePolicy: 'warn', onChange: () => {} });
+    await form.press('Save');
+    expect(saved).toHaveBeenCalledTimes(1);
+    expect(rule).not.toHaveBeenCalled();
+    const select = form.see().filter((n) => n.type === 'select').find((n) => n.props.value === 'warn' && flatten(n.props.children).some((o) => String(o.props.children).includes('cannot override')))!;
+    (select.props.onChange as (e: object) => void)({ target: { value: 'block' } });
+    await form.press('Save');
+    expect(rule.mock.calls).toEqual([[{ licencePolicy: 'block' }]]);
+  });
+});
+
+it('has a text for every key the page and the server’s refusals use', () => {
+  for (const key of ['ws_free', 'ws_freeQty', 'ws_deliverHelp', 'ws_addBatch', 'ws_batchLeft', 'ws_batchOver', 'ws_batchEach', 'ws_licence_missing', 'ws_licence_ended', 'ws_licence_block', 'ws_licencePolicy', 'ws_licencePolicyHelp',
+    'ws_vanBatches', 'ws_shortTitle', 'ws_shortHelp', 'ws_shortYes', 'err_ws_van_short_dated', 'err_ws_batch_qty_mismatch', 'err_ws_batch_split_amount', 'err_customer_licence_blocked', 'ex_batch', 'ex_expiry', 'ex_noNumber', 'ex_state_expired', 'ex_state_near']) {
+    expect(isKey(key), key).toBe(true);
+    const texts = LANGS.map((l) => i18n[l].t(key as never));
+    expect(new Set(texts).size, key).toBe(3);
+  }
 });

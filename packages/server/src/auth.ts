@@ -160,6 +160,13 @@ export function listUsers(db: Db): UserView[] {
   return (db.prepare('SELECT * FROM users ORDER BY created_at').all() as unknown as UserRow[]).map((r) => toView(r, seats));
 }
 
+/** Everyone who can sign in now: active, with a password, and among those the plan has a place for. */
+export function whoCanSignIn(db: Db): Actor[] {
+  const seats = userSeats(db);
+  return (db.prepare('SELECT * FROM users WHERE active = 1 AND password_hash IS NOT NULL ORDER BY created_at').all() as unknown as UserRow[])
+    .filter((r) => !seats || seats.ids.has(r.id)).map(toActor);
+}
+
 // ——— more active users than the plan has ———
 
 /** The users who may sign in while the company has more active users than its plan allows. */

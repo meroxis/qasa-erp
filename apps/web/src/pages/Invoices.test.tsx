@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import type { CurrencyCode } from '@qasa/core';
-import { InvoiceEditor } from './Invoices.tsx';
-import { api } from '../api.ts';
+import { InvoiceDetail, InvoiceEditor, LicenceChip, licenceNote } from './Invoices.tsx';
+import { api, ApiError, type ControlledAtPost } from '../api.ts';
 import { pricesApi } from '../industry/prices-api.ts';
 import { printDocument, whenQuiet } from '../industry/printing.ts';
 import { go } from '../router.ts';
@@ -25,6 +25,14 @@ const fixture = vi.hoisted(() => ({
   promptFor: [] as (string | undefined)[],
   // the lines whose quantity got the cursor after an item was added from the item box
   focused: [] as number[],
+  // 2.1: what the page asked before posting a sale with controlled medicines, and the answer it gets (null: closed)
+  asked: [] as { lines: { lineNo: number; itemId: string; rxSeen?: boolean }[]; partyLicenceNo: string | null }[],
+  answer: [] as ControlledAtPost[] | null,
+  // how many steps had been taken when it was asked
+  askedAfter: [] as number[],
+  parties: [] as object[],
+  licencePolicy: 'off',
+  rx: new Set<string>(),
   // a draft saved earlier, as the server gives it to the editor
   draft: {
     id: 'd1', kind: 'sale', status: 'draft', actions: ['edit', 'delete', 'post'], date: '2026-11-13', partyId: null, warehouseId: 'w', currency: 'IQD',
@@ -57,7 +65,8 @@ vi.mock('../industry/PartyPicker.tsx', () => ({ PartyPicker: 'PartyPicker' }));
 // the item box (1.4.2: it can add an item); a page's list with the items added there
 vi.mock('../industry/QuickItemForm.tsx', () => ({ ItemPicker: 'ItemPicker', withAdded: (list: unknown[] | null, added: unknown[]) => [...(list ?? []), ...added], focusLineQty: (key: number) => { fixture.focused.push(key); } }));
 vi.mock('../industry/PharmacyPrompts.tsx', () => ({
-  RxTick: 'RxTick', usePharmacyOn: () => false, useRxItems: () => new Set(),
+  RxTick: 'RxTick', usePharmacyOn: () => false, useRxItems: () => fixture.rx,
+  useControlledBefore: () => ({ dialog: null, ask: async (sale: (typeof fixture.asked)[number]) => { fixture.asked.push(sale); fixture.askedAfter.push(fixture.steps.length); return fixture.answer; } }),
   askControlledOnOpen: (id: string) => { fixture.askOnOpen.push(id); },
   useControlledPrompt: (openedId?: string) => { fixture.promptFor.push(openedId); return { dialog: null, check: (id: string) => { fixture.checked.push(id); } }; }
 }));
@@ -67,14 +76,20 @@ vi.mock('../industry/printing.ts', () => ({
   afterPaint: async () => {}, whenQuiet: vi.fn(async () => { fixture.waits.push(fixture.steps.length); return true; }),
   printDocument: vi.fn(async () => { fixture.steps.push('print'); return 'printed'; })
 }));
+/** A draft as the server answers it: its lines numbered from 1, in the order they were sent. */
+const savedLines = vi.hoisted(() => (body: { lines: { unit?: string; unitQtyMilli?: number }[] }) => body.lines.map((l, i) => (
+  { description: '', batchNo: null, expiry: null, batchId: null, ...l, unit: 'piece', lineUnit: l.unit ?? null, unitQtyMilli: l.unitQtyMilli ?? null, lineNo: i + 1, itemName: fixture.item.name })));
 vi.mock('../api.ts', () => ({
-  ApiError: Error,
+  ApiError: class extends Error {
+    status: number; code: string; details: unknown;
+    constructor(status: number, code: string, details: unknown) { super(code); this.status = status; this.code = code; this.details = details; }
+  },
   pendingRequests: () => 0,
   api: {
-    parties: () => [], warehouses: () => [{ id: 'w', active: true, name: fixture.item.name }], items: () => [fixture.item],
+    parties: () => fixture.parties, medicineSettings: () => ({ licencePolicy: fixture.licencePolicy, controlledPolicy: 'warn' }), warehouses: () => [{ id: 'w', active: true, name: fixture.item.name }], items: () => [fixture.item],
     invoice: vi.fn(async () => fixture.draft),
-    createInvoice: vi.fn(async () => { fixture.steps.push('create'); return { id: 'draft', actions: ['edit', 'delete', 'post'] }; }),
-    updateInvoice: vi.fn(async (id: string) => { fixture.steps.push('update'); return { id, actions: ['edit', 'delete', 'post'] }; }),
+    createInvoice: vi.fn(async (body: Parameters<typeof savedLines>[0]) => { fixture.steps.push('create'); return { id: 'draft', actions: ['edit', 'delete', 'post'], lines: savedLines(body), partyLicenceNo: null }; }),
+    updateInvoice: vi.fn(async (id: string, body: Parameters<typeof savedLines>[0]) => { fixture.steps.push('update'); return { id, actions: ['edit', 'delete', 'post'], lines: savedLines(body), partyLicenceNo: null }; }),
     postInvoice: vi.fn(async (id: string) => {
       fixture.steps.push('post');
       return { id, kind: 'sale', status: 'posted', number: 'INV-2026-0007', date: '2026-11-13', partyId: null, partyName: null, total: 14200, currency: 'IQD', actions: ['cancel'] };
@@ -84,18 +99,18 @@ vi.mock('../api.ts', () => ({
 vi.mock('../components.tsx', () => ({
   AccountCombo: 'AccountCombo', AmountInput: 'AmountInput', ErrorBox: 'ErrorBox', Icon: 'Icon', InvoiceStatusChip: 'InvoiceStatusChip',
   Modal: 'Modal', QtyInput: 'QtyInput', SearchCombo: 'SearchCombo', SplitButton: 'SplitButton',
-  useData: () => ({ settings: { defaultRateX100: 142000, postingAccounts: { cash: '1811' } }, reloadAccounts: async () => {}, permissions: fixture.permissions, userKey: 'name:Mer' }),
-  useLoad: (fn: () => unknown) => ({ data: fn(), reload: () => { fixture.reloads++; } }), usePageNav: () => {},
+  useData: () => ({ settings: { companyName: fixture.item.name, defaultRateX100: 142000, postingAccounts: { cash: '1811' } }, reloadAccounts: async () => {}, permissions: fixture.permissions, userKey: 'name:Mer' }),
+  useLoad: (fn: () => unknown) => ({ data: fn(), reload: () => { fixture.reloads++; } }), usePageNav: () => {}, useLandHome: () => false,
   useToast: () => (m: string) => { fixture.toasts.push(m); }
 }));
 vi.mock('../i18n.ts', () => ({ useI18n: () => ({
-  t: (s: string) => s, name: (n: { en: string }) => n.en, int: String, money: String, digitsOf: String, lang: 'en'
+  t: (s: string) => s, name: (n: { en: string }) => n.en, int: String, money: String, date: String, digitsOf: String, lang: 'en'
 }) }));
 vi.mock('../router.ts', () => ({ go: vi.fn(), href: (s: string) => s }));
 // (the dinar-and-dollar amounts need React's context: here the totals are plain elements like the rest)
 vi.mock('../Amount.tsx', () => ({ Amount: 'Amount', DocAmount: 'DocAmount', DualRateHint: 'DualRateHint' }));
 vi.mock('./Parties.tsx', () => ({ InvoicesTable: 'InvoicesTable' }));
-vi.mock('./Items.tsx', () => ({ averageCost: () => 0, qtyText: String, unitName: (_: unknown, unit: string) => unit }));
+vi.mock('./Items.tsx', () => ({ averageCost: () => 0, qtyText: (_: unknown, milli: number) => String(milli / 1000), unitName: (_: unknown, unit: string) => unit }));
 
 type Node = ReactElement<Record<string, unknown>>;
 function flatten(value: unknown): Node[] {
@@ -125,6 +140,7 @@ beforeEach(() => {
   fixture.states = []; fixture.cursor = 0; fixture.first = true; fixture.effects = [];
   fixture.permissions = undefined; fixture.steps = []; fixture.toasts = []; fixture.reloads = 0;
   fixture.checked = []; fixture.askOnOpen = []; fixture.promptFor = []; fixture.waits = []; fixture.focused = [];
+  fixture.asked = []; fixture.askedAfter = []; fixture.answer = []; fixture.parties = []; fixture.licencePolicy = 'off'; fixture.rx = new Set();
   vi.clearAllMocks();
 });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -457,6 +473,277 @@ describe('the controlled medicines of a pharmacy\'s sale', () => {
     await invoke(saveButton().props.onRun, 'post');
     expect(fixture.askOnOpen).toEqual(['draft']);
     expect(fixture.checked).toEqual([]);
+  });
+});
+
+const qtyBoxes = (nodes: Node[], label: string) => nodes.filter((n) => n.type === 'QtyInput' && n.props.ariaLabel === label);
+const amounts = (nodes: Node[]) => nodes.filter((n) => n.type === 'DocAmount').map((n) => n.props.value);
+
+describe('a bonus: goods given or received free with a line (2.1)', () => {
+  /** A new invoice with one line: 10 paid for, 2 free. */
+  function tenPlusTwo(kind: 'sale' | 'purchase' = 'sale') {
+    open(kind);
+    pickSample(kind);
+    invoke(qtyBoxes(render(kind), 'qty')[0]!.props.onChange, 10_000);
+    invoke(render(kind).find((n) => n.type === 'AmountInput' && n.props.ariaLabel === 'unitPrice')!.props.onChange, 1_500);
+    invoke(qtyBoxes(render(kind), 'bns_freeQty')[0]!.props.onChange, 2_000);
+  }
+
+  it('is saved as a second line right after the paid one, at price 0, and leaves the amount and the total alone', async () => {
+    tenPlusTwo();
+    // the row's amount, the totals: 10 at 1,500 and nothing more
+    const nodes = render();
+    expect(nodes.filter((n) => n.type === 'td' && n.props.className === 'amount').map((n) => n.props.children)).toEqual(['15000', '']);
+    expect(amounts(nodes)).toEqual([15_000, 15_000]);
+    await invoke(saveButton().props.onRun, 'draft');
+    expect(vi.mocked(api.createInvoice).mock.calls[0]![0].lines).toEqual([
+      { itemId: 'sample', qtyMilli: 10_000, unitPrice: 1_500 }, { itemId: 'sample', qtyMilli: 2_000, unitPrice: 0 }
+    ]);
+  });
+
+  it('left empty or at 0, is no line', async () => {
+    open();
+    pickSample();
+    invoke(qtyBoxes(render(), 'bns_freeQty')[0]!.props.onChange, 0);
+    await invoke(saveButton().props.onRun, 'draft');
+    expect(vi.mocked(api.createInvoice).mock.calls[0]![0].lines).toHaveLength(1);
+  });
+
+  it('of a purchase brings the same batch number and expiry date; the note stays on the paid line', async () => {
+    Object.assign(fixture.item, { trackStock: true, trackBatches: true, trackExpiry: true });
+    try {
+      tenPlusTwo('purchase');
+      const batch = render('purchase').find((n) => typeof n.type === 'function' && (n.type as { name: string }).name === 'BatchInFields')!;
+      invoke(batch.props.onChange, { batchNo: ' B-7 ', expiry: '2028-01-31' });
+      invoke(render('purchase').find((n) => n.type === 'input' && n.props['aria-label'] === 'lineNote')!.props.onChange, { target: { value: 'cold' } });
+      invoke(render('purchase').find((n) => n.type === 'PartyPicker')!.props.onChange, 's1');
+      await invoke(saveButton('purchase').props.onRun, 'draft');
+      expect(vi.mocked(api.createInvoice).mock.calls[0]![0].lines).toEqual([
+        { itemId: 'sample', qtyMilli: 10_000, unitPrice: 1_500, batchNo: 'B-7', expiry: '2028-01-31', description: 'cold' },
+        { itemId: 'sample', qtyMilli: 2_000, unitPrice: 0, batchNo: 'B-7', expiry: '2028-01-31' }
+      ]);
+    } finally {
+      Object.assign(fixture.item, { trackStock: false, trackBatches: undefined, trackExpiry: undefined });
+    }
+  });
+
+  it('of a sale comes out of the batch the line is pinned to, never one on hold; what is short counts the free goods too', async () => {
+    Object.assign(fixture.item, { trackStock: true, trackBatches: true, qtyMilli: 11_000 });
+    try {
+      tenPlusTwo();
+      const batch = render().find((n) => typeof n.type === 'function' && (n.type as { name: string }).name === 'BatchPick')!;
+      expect(batch.props.heldUsable).toBe(false);
+      invoke(batch.props.onChange, 'batch-1');
+      // 12 leave the shelf, 11 are there
+      expect(render().some((n) => n.type === 'div' && [n.props.children].flat().includes('available'))).toBe(true);
+      await invoke(saveButton().props.onRun, 'draft');
+      expect(vi.mocked(api.createInvoice).mock.calls[0]![0].lines.map((l) => l.batchId)).toEqual(['batch-1', 'batch-1']);
+    } finally {
+      Object.assign(fixture.item, { trackStock: false, trackBatches: undefined, qtyMilli: 0 });
+    }
+  });
+
+  it('in the line\'s own unit is saved in it', async () => {
+    Object.assign(fixture.item, { units: [{ unit: 'box', factorMilli: 12_000, barcode: '', salePrice: null }] });
+    try {
+      tenPlusTwo();
+      invoke(render().find((n) => n.type === 'select' && n.props['aria-label'] === 'unit')!.props.onChange, { target: { value: 'box' } });
+      await invoke(saveButton().props.onRun, 'draft');
+      expect(vi.mocked(api.createInvoice).mock.calls[0]![0].lines).toEqual([
+        expect.objectContaining({ unit: 'box', unitQtyMilli: 10_000, qtyMilli: 120_000 }),
+        { itemId: 'sample', unit: 'box', unitQtyMilli: 2_000, qtyMilli: 24_000, unitPrice: 0 }
+      ]);
+    } finally {
+      Object.assign(fixture.item, { units: undefined });
+    }
+  });
+
+  it('a refusal names the row as the page numbers it: the two lines of a bonus are one row', async () => {
+    stubWindow();
+    tenPlusTwo();
+    invoke(render().filter((n) => n.type === 'ItemPicker')[1]!.props.onChange, 'sample');
+    // the third line of the invoice is the second row
+    vi.mocked(api.postInvoice).mockRejectedValueOnce(new ApiError(400, 'validation', [{ code: 'stock_insufficient', line: 3 }, { code: 'date_invalid' }]));
+    await invoke(saveButton().props.onRun, 'post');
+    expect(render().find((n) => n.type === 'ErrorBox')!.props.error).toMatchObject({ status: 400, code: 'validation', details: [{ code: 'stock_insufficient', line: 2 }, { code: 'date_invalid' }] });
+  });
+
+  describe('of an invoice opened again', () => {
+    const line = (extra: object) => ({ itemId: 'sample', itemCode: 'I1', itemName: fixture.item.name, unit: 'piece', qtyMilli: 10_000, unitPrice: 1_500, amount: 15_000, description: '', lineUnit: null, unitQtyMilli: null, batchNo: null, expiry: null, batchId: null, returnedQtyMilli: 0, returnedAmount: 0, ...extra });
+    async function openLines(lines: object[]) {
+      vi.mocked(api.invoice).mockResolvedValueOnce({ ...fixture.draft, lines } as never);
+      renderDraft();
+      fixture.effects.forEach((fn) => fn());
+      fixture.first = false;
+      await vi.waitFor(() => expect(renderDraft().some((n) => n.type === 'SplitButton')).toBe(true));
+      return [qtyBoxes(renderDraft(), 'qty').map((n) => n.props.value), qtyBoxes(renderDraft(), 'bns_freeQty').map((n) => n.props.value)];
+    }
+
+    it('is one row with its free quantity, and the total counts the paid line only', async () => {
+      expect(await openLines([line({}), line({ qtyMilli: 2_000, unitPrice: 0, amount: 0 })])).toEqual([[10_000], [2_000]]);
+      expect(amounts(renderDraft())).toEqual([15_000, 15_000]);
+      // saved as it was
+      await invoke(renderDraft().find((n) => n.type === 'SplitButton')!.props.onRun, 'draft');
+      expect(vi.mocked(api.updateInvoice).mock.calls[0]![1].lines).toEqual([{ itemId: 'sample', qtyMilli: 10_000, unitPrice: 1_500 }, { itemId: 'sample', qtyMilli: 2_000, unitPrice: 0 }]);
+    });
+
+    it('stays a row of its own when joining would lose something: another batch, a note, another unit, a free line on its own', async () => {
+      const free = { qtyMilli: 2_000, unitPrice: 0, amount: 0 };
+      for (const lines of [
+        [line({ batchId: 'b1' }), line({ ...free, batchId: 'b2' })],
+        [line({ batchNo: 'A' }), line({ ...free, batchNo: 'B' })],
+        [line({}), line({ ...free, description: 'for the display' })],
+        [line({}), line({ ...free, lineUnit: 'box', unitQtyMilli: 2_000, qtyMilli: 24_000 })],
+        [line({ ...free, qtyMilli: 10_000 }), line(free)]
+      ]) {
+        leavePage();
+        expect(await openLines(lines), JSON.stringify(lines)).toEqual([[10_000, 2_000], [null, null]]);
+      }
+    });
+  });
+
+  it('is asked about before a sale is posted, once for the two lines, and both get the answer', async () => {
+    stubWindow();
+    fixture.rx = new Set(['sample']);
+    tenPlusTwo();
+    invoke(render().find((n) => n.type === 'RxTick')!.props.onChange, true);
+    fixture.answer = [{ lineNo: 1, patient: 'Mer', rxSeen: true }];
+    await invoke(saveButton().props.onRun, 'post');
+    expect(fixture.asked).toEqual([{ lines: [{ lineNo: 1, itemId: 'sample', itemName: fixture.item.name, rxSeen: true }], partyLicenceNo: null }]);
+    // after it was saved, before it was posted
+    expect(fixture.askedAfter).toEqual([2]);
+    expect(api.postInvoice).toHaveBeenCalledWith('draft', { controlled: [{ lineNo: 1, patient: 'Mer', rxSeen: true }, { lineNo: 2, patient: 'Mer', rxSeen: true }] });
+  });
+
+  it('with that question closed the sale is not posted: it stays open as the draft it is', async () => {
+    stubWindow();
+    tenPlusTwo();
+    fixture.answer = null;
+    await invoke(saveButton().props.onRun, 'print_next');
+    expect(fixture.steps).toEqual(['confirm', 'create']);
+    expect(api.postInvoice).not.toHaveBeenCalled();
+    expect(fixture.toasts).toEqual(['bns_notPosted']);
+    const nodes = render();
+    expect(nodes.find((n) => n.type === 'ErrorBox')!.props.error).toBeNull();
+    expect(lineItems(nodes)).toEqual(['sample', '']);
+    // the next try changes that draft
+    fixture.answer = [];
+    await invoke(saveButton().props.onRun, 'post');
+    expect(fixture.steps).toEqual(['confirm', 'create', 'confirm', 'update', 'post']);
+    // nothing to send along: nothing is
+    expect(api.postInvoice).toHaveBeenCalledWith('draft', {});
+  });
+
+  it('a purchase is posted without that question', async () => {
+    stubWindow();
+    Object.assign(fixture.item, { trackStock: true });
+    tenPlusTwo('purchase');
+    invoke(render('purchase').find((n) => n.type === 'PartyPicker')!.props.onChange, 's1');
+    await invoke(saveButton('purchase').props.onRun, 'post');
+    Object.assign(fixture.item, { trackStock: false });
+    expect(fixture.asked).toEqual([]);
+    expect(api.postInvoice).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the invoice\'s own page', () => {
+  const line = (lineNo: number, extra: object) => ({ lineNo, itemId: 'sample', itemCode: 'I1', itemName: fixture.item.name, unit: 'piece', trackStock: true, qtyMilli: 10_000, unitPrice: 1_500, amount: 15_000, description: '', sourceLine: null, lineUnit: null, unitFactorMilli: null, unitQtyMilli: null, batchNo: null, expiry: null, batchId: null, returnedQtyMilli: 0, returnedAmount: 0, ...extra });
+  const view = (extra: object = {}) => ({
+    id: 'i1', kind: 'sale', status: 'posted', number: 'INV-1', date: '2026-11-13', partyId: 'p1', partyCode: 'C1', partyName: 'Mer', partyPhone: null, partyAddress: null, partyLicenceNo: null, partyLicenceExpiry: null,
+    warehouseId: 'w', warehouseName: fixture.item.name, currency: 'IQD', rateX100: 100, payment: 'credit', cashAccountName: null, discount: 0, subtotal: 16_500, total: 16_500, baseTotal: 16_500, notes: '',
+    entryId: null, cancelEntryId: null, createdBy: 'Mer', returns: [], actions: ['cancel', 'return'],
+    lines: [line(1, { batchNo: 'A' }), line(2, { qtyMilli: 2_000, unitPrice: 0, amount: 0, batchNo: 'B', returnedQtyMilli: 1_000 }), line(3, { qtyMilli: 1_000, amount: 1_500 })], ...extra
+  });
+  function page(v: object, openReturn?: boolean) {
+    vi.mocked(api.invoice).mockReturnValueOnce(v as never);
+    fixture.cursor = 0;
+    return flatten(InvoiceDetail({ id: 'i1', ...(openReturn ? { openReturn } : {}) }));
+  }
+  const text = (value: unknown): string => (Array.isArray(value) ? value.map(text).join('') : value && typeof value === 'object' && 'props' in value ? text((value as Node).props.children) : typeof value === 'string' || typeof value === 'number' ? String(value) : '');
+  const cells = (nodes: Node[]) => nodes.filter((n) => n.type === 'tr').map((r) => flatten(r.props.children).filter((n) => n.type === 'td').map((n) => text(n))).filter((r) => r.length === 6);
+
+  it('shows a line and its bonus as "10 + 2" with one amount, and what came back of both', () => {
+    const rows = cells(page(view()));
+    expect(rows).toHaveLength(2);
+    // (both batches it came out of; here an amount is the plain number)
+    expect(rows[0]!.map((c) => c.replace(/\s+/g, ' ').trim())).toEqual(['1', 'I1', 'meroxis', 'AB10 + 2 piecereturnedQty: 1', '1500', '15000']);
+    expect(rows[1]![0]).toBe('2');
+  });
+
+  it('without its prices (a purchase, for someone who does not read the books) shows the lines as they are', () => {
+    const lines = view().lines.map(({ unitPrice: _p, amount: _a, ...l }) => l);
+    const nodes = page(view({ kind: 'purchase', total: undefined, subtotal: undefined, lines }));
+    expect(nodes.filter((n) => n.type === 'tr' && flatten(n.props.children).some((c) => c.type === 'td'))).toHaveLength(3);
+    expect(nodes.some((n) => text(n).includes(' + '))).toBe(false);
+  });
+
+  it('opens the return window at once when the address asks for it, for an invoice that can still be returned', () => {
+    const modal = (nodes: Node[]) => nodes.find((n) => typeof n.type === 'function' && (n.type as { name: string }).name === 'ReturnModal');
+    expect(modal(page(view()))).toBeUndefined();
+    leavePage();
+    expect(modal(page(view(), true))).toBeDefined();
+    leavePage();
+    expect(modal(page(view({ actions: [] }), true))).toBeUndefined();
+    // the window has the lines as the books do, with a word under the free one
+    leavePage();
+    const opened = modal(page(view(), true))!;
+    fixture.cursor = 100;
+    const inside = flatten((opened.type as (p: unknown) => unknown)(opened.props));
+    expect(inside.filter((n) => n.type === 'QtyInput')).toHaveLength(3);
+    expect(inside.filter((n) => text(n.props.children) === 'bns_freeLine' && n.type === 'div')).toHaveLength(1);
+  });
+
+  it('asks about a draft\'s controlled medicines before posting it, and stops when the question is closed', async () => {
+    stubWindow();
+    const draft = view({ status: 'draft', number: null, actions: ['edit', 'delete', 'post'], partyLicenceNo: 'L-1' });
+    const press = () => invoke(page(draft).find((n) => n.type === 'button' && text(n).includes('actPost'))!.props.onClick);
+    fixture.answer = null;
+    press();
+    await vi.waitFor(() => expect(fixture.asked).toHaveLength(1));
+    await Promise.resolve();
+    expect(fixture.asked[0]).toMatchObject({ partyLicenceNo: 'L-1', lines: [{ lineNo: 1 }, { lineNo: 3 }] });
+    expect(api.postInvoice).not.toHaveBeenCalled();
+    fixture.answer = [{ lineNo: 3, patient: 'Raz' }];
+    press();
+    await vi.waitFor(() => expect(api.postInvoice).toHaveBeenCalledWith('i1', { controlled: [{ lineNo: 3, patient: 'Raz' }] }));
+  });
+
+  it('shows the customer\'s licence when it is recorded', () => {
+    const licence = (nodes: Node[]) => nodes.filter((n) => n.type === 'div' && n.props.className === 'small').map(text).filter((s) => s.includes('bns_licencePaper'));
+    expect(licence(page(view()))).toEqual([]);
+    expect(licence(page(view({ partyLicenceNo: 'L-1', partyLicenceExpiry: '2027-01-01' })))).toEqual(['bns_licencePaper: L-1 · bns_licenceEnds']);
+  });
+});
+
+describe('the customer\'s licence on a sale', () => {
+  const card = (licenceNo: string | null | undefined, licenceExpiry: string | null = null) => ({ licenceNo, licenceExpiry });
+
+  it('is said when it is missing or its date has passed, and only when the company looks at it', () => {
+    expect(licenceNote('off', card(null), '2026-11-13')).toBeNull();
+    expect(licenceNote('warn', card(null), '2026-11-13')).toBe('missing');
+    expect(licenceNote('warn', card('  '), '2026-11-13')).toBe('missing');
+    expect(licenceNote('block', card('L-1', '2026-11-12'), '2026-11-13')).toBe('ended');
+    // it counts through its last day; a number with no date counts
+    expect(licenceNote('block', card('L-1', '2026-11-13'), '2026-11-13')).toBeNull();
+    expect(licenceNote('warn', card('L-1'), '2026-11-13')).toBeNull();
+    // an office server from before says nothing of licences: nothing is said here either
+    expect(licenceNote('warn', card(undefined), '2026-11-13')).toBeNull();
+  });
+
+  it('shows as a chip under the customer picked, yellow for a warning and red when the sale will be refused', () => {
+    fixture.parties = [{ id: 'p1', code: 'C1', name: 'Mer', phone: '', balance: 0, licenceNo: null, licenceExpiry: null }];
+    open();
+    const chipOf = (nodes: Node[]) => nodes.find((n) => n.type === LicenceChip);
+    expect(chipOf(render())).toBeUndefined();
+    invoke(render().find((n) => n.type === 'PartyPicker')!.props.onChange, 'p1');
+    const chip = chipOf(render())!;
+    const drawn = () => { fixture.cursor = 200; return flatten(LicenceChip(chip.props as never)); };
+    expect(drawn()).toEqual([]);
+    fixture.licencePolicy = 'warn';
+    expect(drawn().find((n) => n.type === 'span')!.props).toMatchObject({ className: 'chip warn', children: 'bns_licenceMissing' });
+    fixture.licencePolicy = 'block';
+    expect(drawn().map((n) => n.props.children)).toContain('bns_licenceBlock');
+    expect(drawn().find((n) => n.type === 'span')!.props.className).toBe('chip bad');
   });
 });
 

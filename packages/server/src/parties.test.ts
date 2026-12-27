@@ -151,3 +151,58 @@ describe('1.4: what customers owe, at a glance', () => {
     expect(partyTotals(db, 'customer', { warehouses: [], accounts: [] })).toMatchObject({ owed: { IQD: 0, USD: 0 }, owing: 0 });
   });
 });
+
+describe('a customer\'s licence (2.1)', () => {
+  const put = (id: string, body: object) => app.inject({ method: 'PUT', url: `/api/parties/${id}`, payload: body, headers });
+  const lastAudit = (action: string) => JSON.parse((db.prepare("SELECT details FROM audit_log WHERE action = ? AND entity = 'party' ORDER BY id DESC LIMIT 1").get(action) as { details: string }).details);
+
+  it('is saved with the customer, cleaned, and read back; an edit that leaves it out keeps it, and one that empties it takes it off', async () => {
+    const made = await post('/api/parties', { type: 'customer', name: 'Raz', licenceNo: '  PH\u0007 ٤٤  / 2026 ', licenceExpiry: '٢٠٢٧-٠١-٣١' });
+    expect(made.statusCode, made.body).toBe(201);
+    const id = made.json().id as string;
+    expect(made.json()).toMatchObject({ licenceNo: 'PH 44 / 2026', licenceExpiry: '2027-01-31' });
+    expect(lastAudit('create')).toMatchObject({ licenceNo: 'PH 44 / 2026', licenceExpiry: '2027-01-31' });
+    // a screen that does not know the two fields (an older page, the phone): they stay
+    expect((await put(id, { name: 'Raz Pharmacy', phone: '0750' })).json()).toMatchObject({ name: 'Raz Pharmacy', licenceNo: 'PH 44 / 2026', licenceExpiry: '2027-01-31' });
+    expect(lastAudit('update')).not.toHaveProperty('licenceBefore');
+    // one field named: the other stays
+    expect((await put(id, { name: 'Raz Pharmacy', licenceExpiry: '2028-01-31' })).json()).toMatchObject({ licenceNo: 'PH 44 / 2026', licenceExpiry: '2028-01-31' });
+    // the audit entry of a change says what it was and what it is
+    expect(lastAudit('update')).toMatchObject({
+      licenceBefore: { licenceNo: 'PH 44 / 2026', licenceExpiry: '2027-01-31' }, licenceNo: 'PH 44 / 2026', licenceExpiry: '2028-01-31'
+    });
+    expect((await put(id, { name: 'Raz Pharmacy', licenceNo: null, licenceExpiry: '' })).json()).toMatchObject({ licenceNo: null, licenceExpiry: null });
+    expect(lastAudit('update')).toMatchObject({ licenceBefore: { licenceNo: 'PH 44 / 2026', licenceExpiry: '2028-01-31' }, licenceNo: null, licenceExpiry: null });
+    expect((await app.inject({ url: '/api/parties?type=customer', headers })).json()[0]).toMatchObject({ id, licenceNo: null, licenceExpiry: null });
+  });
+
+  it('refuses a date that is none and a number that is too long, naming the field, and changes nothing', async () => {
+    const id = (await post('/api/parties', { type: 'customer', name: 'Las', licenceNo: 'PH-1', licenceExpiry: '2027-01-31' })).json().id as string;
+    for (const [body, code] of [
+      [{ licenceExpiry: '31/01/2027' }, 'licence_expiry_invalid'], [{ licenceExpiry: '2027-02-30' }, 'licence_expiry_invalid'],
+      [{ licenceNo: 'x'.repeat(61) }, 'licence_no_invalid']
+    ] as const) {
+      const res = await put(id, { name: 'Las', ...body });
+      expect(res.statusCode, JSON.stringify(body)).toBe(400);
+      expect(res.json().details).toEqual([{ code }]);
+      const made = await post('/api/parties', { type: 'customer', name: 'Mer', ...body });
+      expect(made.statusCode).toBe(400);
+      expect(made.json().details).toEqual([{ code }]);
+    }
+    // 60 characters is the most; far more than a number is refused before it is read
+    expect((await put(id, { name: 'Las', licenceNo: 'x'.repeat(60) })).statusCode).toBe(200);
+    expect((await put(id, { name: 'Las', licenceNo: 'x'.repeat(201) })).json().details[0].code).toBe('schema');
+    expect((await put(id, { name: 'Las', licenceNo: 12 })).statusCode).toBe(400);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM parties WHERE name = 'Mer'").get()).toMatchObject({ n: 0 });
+  });
+
+  it('is a customer\'s only: what is sent for a supplier is left aside, never kept and never refused', async () => {
+    const made = await post('/api/parties', { type: 'supplier', name: 'Mer', licenceNo: 'PH-7', licenceExpiry: 'soon' });
+    expect(made.statusCode, made.body).toBe(201);
+    expect(made.json()).toMatchObject({ licenceNo: null, licenceExpiry: null });
+    const changed = await put(made.json().id, { name: 'Mer', licenceNo: 'PH-8', licenceExpiry: '2027-01-31' });
+    expect(changed.json()).toMatchObject({ licenceNo: null, licenceExpiry: null });
+    expect(lastAudit('update')).not.toHaveProperty('licenceNo');
+    expect(db.prepare('SELECT licence_no, licence_expiry FROM parties WHERE id = ?').get(made.json().id)).toMatchObject({ licence_no: null, licence_expiry: null });
+  });
+});

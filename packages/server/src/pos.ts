@@ -13,7 +13,9 @@ import { nextSequence, transaction } from './db.ts';
 import { audit } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
 import { loadAccounts } from './accounts.ts';
-import { createInvoice, getInvoice, postInvoice, type InvoiceView, type SalePart } from './invoices.ts';
+import { createInvoice, getInvoice, postInvoice, saleNeedsHeldStock, type InvoiceView, type SalePart } from './invoices.ts';
+import { resolveLines } from './item-units.ts';
+import { controlledAtPostSchema, type ControlledAtPost } from './medicine-rules.ts';
 import { loyaltyPaidFor, planRedemption } from './loyalty.ts';
 import { readSetting, writeSetting } from './settings.ts';
 import { seesBooks, signInRequired, type Actor } from './auth.ts';
@@ -214,6 +216,12 @@ export interface SaleInput {
   offline?: OfflineSale | undefined;
   /** 1.2 (Pro): loyalty points the customer uses on this sale */
   loyaltyPoints?: number | undefined;
+  /**
+   * 2.1: who each controlled medicine on the sale goes to, asked before it is paid (`lineNo`: the line's place in
+   * `lines`, 1 on). Never with `offline`: a kept sale carries no patient's name (it would sit in a file on the till
+   * PC); its controlled lines show as missing in the log and are recorded afterwards.
+   */
+  controlled?: readonly ControlledAtPost[] | undefined;
   /**
    * 1.4: the cash the customer handed over, in the sale's currency. Kept with a cash sale when it covers the cash
    * due, so the receipt prints "Amount paid" and "Change" again later; it changes nothing in the books.
@@ -846,6 +854,8 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor, op
   }
   // loyalty points need the customer's live balance: never from a till that was offline
   if (offline && input.loyaltyPoints) errors.push({ code: 'pos_offline_loyalty' });
+  // 2.1: a kept sale never carries who a controlled medicine went to (SaleInput.controlled)
+  if (offline && input.controlled?.length) errors.push({ code: 'pos_offline_controlled' });
   // 2.0: dollar notes on a dinar sale paid now, at a rate near the company's (a slip of a digit is refused)
   const usdCash = input.usdCash;
   if (usdCash) {
@@ -917,12 +927,20 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor, op
     }
     if (lowered.size) needs.push('price');
   }
-  // a kept sale that needs a supervisor is refused (it waits on its PC, in the list a person reads) until a supervisor
-  // approves that very receipt there: then it is taken as it was kept
-  if (needs.length && offline && !offlineApprovalWaits(db, shiftId, offline.reference)) throw invalid([{ code: 'pos_offline_supervisor' }]);
-  let offlineApprover: string | null = null;
   const now = new Date();
   const date = offline ? offlineSaleDate(offline.soldOn, row.opened_at, now) : todayIso(now);
+  // 2.1: a kept sale whose stock was put on hold since (a recall): the goods are gone, yet held stock is never taken on
+  // a till's word, for "kept while offline" is only what the request says. It waits like a kept sale that needs a
+  // supervisor, with the reason, and is taken (held batches last) once a supervisor approved that receipt after the
+  // hold was placed. A live sale, a restaurant's or a delivery order never gets here: held stock refuses them.
+  const heldNeeded = offline ? keptNeedsHeld(db, row.warehouse_id, date, input) : false;
+  const heldApprovedBy = offline && heldNeeded ? heldApprover(db, shiftId, offline.reference, input.lines.map((l) => l.itemId)) : null;
+  // a kept sale that needs a supervisor is refused (it waits on its PC, in the list a person reads) until a supervisor
+  // approves that very receipt there: then it is taken as it was kept
+  if (offline && ((needs.length && !offlineApprovalWaits(db, shiftId, offline.reference)) || (heldNeeded && !heldApprovedBy))) {
+    throw invalid([{ code: 'pos_offline_supervisor', ...(heldNeeded ? { reason: 'batch_held' } : {}) }]);
+  }
+  let offlineApprover: string | null = null;
   const voucherCheck = vouchers.length ? giftParts(db, vouchers, date) : [];
   void voucherCheck;
   // 1.7: the offers are those on when it was sold (an offline sale: the moment on its receipt, never in the future)
@@ -950,9 +968,15 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor, op
     }, actor.name, { offersAt, goneItems });
     // each approval is for this shift, this cashier and this very thing: the discount (as the server reckons it, offers
     // and all) not above the one approved, each lowered item at a price not below the one approved for it
-    if (needs.length && offline) {
+    if ((needs.length || heldNeeded) && offline) {
       offlineApprover = useOfflineApproval(db, shiftId, offline.reference, gross - input.discount, actor.name);
-      if (!offlineApprover) throw invalid([{ code: 'pos_offline_supervisor' }]);
+      if (!offlineApprover) throw invalid([{ code: 'pos_offline_supervisor', ...(heldNeeded ? { reason: 'batch_held' } : {}) }]);
+      // held stock is approved for one sale: no approval of this receipt is left over for a second one sent under the
+      // same reference (a reference is the till's own word, and nothing makes it unique)
+      if (heldNeeded) {
+        db.prepare("UPDATE till_approvals SET used_at = ? WHERE action = 'offline_sale' AND shift_id = ? AND subject = ? AND used_at IS NULL")
+          .run(new Date().toISOString(), shiftId, offline.reference);
+      }
     } else {
       if (rateToApprove) useApproval(db, input.approvals, 'rate', actor, { shiftId, subject: rateToApprove });
       // the discount on this very basket: one approved on a larger basket is no larger a share of this one
@@ -1015,7 +1039,10 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor, op
     // but for gift vouchers that pay part of it)
     const posted = postInvoice(db, draft.id, actor.name, {
       allowExpired: input.allowExpired === true, ...(split && (!onCredit || gifts.length) ? { split } : {}), ...(input.loyaltyPoints ? { loyaltyPoints: input.loyaltyPoints } : {}), offersAt, goneItems,
-      ...(overLimit ? { overLimit: true } : {})
+      ...(overLimit ? { overLimit: true } : {}),
+      // 2.1 (medicine-rules.ts): a till sale with no customer is a walk-in; a kept one is written down, never refused
+      counter: true, kept: !!offline, ...(input.controlled?.length ? { controlled: input.controlled } : {}),
+      ...(heldNeeded && heldApprovedBy ? { heldApprovedBy } : {})
     });
     if (gifts.length) takeGiftParts(db, posted.id, gifts, actor.name);
     // the cash handed over: kept for a cash sale when it covers the cash due (the cash part, or all that points left)
@@ -1045,11 +1072,41 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor, op
     }
     if (rounding) audit(db, actor.name, 'cash_rounding', 'invoice', posted.id, { rounding, number: posted.number });
     if (offlineApprover) audit(db, actor.name, 'offline_sale_accepted', 'invoice', posted.id, { reference: offline!.reference, approver: offlineApprover, needs, number: posted.number,
-      ...(rateToApprove ? { rate: rateToApprove, dayRateX100: dayRate, todayRateX100: reference } : {}) });
+      ...(rateToApprove ? { rate: rateToApprove, dayRateX100: dayRate, todayRateX100: reference } : {}), ...(heldNeeded ? { heldStock: true } : {}) });
     if (reviewOffline.length) audit(db, actor.name, 'offline_price_review', 'invoice', posted.id, { items: reviewOffline, number: posted.number });
     return { invoiceId: posted.id, rounding };
   });
   return { invoice: getInvoice(db, invoiceId, userBranchLists(db, actor)), shift: getShift(db, shiftId, actor), rounding: rounded };
+}
+
+/**
+ * Whether a kept sale can be filled only from stock that is on hold. Its lines are read as the sale will read them (a
+ * line in one of the item's units, in the base unit); lines the sale will refuse anyway answer no, and the sale says
+ * what is wrong with them itself.
+ */
+function keptNeedsHeld(db: Db, warehouseId: string, date: string, input: SaleInput): boolean {
+  try {
+    const lines = resolveLines(db, input.lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, ...(l.unit ? { unit: l.unit, unitQtyMilli: l.unitQtyMilli ?? l.qtyMilli } : {}), batchId: l.batchId })));
+    return saleNeedsHeldStock(db, { warehouseId, date, allowExpired: input.allowExpired === true, lines });
+  } catch (error) {
+    if (error instanceof AppError) return false;
+    throw error;
+  }
+}
+
+/**
+ * The supervisor whose approval of a kept receipt stands for taking held stock: one still waiting that was given after
+ * the newest hold on the sale's items was placed. An approval from before the hold was given for something else (a
+ * price, a discount) by someone who could not know of it, so it never releases held stock; the sale is refused again
+ * with the reason, and waits for a supervisor who has seen it.
+ */
+function heldApprover(db: Db, shiftId: string, reference: string, itemIds: readonly string[]): string | null {
+  const ids = [...new Set(itemIds)];
+  if (!ids.length) return null;
+  const held = db.prepare(`SELECT MAX(held_at) AS newest FROM item_batches WHERE held_at IS NOT NULL AND item_id IN (${ids.map(() => '?').join(', ')})`).get(...ids) as { newest: string | null } | undefined;
+  const row = db.prepare(`SELECT approver FROM till_approvals WHERE action = 'offline_sale' AND shift_id = ? AND subject = ? AND used_at IS NULL AND expires_at >= ? AND created_at >= ?
+                          ORDER BY created_at DESC LIMIT 1`).get(shiftId, reference, new Date().toISOString(), held?.newest ?? '') as { approver: string } | undefined;
+  return row?.approver ?? null;
 }
 
 /**
@@ -1189,14 +1246,18 @@ export const posApi: ApiExtension = {
             tendered: amount.optional(),
             usdCash: z.object({ amount: z.number().int().positive().max(10_000_000), rateX100: z.number().int().positive().max(100_000_000) }).optional(),
             approvals: z.array(id).max(40).optional(),
-            vouchers: z.array(z.object({ code: z.string().min(4).max(40), amount: amount.refine((n) => n > 0) })).max(4).optional()
+            vouchers: z.array(z.object({ code: z.string().min(4).max(40), amount: amount.refine((n) => n > 0) })).max(4).optional(),
+            // 2.1: who each controlled medicine goes to (medicine-rules.ts); refused together with `offline`
+            controlled: controlledAtPostSchema.optional()
           }), req.body);
           const shiftId = parse(idParam, req.params).id;
           const who = actor(req);
           // a till sends a sale again with the same key after a lost link: it is booked once (idempotency.ts). The first
           // try may have gone out before the till knew it was offline, without the offline stamp the till added after:
-          // the stamp is not part of what must match, and a sale booked by that first try gets its receipt reference then
-          const { offline: _stamp, ...sameEachTime } = (req.body ?? {}) as Record<string, unknown>;
+          // the stamp is not part of what must match, and a sale booked by that first try gets its receipt reference then.
+          // 2.1: nor are the controlled records: the first try carries them, the same sale kept by the till after a lost
+          // answer never does (they are not kept on the till PC), and both are one sale
+          const { offline: _stamp, controlled: _records, ...sameEachTime } = (req.body ?? {}) as Record<string, unknown>;
           const made = onceOnly(db, req, reply, who, 'POST /api/pos/shifts/:id/sales', () => {
             const result = sell(db, shiftId, body, who);
             return { id: result.invoice.id, result };

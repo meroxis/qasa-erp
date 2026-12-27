@@ -50,11 +50,27 @@ export const WHOLESALE_TEXT = {
   ws_unit: ['الوحدة', 'Unit', 'یەکە'],
   ws_qty: ['الكمية', 'Qty', 'بڕ'],
   ws_price: ['السعر', 'Price', 'نرخ'],
+  // 2.1: what is given free with a line ("10 + 2"), beside its quantity; the same words as on an invoice (bonus.ts)
+  ws_free: ['+ بونص', '+ bonus', '+ بۆنەس'],
+  ws_freeQty: ['الكمية المجانية (بونص)', 'Free quantity (bonus)', 'بڕی بەخۆڕایی (بۆنەس)'],
   ws_addLine: ['إضافة سطر', 'Add a line', 'زیادکردنی هێڵ'],
   ws_approve: ['اعتماد', 'Approve', 'پەسەندکردن'],
   ws_deliver: ['تسليم وفوترة', 'Deliver and invoice', 'گەیاندن و پسوولە'],
   ws_cancelOrder: ['إلغاء الطلبية', 'Cancel order', 'هەڵوەشاندنەوەی داواکاری'],
   ws_invoice: ['الفاتورة', 'Invoice', 'پسوولە'],
+  // 2.1: the batches an order is delivered from
+  ws_deliverHelp: [
+    'اختر الوجبة التي سُلّمت منها كل مادة. ما يبقى على «تلقائي» يخرج من الأقرب انتهاءً أولاً.',
+    'Choose the batch each item was handed over from. What stays on “Automatic” comes out of the earliest expiry first.',
+    'وەجبەی هەر کاڵایەک هەڵبژێرە کە لێی گەیەندراوە. ئەوەی لەسەر «خۆکار» دەمێنێتەوە لە نزیکترین بەسەرچوونەوە دەست پێ دەکات.'
+  ],
+  ws_addBatch: ['إضافة وجبة أخرى', 'Add another batch', 'زیادکردنی وەجبەیەکی تر'],
+  ws_batchLeft: ['بقي {a} بلا وجبة', '{a} still to be given a batch', '{a} ماوە وەجبەی بۆ دیاری بکرێت'],
+  ws_batchOver: ['الوجبات أكثر من كمية السطر بمقدار {a}', 'The batches are {a} more than the line', 'وەجبەکان {a} زیاترن لە بڕی ڕیزەکە'],
+  ws_batchEach: ['اختر وجبة وكمية لكل جزء.', 'Choose a batch and a quantity for each part.', 'بۆ هەر بەشێک وەجبەیەک و بڕێک هەڵبژێرە.'],
+  // 2.1: the customer's own licence, as recorded on their card (never a word about whether they may trade)
+  ws_licence_missing: ['لا رقم إجازة في بطاقة الزبون', 'No licence number on the customer’s card', 'ژمارەی مۆڵەتی کڕیار لە کارتەکەیدا نییە'],
+  ws_licence_ended: ['مضى تاريخ إجازة الزبون', 'The customer’s licence date has passed', 'بەرواری مۆڵەتی کڕیار تێپەڕیوە'],
   ws_limitWarn: ['اعتُمدت مع تنبيه حد الدين', 'Approved with a credit warning', 'بە ئاگادارکردنەوەی قەرز پەسەندکرا'],
   ws_limitOverride: ['تجاوز بقرار المدير: {r}', 'Overridden by an admin: {r}', 'بە بڕیاری بەڕێوەبەر تێپەڕێنرا: {r}'],
   ws_blockedTitle: ['الزبون متجاوز للحد أو متأخر', 'The customer is over the limit or overdue', 'کڕیار لە سنوور تێپەڕیوە یان دواکەوتووە'],
@@ -67,6 +83,15 @@ export const WHOLESALE_TEXT = {
   ws_override: ['تمرير بقرار المدير', 'Override as admin', 'تێپەڕاندن وەک بەڕێوەبەر'],
   ws_load: ['تحميل السيارة', 'Load the van', 'بارکردنی ئۆتۆمبێل'],
   ws_unload: ['تفريغ السيارة', 'Unload the van', 'داگرتنی ئۆتۆمبێل'],
+  ws_vanBatches: ['وجبات هذه السيارة', 'This van’s batches', 'وەجبەکانی ئەم ئۆتۆمبێلە'],
+  // 2.1: asked before stock past its expiry date, or near it, goes into a van
+  ws_shortTitle: ['وجبات منتهية أو قريبة الانتهاء', 'Batches past their expiry date or near it', 'وەجبەی بەسەرچوو یان نزیک لە بەسەرچوون'],
+  ws_shortHelp: [
+    'هذا التحميل يُدخل الوجبات التالية إلى السيارة. لم يُحمَّل شيء بعد.',
+    'This load would put these batches into the van. Nothing has been loaded yet.',
+    'ئەم بارکردنە ئەم وەجبانە دەخاتە ئۆتۆمبێلەکەوە. هێشتا هیچ بار نەکراوە.'
+  ],
+  ws_shortYes: ['حمّلها مع ذلك', 'Load them anyway', 'لەگەڵ ئەوەشدا باریان بکە'],
   ws_dir_load: ['تحميل', 'Load', 'بارکردن'],
   ws_dir_unload: ['تفريغ', 'Unload', 'داگرتن'],
   ws_moves: ['التحميل والتفريغ', 'Loads and unloads', 'بارکردن و داگرتن'],
@@ -147,6 +172,13 @@ export const WHOLESALE_TEXT = {
   ws_policy_off: ['لا شيء', 'Nothing', 'هیچ'],
   ws_policy_warn: ['تنبيه فقط', 'Warn only', 'تەنها ئاگادارکردنەوە'],
   ws_policy_block: ['منع (والمدير يمرّر)', 'Block (an admin may override)', 'ڕێگری (بەڕێوەبەر دەتوانێت تێپەڕێنێت)'],
+  ws_licencePolicy: ['إجازة الزبون غير مسجّلة أو مضى تاريخها', 'No customer licence recorded, or its date has passed', 'مۆڵەتی کڕیار تۆمار نەکراوە یان بەروارەکەی تێپەڕیوە'],
+  ws_licence_block: ['منع (ولا يمرّره المدير)', 'Block (an admin cannot override it)', 'ڕێگری (بەڕێوەبەریش ناتوانێت تێیپەڕێنێت)'],
+  ws_licencePolicyHelp: [
+    'المنع يرفض أيضاً كل فاتورة بيع بلا زبون؛ أما البيع من نقطة البيع بلا زبون فلا يتأثر.',
+    'Block also refuses every sale invoice with no customer; a sale at the till with no customer goes on as before.',
+    'ڕێگری هەموو پسوولەیەکی فرۆشتنی بێ کڕیاریش ڕەت دەکاتەوە؛ فرۆشتنی بێ کڕیار لە خاڵی فرۆشتن وەک خۆی بەردەوام دەبێت.'
+  ],
   ws_officeCash: ['قاصة المكتب للتسليم', 'Office safe for handovers', 'قاسەی ئۆفیس بۆ ڕادەستکردن'],
   ws_vanShort: ['يُحمَّل نقص السيارة على', 'A van’s shortage is charged to', 'کەمیی ئۆتۆمبێل دەخرێتە سەر'],
   ws_vanShortHelp: ['اتركه فارغاً لحساب جرد المخزن، أو اختر سلف الموظفين ليتحمّله المندوب.', 'Leave empty for the stock count’s account, or pick employee advances so the rep bears it.', 'بەتاڵی بهێڵە بۆ هەژماری ژمێرانی کۆگا، یان پێشەکیی کارمەندان هەڵبژێرە تا نوێنەر بیگرێتە ئەستۆ.'],
@@ -195,6 +227,21 @@ export const WHOLESALE_TEXT = {
   err_ws_collection_handed_over: ['سُلّم هذا التحصيل للمكتب؛ ألغِ التسليم أولاً.', 'This collection was handed over to the office: take the handover back first.', 'ئەم کۆکراوەیە ڕادەستی ئۆفیس کراوە؛ سەرەتا ڕادەستکردنەکە بگەڕێنەوە.'],
   err_account_missing: ['لا يوجد حساب فرعي لفرق الصرف (تحت 39 أو 49).', 'There is no sub-account for the exchange difference (under 39 or 49).', 'هیچ هەژمارێکی لاوەکی بۆ جیاوازی نرخی دراو نییە (لە ژێر 39 یان 49).'],
   err_ws_rep_cannot_load: ['يحمّل أمين المخزن السيارة، لا المندوب.', 'The stock team loads the van, not the rep.', 'تیمی کۆگا ئۆتۆمبێل بار دەکات، نەک نوێنەر.'],
+  err_ws_van_short_dated: [
+    'في هذا التحميل وجبات منتهية أو قريبة الانتهاء. راجعها ثم أكّد التحميل.',
+    'This load has batches past their expiry date or near it. Look at them, then confirm the load.',
+    'لەم بارکردنەدا وەجبەی بەسەرچوو یان نزیک لە بەسەرچوون هەیە. سەیریان بکە، پاشان بارکردنەکە پشتڕاست بکەرەوە.'
+  ],
+  err_ws_batch_qty_mismatch: [
+    'السطر {n}: مجموع كميات الوجبات لا يساوي كمية السطر.',
+    'Line {n}: the batches’ quantities do not add up to the line’s.',
+    'ڕیزی {n}: کۆی بڕی وەجبەکان یەکسان نییە بە بڕی ڕیزەکە.'
+  ],
+  err_ws_batch_split_amount: [
+    'السطر {n}: بهذا التقسيم لا يساوي مبلغ السطر ما اعتُمد في الطلبية. قسّمه بكميات أخرى أو سلّمه من وجبة واحدة.',
+    'Line {n}: split this way, the line does not come to the amount approved on the order. Split it in other quantities, or deliver it from one batch.',
+    'ڕیزی {n}: بەم دابەشکردنە بڕی پارەی ڕیزەکە یەکسان نییە بەوەی لە داواکارییەکەدا پەسەندکراوە. بە بڕی تر دابەشی بکە یان لە یەک وەجبەوە بیگەیەنە.'
+  ],
   err_ws_count_closed: ['أُغلق جرد هذا اليوم.', 'This day’s count is closed.', 'ژمێرانی ئەم ڕۆژە داخراوە.'],
   err_ws_rep_cannot_close_count: ['يغلق الجرد أمين المخزن، لا المندوب.', 'The stock team closes the count, not the rep.', 'تیمی کۆگا ژمێران دادەخات، نەک نوێنەر.'],
   err_ws_handover_office_only: ['يستلم المكتب نقد المندوب.', 'The office takes the rep’s cash.', 'ئۆفیس پارەی نوێنەر وەردەگرێت.'],

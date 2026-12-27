@@ -7,9 +7,9 @@
 export const MEDICINE_RULES_TEXT = {
   /** 409: the company's rule is "refuse"; one text for no number, a date gone by and an order with no customer */
   err_customer_licence_blocked: [
-    'لم يُرحَّل البيع، حسب إعداد شركتك: لا يوجد رقم إجازة مسجّل للزبون، أو مضى تاريخ إجازته المسجّل، أو لم يُختر زبون. راجع بطاقة الزبون ثم أعد المحاولة.',
-    'The sale was not posted, by your company’s setting: the customer has no licence number recorded, the recorded licence date has passed, or no customer is chosen. Check the customer’s card, then try again.',
-    'فرۆشتنەکە پۆست نەکرا، بەپێی ڕێکخستنی کۆمپانیاکەت: ژمارەی مۆڵەتی کڕیار تۆمار نەکراوە، یان بەرواری تۆمارکراوی مۆڵەتەکەی تێپەڕیوە، یان کڕیار هەڵنەبژێردراوە. کارتی کڕیارەکە بپشکنە و دووبارە هەوڵ بدەرەوە.'
+    'لم تتم العملية، حسب إعداد شركتك: لا يوجد رقم إجازة مسجّل للزبون، أو مضى تاريخ إجازته المسجّل، أو لم يُختر زبون. راجع بطاقة الزبون ثم أعد المحاولة.',
+    'This was not approved or posted, by your company’s setting: the customer has no licence number recorded, the recorded licence date has passed, or no customer is chosen. Check the customer’s card, then try again.',
+    'ئەمە پەسەند یان پۆست نەکرا، بەپێی ڕێکخستنی کۆمپانیاکەت: ژمارەی مۆڵەتی کڕیار تۆمار نەکراوە، یان بەرواری تۆمارکراوی مۆڵەتەکەی تێپەڕیوە، یان کڕیار هەڵنەبژێردراوە. کارتی کڕیارەکە بپشکنە و دووبارە هەوڵ بدەرەوە.'
   ],
   err_licence_no_invalid: [
     'رقم إجازة الزبون طويل: 60 حرفاً على الأكثر.',

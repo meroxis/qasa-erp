@@ -24,14 +24,22 @@ export interface RepDay { repId: string; date: string; weekday: number; stops: D
 export interface CreditState {
   partyId: string; balance: number; limit: number | null; overLimit: boolean; oldestDays: number; overdue: boolean; verdict: 'ok' | 'warn' | 'block'; reasons: ('over_limit' | 'overdue')[];
 }
-export interface OrderLineView { lineNo: number; itemId: string; itemCode: string; itemName: Names; qtyMilli: number; unit: string | null; unitQtyMilli: number | null; unitPrice: number; amount: number }
+export interface OrderLineView {
+  lineNo: number; itemId: string; itemCode: string; itemName: Names; qtyMilli: number; unit: string | null; unitQtyMilli: number | null; unitPrice: number; amount: number;
+  /** 2.1: the item keeps its stock per batch, so its delivery may name the batch */
+  trackBatches: boolean;
+}
 export interface OrderView {
   id: string; number: string; repId: string | null; repName: string | null; partyId: string; partyName: string; date: string; warehouseId: string;
   currency: CurrencyCode; rateX100: number; status: WsOrderStatus; total: number; limitCheck: 'ok' | 'warn' | 'override' | null;
   overrideBy: string | null; overrideReason: string | null; approvedBy: string | null; approvedAt: string | null;
   invoiceId: string | null; invoiceNumber: string | null; notes: string; createdBy: string; createdAt: string; lines: OrderLineView[];
   actions: ('edit' | 'approve' | 'deliver' | 'cancel')[];
+  /** 2.1: the customer's licence as their card has it now, and how it stands for this order */
+  partyLicenceNo: string | null; partyLicenceExpiry: string | null; licence: 'ok' | 'missing' | 'ended';
 }
+/** 2.1: the batches one line of an order is delivered from; quantities in the line's own unit, adding up to the line */
+export interface LineBatches { lineNo: number; picks: { batchId: string; qtyMilli: number }[] }
 export interface OrderLineInput { itemId: string; qtyMilli?: number; unit?: string; unitQtyMilli?: number; unitPrice: number }
 export interface OrderInput {
   partyId: string; date: string; warehouseId?: string; repId?: string | null; currency: CurrencyCode; rateX100: number; notes?: string; lines: OrderLineInput[];
@@ -42,7 +50,15 @@ export interface VanRow {
 }
 export interface VanDay { repId: string; date: string; status: 'none' | 'open' | 'closed'; adjustmentId: string | null; rows: VanRow[] }
 export interface VanMove { id: string; number: string | null; date: string; direction: 'load' | 'unload'; status: string }
-export interface StockLine { itemId: string; qtyMilli?: number; unit?: string; unitQtyMilli?: number }
+/** batchId (2.1): the batch it comes from; left out, the earliest expiry goes first */
+export interface StockLine { itemId: string; qtyMilli?: number; unit?: string; unitQtyMilli?: number; batchId?: string }
+/** 2.1: stock on a van's load that is past its expiry date or near it: what a refused load (ws_van_short_dated) asks about */
+export interface ShortDatedLine { line: number; itemId: string; batch: string; expiry: string; state: 'expired' | 'near'; qtyMilli: number }
+export interface VanMoveBody {
+  direction: 'load' | 'unload'; date: string; notes?: string; lines: StockLine[];
+  /** only after whoever loads it was shown that stock and said yes */
+  confirmShortDated?: true;
+}
 export interface CollectionView {
   id: string; number: string; repId: string; repName: string; partyId: string; partyName: string; date: string; currency: CurrencyCode; rateX100: number;
   amount: number; entryId: string | null; state: DocState; handoverId: string | null; notes: string; createdBy: string;
@@ -72,7 +88,7 @@ export const wholesaleApi = {
   setRouteDay: (id: string, weekday: number, partyIds: string[]) => request<StopView[]>('PUT', `/api/wholesale/reps/${id}/route`, { weekday, partyIds }),
   day: (id: string, date?: string) => request<RepDay>('GET', `/api/wholesale/reps/${id}/day` + qs({ date })),
   vanMoves: (id: string) => request<VanMove[]>('GET', `/api/wholesale/reps/${id}/van-moves`),
-  moveVan: (id: string, body: { direction: 'load' | 'unload'; date: string; notes?: string; lines: StockLine[] }) =>
+  moveVan: (id: string, body: VanMoveBody) =>
     request<{ id: string; number: string | null }>('POST', `/api/wholesale/reps/${id}/van`, body),
   vanDay: (id: string, date?: string) => request<VanDay>('GET', `/api/wholesale/reps/${id}/van-count` + qs({ date })),
   saveVanCount: (id: string, date: string, lines: { itemId: string; countedMilli: number }[]) => request<VanDay>('PUT', `/api/wholesale/reps/${id}/van-count`, { date, lines }),
@@ -82,7 +98,8 @@ export const wholesaleApi = {
   createOrder: (input: OrderInput) => request<OrderView>('POST', '/api/wholesale/orders', input),
   updateOrder: (id: string, input: OrderInput) => request<OrderView>('PUT', `/api/wholesale/orders/${id}`, input),
   approve: (id: string, override?: { reason: string }) => request<OrderView>('POST', `/api/wholesale/orders/${id}/approve`, override ? { override } : {}),
-  deliver: (id: string, override?: { reason: string }) => request<OrderView>('POST', `/api/wholesale/orders/${id}/deliver`, override ? { override } : {}),
+  deliver: (id: string, override?: { reason: string }, batches?: LineBatches[]) =>
+    request<OrderView>('POST', `/api/wholesale/orders/${id}/deliver`, { ...(override ? { override } : {}), ...(batches?.length ? { batches } : {}) }),
   cancel: (id: string, reason?: string) => request<OrderView>('POST', `/api/wholesale/orders/${id}/cancel`, reason ? { reason } : {}),
   credit: (partyId: string, adding?: number) => request<CreditState>('GET', `/api/wholesale/credit/${partyId}` + qs({ adding: adding ? String(adding) : undefined })),
   visit: (body: { repId?: string; partyId: string; date: string; outcome: WsOutcome; notes?: string }) => request<{ id: string }>('POST', '/api/wholesale/visits', body),

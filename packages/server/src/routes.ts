@@ -31,6 +31,7 @@ import { closeYear, reopenYear, yearStatuses } from './closing.ts';
 import { createReturn } from './returns.ts';
 import { cancelStockDoc, createStockDoc, deleteStockDoc, getStockDoc, listStockDocs, postStockDoc, updateStockDoc } from './stock-docs.ts';
 import { onceOnly } from './idempotency.ts';
+import { controlledAtPostSchema } from './medicine-rules.ts';
 import { BOOKS_HEADER, booksId } from './outbox.ts';
 import { seenBody, whenSeen } from './entry-seen.ts';
 
@@ -86,7 +87,11 @@ const partySchema = z.object({
   notes: z.string().max(1000).optional(),
   active: z.boolean().optional(),
   // 1.2: the language their WhatsApp messages are written in (null: the app's)
-  lang: z.enum(['ar', 'en', 'ku']).nullable().optional()
+  lang: z.enum(['ar', 'en', 'ku']).nullable().optional(),
+  // 2.1: a customer's licence number and its last day (null or '': none). The length and the date are judged where the
+  // party is saved (licence_no_invalid, licence_expiry_invalid), so the screen can say which field is wrong
+  licenceNo: z.string().max(200).nullable().optional(),
+  licenceExpiry: z.string().max(40).nullable().optional()
 });
 
 // one list of units (core UNITS), never a second one written here
@@ -681,12 +686,23 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
   app.post('/api/invoices/:id/post', async (req, reply) => {
     // allowExpired: the user confirmed selling stock past its expiry date (only the 'warn' policy allows it)
     // loyaltyPoints (1.2, Pro): points the customer uses on a sale
-    const body = parse(z.object({ allowExpired: z.boolean().optional(), loyaltyPoints: z.number().int().positive().max(100_000_000).optional() }), req.body ?? {});
+    // controlled (2.1): who each controlled medicine on the sale goes to, asked before it is posted (medicine-rules.ts)
+    const body = parse(z.object({
+      allowExpired: z.boolean().optional(), loyaltyPoints: z.number().int().positive().max(100_000_000).optional(), controlled: controlledAtPostSchema.optional()
+    }), req.body ?? {});
     const { id } = parse(idParam, req.params);
-    return once(req, reply, 'POST /api/invoices/:id/post',
+    // the records are no part of what must match when the request is sent again: a name typed again after a lost answer
+    // never makes the posting stick, and the invoice is posted once whatever they say (the first records stand)
+    const { controlled: _records, ...sameEachTime } = (req.body ?? {}) as Record<string, unknown>;
+    return onceOnly(db, req, reply, actorOf(req), 'POST /api/invoices/:id/post', () => {
       // (read again for the person who asked: what is open on it is theirs to read from their own branches)
-      () => getInvoice(db, postInvoice(db, id, userOf(req), { allowExpired: body.allowExpired === true, ...(body.loyaltyPoints ? { loyaltyPoints: body.loyaltyPoints } : {}) }).id, branchOfUser(req)),
-      (doc) => getInvoice(db, doc, branchOfUser(req)));
+      // counter: false — a document of the invoice screen: one that names no customer is held to the licence rule too
+      const result = getInvoice(db, postInvoice(db, id, userOf(req), {
+        allowExpired: body.allowExpired === true, ...(body.loyaltyPoints ? { loyaltyPoints: body.loyaltyPoints } : {}),
+        ...(body.controlled?.length ? { controlled: body.controlled } : {}), counter: false
+      }).id, branchOfUser(req));
+      return { id: result.id, result };
+    }, (doc) => getInvoice(db, doc, branchOfUser(req)), { fingerprint: sameEachTime });
   });
   app.post('/api/invoices/:id/cancel', async (req) => {
     const body = parse(z.object({ date: isoDate.optional(), approvals: z.array(z.string().max(64)).max(4).optional() }), req.body ?? {});

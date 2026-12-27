@@ -329,9 +329,12 @@ export function postStockDoc(db: Db, id: string, user: string, actor?: Pick<Acto
     // batch items move with their batches: the same batch leaves one warehouse and arrives in the other
     const taken = new Map<string, number>();
     const batchErrors: BatchError[] = [];
+    // 2.1: what goes into a rep's van is on its way to be sold, so a batch on hold is not loaded; any other warehouse
+    // may take it (a place kept for such goods), and it stays on hold there
+    const held = db.prepare('SELECT 1 FROM ws_reps WHERE warehouse_id = ?').get(view.toWarehouseId!) ? 'refuse' as const : undefined;
     for (const l of view.lines) {
       if (!batchTracking(db, l.itemId).batches) continue;
-      const r = allocateOut(db, { itemId: l.itemId, warehouseId: view.warehouseId, qtyMilli: l.qtyMilli, date: view.date, line: l.lineNo, purpose: 'other', pinned: l.batchId }, taken);
+      const r = allocateOut(db, { itemId: l.itemId, warehouseId: view.warehouseId, qtyMilli: l.qtyMilli, date: view.date, line: l.lineNo, purpose: 'other', pinned: l.batchId, held }, taken);
       if ('code' in r) { batchErrors.push(r); continue; }
       addTaken(taken, r.picks);
       for (const p of r.picks) {

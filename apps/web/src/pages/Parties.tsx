@@ -182,6 +182,9 @@ export function PartyForm({ type, party, onClose, onSaved }: { type: PartyType; 
   const [address, setAddress] = useState(party?.address ?? '');
   const [accountCode, setAccountCode] = useState(party?.accountCode ?? '');
   const [creditLimit, setCreditLimit] = useState<number | null>(party?.creditLimit ?? null);
+  // 2.1: a customer's licence, as written on it: its number and its last day (a company that sells medicines looks at it)
+  const [licenceNo, setLicenceNo] = useState(party?.licenceNo ?? '');
+  const [licenceExpiry, setLicenceExpiry] = useState(party?.licenceExpiry ?? '');
   const [notes, setNotes] = useState(party?.notes ?? '');
   const [active, setActive] = useState(party?.active ?? true);
   // the language their WhatsApp messages are written in ('' = the app's)
@@ -194,6 +197,7 @@ export function PartyForm({ type, party, onClose, onSaved }: { type: PartyType; 
     setBusy(true);
     setError(null);
     const input: PartyInput = { name, phone, address, notes, active, creditLimit: type === 'customer' ? creditLimit : null, lang: lang || null };
+    if (type === 'customer') Object.assign(input, { licenceNo: licenceNo.trim() || null, licenceExpiry: licenceExpiry || null });
     if (accountCode) input.accountCode = accountCode;
     try {
       const saved = party ? await api.updateParty(party.id, input) : await api.createParty(type, input);
@@ -217,6 +221,12 @@ export function PartyForm({ type, party, onClose, onSaved }: { type: PartyType; 
           )}
         </div>
         <label className="field"><span>{t('address')}</span><input className="input" value={address} onChange={(e) => setAddress(e.target.value)} /></label>
+        {type === 'customer' && (
+          <div className="grid-2">
+            <label className="field"><span>{t('bns_licenceNo')}</span><input className="input ltr" maxLength={60} value={licenceNo} onChange={(e) => setLicenceNo(e.target.value)} /></label>
+            <label className="field"><span>{t('bns_licenceExpiry')}</span><input className="input" type="date" value={licenceExpiry} onChange={(e) => setLicenceExpiry(e.target.value)} /></label>
+          </div>
+        )}
         <label className="field">
           <span>{t('wp_partyLang')}</span>
           <select className="input" value={lang} onChange={(e) => setLang(isLang(e.target.value) ? e.target.value : '')}>
@@ -301,6 +311,9 @@ export function PartyDetail({ id, admin = false }: { id: string; admin?: boolean
           <div className="label">{isCustomer ? t('customer') : t('supplier')} · <span className="ltr">{p.code}</span></div>
           <div className="value" style={{ fontSize: 20 }}>{p.name}</div>
           <div className="muted small">{p.phone && <span className="ltr">{i18n.digitsOf(p.phone)}</span>}{p.phone && p.address ? ' · ' : ''}{p.address}</div>
+          {isCustomer && (p.licenceNo || p.licenceExpiry) && (
+            <div className="muted small">{t('bns_licencePaper')}: <span className="ltr">{p.licenceNo || '—'}</span>{p.licenceExpiry && <> · {t('bns_licenceEnds', { d: i18n.date(p.licenceExpiry) })}</>}</div>
+          )}
         </div>
         <div className="card pad tile">
           <div className="label">{t('balance')}</div>

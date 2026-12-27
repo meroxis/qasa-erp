@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { todayIso, type CurrencyCode, type UnitCode } from '@qasa/core';
-import { api, ApiError, type ItemView, type PartyView } from '../api.ts';
+import { bonusQtyText, isExpired, pairBonus, todayIso, type BonusRow, type CurrencyCode, type UnitCode } from '@qasa/core';
+import { api, ApiError, type ItemView, type LicencePolicy, type PartyView } from '../api.ts';
 import { AccountCombo, AmountInput, EmptyState, ErrorBox, Modal, QtyInput, SearchCombo, useData, useLoad, usePageNav, useToast, type PickOption } from '../components.tsx';
-import { useI18n, type Key } from '../i18n.ts';
+import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { href } from '../router.ts';
 import { unitLabel } from '../industry/units.ts';
 import { pricesApi } from '../industry/prices-api.ts';
+import { BatchPick } from '../industry/BatchFields.tsx';
 import {
-  wholesaleApi, type CollectionView, type DocState, type OrderInput, type OrderView, type RepView, type StockLine, type VanDay, type WsOrderStatus, type WsOutcome, type WsSettings
+  wholesaleApi, type CollectionView, type DocState, type LineBatches, type OrderInput, type OrderLineInput, type OrderLineView, type OrderView, type RepView, type ShortDatedLine,
+  type StockLine, type VanDay, type VanMoveBody, type WsOrderStatus, type WsOutcome, type WsSettings
 } from '../industry/wholesale-api.ts';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
 import { Paper, PrintPart, PrintPartButton } from '../industry/PrintPart.tsx';
@@ -18,6 +20,8 @@ import { PlanNote } from '../plan-note.tsx';
  * control (approved in the office, delivered as a posted sale invoice), the vans (loads, unloads, the day's count),
  * collections and handovers to the office, reps and routes, the reports and the rules. A rep sees only their own; the
  * server decides that on every request. Quantities and sale prices only: no cost or stock value here.
+ * 2.1: a quantity given free beside the paid one ("10 + 2"), the batches of a van's load and of a delivery, and the
+ * customer's recorded licence where the company asks for it.
  */
 
 export type WholesaleTab = 'day' | 'orders' | 'vans' | 'money' | 'reps' | 'reports' | 'settings';
@@ -92,6 +96,9 @@ function WholesalePage({ tab: asked = 'day' }: { tab?: WholesaleTab }) {
   usePageNav(NAV);
   const setup = useLoad(() => wholesaleApi.settings(), []);
   const reps = useLoad(() => wholesaleApi.reps(), []);
+  // the company's rule about a customer's licence; where it can't be read nothing is shown (the server decides anyway)
+  const rules = useLoad(() => api.medicineSettings(), []);
+  const licencePolicy = rules.data?.licencePolicy ?? 'off';
   if (setup.error) return <ErrorBox error={setup.error} />;
   const list = reps.data ?? [];
   return (
@@ -107,20 +114,22 @@ function WholesalePage({ tab: asked = 'day' }: { tab?: WholesaleTab }) {
       </div>
       {reps.error ? <ErrorBox error={reps.error} /> : null}
       {tab !== 'reps' && tab !== 'settings' && tab !== 'reports' && reps.data && !list.length && <EmptyState icon="truck" title={t('ws_title')} text={t('ws_noReps')} />}
-      {tab === 'day' && list.length > 0 && <Day reps={list} />}
-      {tab === 'orders' && <Orders reps={list} />}
+      {tab === 'day' && list.length > 0 && <Day reps={list} licencePolicy={licencePolicy} />}
+      {tab === 'orders' && <Orders reps={list} licencePolicy={licencePolicy} />}
       {tab === 'vans' && list.length > 0 && <Vans reps={list} />}
       {tab === 'money' && list.length > 0 && <Money reps={list} settings={setup.data?.settings ?? null} />}
       {tab === 'reps' && <Reps reps={list} onChange={reps.reload} />}
       {tab === 'reports' && <Reports />}
-      {tab === 'settings' && setup.data && <Settings settings={setup.data.settings} onChange={setup.reload} />}
+      {tab === 'settings' && setup.data && (rules.data || !!rules.error) && (
+        <Settings settings={setup.data.settings} licencePolicy={rules.data?.licencePolicy ?? null} onChange={() => { setup.reload(); rules.reload(); }} />
+      )}
     </div>
   );
 }
 
 /* ---------- the rep's day ---------- */
 
-function Day({ reps }: { reps: RepView[] }) {
+function Day({ reps, licencePolicy }: { reps: RepView[]; licencePolicy: LicencePolicy }) {
   const i18n = useI18n();
   const { t } = i18n;
   const [repId, setRepId] = useState(reps[0]!.id);
@@ -192,7 +201,7 @@ function Day({ reps }: { reps: RepView[] }) {
           </Paper>
         </PrintPart>
       )}
-      {ordering && <OrderForm reps={reps} repId={repId} partyId={ordering} date={date} onClose={() => { setOrdering(null); day.reload(); }} />}
+      {ordering && <OrderForm reps={reps} licencePolicy={licencePolicy} repId={repId} partyId={ordering} date={date} onClose={() => { setOrdering(null); day.reload(); }} />}
       {collecting && <CollectForm repId={repId} partyId={collecting} date={date} onClose={() => { setCollecting(null); day.reload(); }} />}
     </div>
   );
@@ -200,17 +209,75 @@ function Day({ reps }: { reps: RepView[] }) {
 
 /* ---------- orders ---------- */
 
-interface Line { key: number; itemId: string; unit: UnitCode | ''; qty: number | null; price: number | null }
+/** A row of the order form: `free` is what is given free beside the quantity (2.1), in the same unit. */
+export interface OrderRow { itemId: string; unit: UnitCode | ''; qty: number | null; free: number | null; price: number | null }
+type Line = OrderRow & { key: number };
+const emptyRow: OrderRow = { itemId: '', unit: '', qty: null, free: null, price: null };
 
-function useCustomers(): PickOption[] {
-  const parties = useLoad(() => api.parties({ type: 'customer', active: '1' }), []);
-  return useMemo(() => (parties.data ?? []).map((p: PartyView) => ({ id: p.id, code: p.code, label: p.name, keywords: p.phone })), [parties.data]);
+/** A line's quantity in the unit it was written in. */
+const written = (l: Pick<OrderLineView, 'unit' | 'unitQtyMilli' | 'qtyMilli'>): number => (l.unit ? l.unitQtyMilli ?? l.qtyMilli : l.qtyMilli);
+
+/** An order's lines as the form shows them: a paid line and the free one right after it are one row. */
+export const orderRows = (lines: readonly OrderLineView[]): OrderRow[] => pairBonus(lines).map(({ paid, free }) => {
+  const line = (paid ?? free)!;
+  return { itemId: line.itemId, unit: (line.unit ?? '') as UnitCode | '', qty: paid ? written(paid) : null, free: free ? written(free) : null, price: paid ? paid.unitPrice : null };
+});
+
+/**
+ * And back again: the paid line, then what is free as a line of its own at price 0 (core bonus.ts). A row with only a
+ * free quantity (goods given with another item) is that one line, so nothing written in the form is left out of the order.
+ */
+export const orderLines = (rows: readonly OrderRow[]): OrderLineInput[] => rows.flatMap((r) => {
+  const line = (qty: number, unitPrice: number): OrderLineInput => (r.unit ? { itemId: r.itemId, unit: r.unit, unitQtyMilli: qty, unitPrice } : { itemId: r.itemId, qtyMilli: qty, unitPrice });
+  if (!r.itemId) return [];
+  return [...(r.qty && r.price !== null ? [line(r.qty, r.price)] : []), ...(r.free ? [line(r.free, 0)] : [])];
+});
+
+/** Whether the form can be saved: it orders something, and no row has a quantity that would be left out for want of a price. */
+export const orderReady = (rows: readonly OrderRow[]): boolean => orderLines(rows).length > 0 && !rows.some((r) => r.itemId && r.qty && r.price === null);
+
+/** A row's quantity as it is read: "10", or "10 + 2" with what is free (left to right in Arabic and Kurdish too), and its unit. */
+export function orderQty(i18n: I18n, { paid, free }: BonusRow<OrderLineView>): string {
+  const unit = (paid ?? free)?.unit;
+  const qty = i18n.qty(paid ? written(paid) : 0);
+  const text = free ? i18n.ltr(bonusQtyText(qty, i18n.qty(written(free)))) : qty;
+  return unit ? `${text} ${unitLabel(i18n, unit as UnitCode)}` : text;
 }
 
-function OrderForm({ reps, repId, partyId, date, order, onClose }: { reps: RepView[]; repId?: string; partyId?: string; date?: string; order?: OrderView; onClose(): void }) {
+/**
+ * How a customer's licence, as recorded on their card, stands on a day; null: not known here (a server that does not
+ * send it). A date already gone by is looked at as of today, as the server does: the order is still to be delivered.
+ */
+export function licenceState(party: Pick<PartyView, 'licenceNo' | 'licenceExpiry'> | undefined, day: string, today = todayIso()): OrderView['licence'] | null {
+  if (!party || party.licenceNo === undefined) return null;
+  if (!party.licenceNo) return 'missing';
+  return isExpired(party.licenceExpiry ?? null, day < today ? today : day) ? 'ended' : 'ok';
+}
+
+/** Said only where the company asks for a licence (Settings), and only what is recorded: no number, or a date gone by. */
+export function LicenceChip({ state, expiry, policy }: { state: OrderView['licence'] | null; expiry: string | null | undefined; policy: LicencePolicy }) {
+  const i18n = useI18n();
+  if (policy === 'off' || !state || state === 'ok') return null;
+  return <span className={'chip ' + (policy === 'block' ? 'bad' : 'warn')}>{i18n.t(`ws_licence_${state}`)}{state === 'ended' && expiry ? ` · ${i18n.date(expiry)}` : ''}</span>;
+}
+
+function useCustomerList(): PartyView[] {
+  const parties = useLoad(() => api.parties({ type: 'customer', active: '1' }), []);
+  return useMemo(() => parties.data ?? [], [parties.data]);
+}
+const customerOptions = (list: readonly PartyView[]): PickOption[] => list.map((p) => ({ id: p.id, code: p.code, label: p.name, keywords: p.phone }));
+function useCustomers(): PickOption[] {
+  const list = useCustomerList();
+  return useMemo(() => customerOptions(list), [list]);
+}
+
+export function OrderForm({ reps, licencePolicy, repId, partyId, date, order, onClose }: {
+  reps: RepView[]; licencePolicy: LicencePolicy; repId?: string; partyId?: string; date?: string; order?: OrderView; onClose(): void;
+}) {
   const i18n = useI18n();
   const { t } = i18n;
-  const customers = useCustomers();
+  const customerList = useCustomerList();
+  const customers = useMemo(() => customerOptions(customerList), [customerList]);
   const items = useLoad(() => api.items({ active: '1' }), []);
   const warehouses = useLoad(() => api.warehouses(), []);
   const rep = reps.find((r) => r.id === (order?.repId ?? repId)) ?? null;
@@ -220,13 +287,14 @@ function OrderForm({ reps, repId, partyId, date, order, onClose }: { reps: RepVi
   const [rate, setRate] = useState<number>(order?.rateX100 ?? 100);
   const [warehouseId, setWarehouseId] = useState(order?.warehouseId ?? rep?.warehouseId ?? '');
   const [notes, setNotes] = useState(order?.notes ?? '');
-  const [lines, setLines] = useState<Line[]>(order
-    ? order.lines.map((l, i) => ({ key: i, itemId: l.itemId, unit: (l.unit ?? '') as UnitCode | '', qty: l.unitQtyMilli ?? l.qtyMilli, price: l.unitPrice }))
-    : [{ key: 0, itemId: '', unit: '', qty: null, price: null }]);
+  const [lines, setLines] = useState<Line[]>((order ? orderRows(order.lines) : [emptyRow]).map((r, key) => ({ ...r, key })));
   const { busy, error, run } = useAction(onClose);
   const itemList = items.data ?? [];
   const itemOptions = useMemo(() => itemList.map((it: ItemView) => ({ id: it.id, code: it.code, label: i18n.name(it.name), keywords: it.barcode })), [itemList, i18n]);
   const credit = useLoad(() => (party ? wholesaleApi.credit(party) : Promise.resolve(null)), [party]);
+  const customer = customerList.find((c) => c.id === party);
+  // (until the customers are here, and for one no longer active, what the order itself says)
+  const licence = licenceState(customer, day) ?? (order && order.partyId === party ? order.licence : null);
 
   const setLine = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pickItem = (key: number, itemId: string) => {
@@ -242,18 +310,16 @@ function OrderForm({ reps, repId, partyId, date, order, onClose }: { reps: RepVi
   };
   const amount = (l: Line) => (l.qty && l.price !== null ? Math.round((l.qty * l.price) / 1000) : 0);
   const total = lines.reduce((s, l) => s + amount(l), 0);
-  const ready = party && lines.some((l) => l.itemId && l.qty && l.price !== null) && (currency === 'IQD' || rate > 0);
+  const ready = party && orderReady(lines) && (currency === 'IQD' || rate > 0);
 
   const body = (): OrderInput => ({
     partyId: party, date: day, currency, rateX100: currency === 'IQD' ? 100 : rate, notes: notes.trim() || undefined,
     ...(warehouseId ? { warehouseId } : {}), ...(rep ? { repId: rep.id } : {}),
-    lines: lines.filter((l) => l.itemId && l.qty && l.price !== null).map((l) => (l.unit
-      ? { itemId: l.itemId, unit: l.unit, unitQtyMilli: l.qty!, unitPrice: l.price! }
-      : { itemId: l.itemId, qtyMilli: l.qty!, unitPrice: l.price! }))
+    lines: orderLines(lines)
   });
   return (
     <Modal title={order ? order.number : t('ws_newOrder')} onClose={onClose}>
-      <div className="stack">
+      <div className="stack return-modal">
         <div className="row" style={{ flexWrap: 'wrap' }}>
           <Field label={t('ws_shop')}><SearchCombo value={party} options={customers} onChange={setParty} placeholder={t('ws_shop')} /></Field>
           <Field label={t('ws_date')}><input className="input" type="date" value={day} onChange={(e) => setDay(e.target.value)} /></Field>
@@ -273,9 +339,10 @@ function OrderForm({ reps, repId, partyId, date, order, onClose }: { reps: RepVi
             {' '}{t('ws_balance')}: {i18n.money(credit.data.balance, 'IQD')}{credit.data.limit !== null ? ` · ${t('ws_limit')}: ${i18n.money(credit.data.limit, 'IQD')}` : ''}
           </div>
         )}
+        {licencePolicy !== 'off' && licence && licence !== 'ok' && <div><LicenceChip state={licence} expiry={customer ? customer.licenceExpiry : order?.partyLicenceExpiry} policy={licencePolicy} /></div>}
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>{t('ws_item')}</th><th>{t('ws_unit')}</th><th className="num">{t('ws_qty')}</th><th className="num">{t('ws_price')}</th><th className="num">{t('ws_total')}</th><th /></tr></thead>
+            <thead><tr><th>{t('ws_item')}</th><th>{t('ws_unit')}</th><th className="num">{t('ws_qty')}</th><th className="num">{t('ws_free')}</th><th className="num">{t('ws_price')}</th><th className="num">{t('ws_total')}</th><th /></tr></thead>
             <tbody>
               {lines.map((l) => {
                 const it = itemList.find((x) => x.id === l.itemId);
@@ -289,6 +356,7 @@ function OrderForm({ reps, repId, partyId, date, order, onClose }: { reps: RepVi
                       </select>
                     </td>
                     <td><QtyInput value={l.qty} onChange={(v) => setLine(l.key, { qty: v })} ariaLabel={t('ws_qty')} /></td>
+                    <td style={{ minWidth: 70 }}><QtyInput value={l.free} onChange={(v) => setLine(l.key, { free: v })} ariaLabel={t('ws_freeQty')} /></td>
                     <td><AmountInput value={l.price} currency={currency} onChange={(v) => setLine(l.key, { price: v })} ariaLabel={t('ws_price')} /></td>
                     <td className="num">{i18n.money(amount(l), currency)}</td>
                     <td><button type="button" className="btn small" onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : ls))}>{t('ws_remove')}</button></td>
@@ -299,7 +367,7 @@ function OrderForm({ reps, repId, partyId, date, order, onClose }: { reps: RepVi
           </table>
         </div>
         <div className="row">
-          <button type="button" className="btn" onClick={() => setLines((ls) => [...ls, { key: Math.max(...ls.map((x) => x.key)) + 1, itemId: '', unit: '', qty: null, price: null }])}>{t('ws_addLine')}</button>
+          <button type="button" className="btn" onClick={() => setLines((ls) => [...ls, { ...emptyRow, key: Math.max(...ls.map((x) => x.key)) + 1 }])}>{t('ws_addLine')}</button>
           <strong style={{ marginInlineStart: 'auto' }}>{t('ws_total')}: {i18n.money(total, currency)}</strong>
         </div>
         <Field label={t('notes')}><input className="input" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} /></Field>
@@ -314,17 +382,103 @@ function OrderForm({ reps, repId, partyId, date, order, onClose }: { reps: RepVi
   );
 }
 
+/** 2.1: a row of the delivery window: one row is the whole line, more rows share it. */
+export interface BatchRow { key: number; batchId: string; qty: number | null }
+/** The rows of each line, by the line's number; a line not in it is on automatic. */
+export type LinePicks = Readonly<Record<number, readonly BatchRow[]>>;
+const AUTOMATIC: readonly BatchRow[] = [{ key: 0, batchId: '', qty: null }];
+/** the server takes this many batches for one line */
+const MAX_BATCHES = 20;
+
+/** How a line's batches stand: how much of it has none yet (below 0: they are more than the line), and whether it can go. */
+export function splitState(line: OrderLineView, rows: readonly BatchRow[]): { left: number; ok: boolean } {
+  if (rows.length < 2) return { left: 0, ok: true };
+  const left = written(line) - rows.reduce((s, r) => s + (r.qty ?? 0), 0);
+  return { left, ok: left === 0 && rows.every((r) => r.batchId && r.qty !== null && r.qty > 0) };
+}
+
+/** What the delivery sends: only the lines a batch was chosen for; the server gives the others the earliest expiry first. */
+export const lineBatches = (order: OrderView, picks: LinePicks): LineBatches[] => order.lines.filter((l) => l.trackBatches).flatMap((l): LineBatches[] => {
+  const rows = picks[l.lineNo] ?? AUTOMATIC;
+  if (rows.length < 2) return rows[0]?.batchId ? [{ lineNo: l.lineNo, picks: [{ batchId: rows[0].batchId, qtyMilli: written(l) }] }] : [];
+  return [{ lineNo: l.lineNo, picks: rows.map((r) => ({ batchId: r.batchId, qtyMilli: r.qty ?? 0 })) }];
+});
+
+/** Before an order with batch-tracked items is delivered: the batch each of them was handed over from, or automatic. */
+export function DeliverWindow({ order, picks, busy, error, onChange, onDeliver, onClose }: {
+  order: OrderView; picks: LinePicks; busy: boolean; error: unknown; onChange(picks: LinePicks): void; onDeliver(): void; onClose(): void;
+}) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const lines = order.lines.filter((l) => l.trackBatches);
+  const ready = lines.every((l) => splitState(l, picks[l.lineNo] ?? AUTOMATIC).ok);
+  return (
+    <Modal title={`${t('ws_deliver')} · ${i18n.ltr(order.number)}`} onClose={onClose}>
+      <div className="stack">
+        <p className="muted small" style={{ margin: 0 }}>{t('ws_deliverHelp')}</p>
+        {lines.map((l) => {
+          const rows = picks[l.lineNo] ?? AUTOMATIC;
+          const { left, ok } = splitState(l, rows);
+          const set = (next: readonly BatchRow[]) => onChange({ ...picks, [l.lineNo]: next });
+          const setRow = (key: number, patch: Partial<BatchRow>) => set(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+          return (
+            <div key={l.lineNo} className="stack" style={{ gap: 6 }}>
+              <div>
+                <strong>{l.itemCode} · {i18n.name(l.itemName)}</strong>{' '}
+                <span className="muted">{i18n.qty(written(l))}{l.unit ? ` ${unitLabel(i18n, l.unit as UnitCode)}` : ''}</span>
+                {l.unitPrice === 0 && <> <span className="chip">{t('ws_free')}</span></>}
+              </div>
+              {rows.map((r) => (
+                <div key={r.key} className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  <div style={{ flex: 1, minWidth: 220 }}>
+                    <BatchPick item={{ id: l.itemId, trackBatches: true }} warehouseId={order.warehouseId} value={r.batchId} heldUsable={false} onChange={(batchId) => setRow(r.key, { batchId })} />
+                  </div>
+                  {rows.length > 1 && (
+                    <>
+                      <div style={{ width: 110 }}><QtyInput value={r.qty} onChange={(qty) => setRow(r.key, { qty })} ariaLabel={t('ws_qty')} /></div>
+                      <button type="button" className="btn small" onClick={() => set(rows.filter((x) => x.key !== r.key))}>{t('ws_remove')}</button>
+                    </>
+                  )}
+                </div>
+              ))}
+              {!ok && <div className="muted small" role="status">{left > 0 ? t('ws_batchLeft', { a: i18n.qty(left) }) : left < 0 ? t('ws_batchOver', { a: i18n.qty(-left) }) : t('ws_batchEach')}</div>}
+              {rows.length < MAX_BATCHES && (
+                <div><button type="button" className="btn small" onClick={() => set([...rows, { key: Math.max(...rows.map((x) => x.key)) + 1, batchId: '', qty: null }])}>{t('ws_addBatch')}</button></div>
+              )}
+            </div>
+          );
+        })}
+        <ErrorBox error={error} />
+        <div className="row">
+          <button type="button" className="btn primary" disabled={busy || !ready} onClick={onDeliver}>{t('ws_deliver')}</button>
+          <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 /** Approve or deliver, and when the customer is blocked, an admin's override with a reason. */
-function OrderActions({ order, onDone }: { order: OrderView; onDone(): void }) {
+export function OrderActions({ order, onDone }: { order: OrderView; onDone(): void }) {
   const { t } = useI18n();
   const { permissions } = useData();
   const admin = !!permissions?.includes('admin');
   const [blocked, setBlocked] = useState<'approve' | 'deliver' | null>(null);
   const [reason, setReason] = useState('');
+  const [delivering, setDelivering] = useState(false);
+  // (kept here, not in the window: an admin's override sends the same batches again)
+  const [picks, setPicks] = useState<LinePicks>({});
   const { busy, error, setError, run } = useAction(onDone);
   const act = async (step: 'approve' | 'deliver', override?: { reason: string }) => {
-    const done = await run(() => (step === 'approve' ? wholesaleApi.approve(order.id, override) : wholesaleApi.deliver(order.id, override)));
-    if (done) setBlocked(null);
+    const done = await run(() => (step === 'approve' ? wholesaleApi.approve(order.id, override) : wholesaleApi.deliver(order.id, override, lineBatches(order, picks))));
+    if (done) { setBlocked(null); setDelivering(false); }
+  };
+  // the window opens only where there is a batch to choose: any other order is delivered at once, as before
+  const deliver = () => {
+    if (!order.lines.some((l) => l.trackBatches)) { void act('deliver'); return; }
+    setError(null);
+    setPicks({});
+    setDelivering(true);
   };
   useEffect(() => {
     if (error instanceof ApiError && error.code === 'ws_credit_blocked' && !blocked) setBlocked(order.status === 'draft' ? 'approve' : 'deliver');
@@ -333,10 +487,13 @@ function OrderActions({ order, onDone }: { order: OrderView; onDone(): void }) {
     <>
       <div className="row" style={{ gap: 6 }}>
         {order.actions.includes('approve') && <button type="button" className="btn small primary" disabled={busy} onClick={() => void act('approve')}>{t('ws_approve')}</button>}
-        {order.actions.includes('deliver') && <button type="button" className="btn small primary" disabled={busy} onClick={() => void act('deliver')}>{t('ws_deliver')}</button>}
+        {order.actions.includes('deliver') && <button type="button" className="btn small primary" disabled={busy} onClick={deliver}>{t('ws_deliver')}</button>}
         {order.actions.includes('cancel') && <button type="button" className="btn small" disabled={busy} onClick={() => void run(() => wholesaleApi.cancel(order.id))}>{t('ws_cancelOrder')}</button>}
       </div>
-      {!blocked && <ErrorBox error={error} />}
+      {!blocked && !delivering && <ErrorBox error={error} />}
+      {delivering && !blocked && (
+        <DeliverWindow order={order} picks={picks} busy={busy} error={error} onChange={setPicks} onDeliver={() => void act('deliver')} onClose={() => { setDelivering(false); setError(null); }} />
+      )}
       {blocked && (
         <Modal title={t('ws_blockedTitle')} onClose={() => { setBlocked(null); setError(null); }}>
           <div className="stack">
@@ -355,12 +512,67 @@ function OrderActions({ order, onDone }: { order: OrderView; onDone(): void }) {
   );
 }
 
-function Orders({ reps }: { reps: RepView[] }) {
+/** An order's lines, on its paper and in its window: each quantity in the unit its price is for, "10 + 2" with what is free. */
+function OrderTable({ order, className }: { order: OrderView; className?: string }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  return (
+    <table className={className}>
+      <thead><tr><th>{t('item')}</th><th className="num">{t('qty')}</th><th className="num">{t('unitPrice')}</th><th className="num">{t('amount')}</th></tr></thead>
+      <tbody>
+        {pairBonus(order.lines).map((r) => {
+          const l = (r.paid ?? r.free)!;
+          return (
+            <tr key={l.lineNo}>
+              <td>{l.itemCode} · {i18n.name(l.itemName)}</td><td className="num">{orderQty(i18n, r)}</td>
+              <td className="num">{i18n.money(l.unitPrice, order.currency)}</td><td className="num">{i18n.money(l.amount, order.currency)}</td>
+            </tr>
+          );
+        })}
+        <tr><td colSpan={3}><strong>{t('total')}</strong></td><td className="num"><strong>{i18n.money(order.total, order.currency)}</strong></td></tr>
+      </tbody>
+    </table>
+  );
+}
+
+const orderChip = (s: WsOrderStatus): string => 'chip ' + (s === 'delivered' ? 'ok' : s === 'approved' ? 'warn' : '');
+
+/** 2.1: an order to read, once it is no longer changed (or by someone who doesn't change it). */
+export function OrderWindow({ order, licencePolicy, onClose }: { order: OrderView; licencePolicy: LicencePolicy; onClose(): void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  return (
+    <Modal title={`${t('ux_salesOrder')} ${i18n.ltr(order.number)}`} onClose={onClose}>
+      <div className="stack return-modal">
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <strong>{order.partyName}</strong><span className="muted">{i18n.date(order.date)}{order.repName ? ` · ${order.repName}` : ''}</span>
+          <span className={orderChip(order.status)}>{t(`ws_status_${order.status}`)}</span>
+          <LicenceChip state={order.licence} expiry={order.partyLicenceExpiry} policy={licencePolicy} />
+        </div>
+        <div className="table-wrap"><OrderTable order={order} className="table" /></div>
+        {order.notes && <p style={{ margin: 0 }}>{order.notes}</p>}
+        <div className="row"><button type="button" className="btn" onClick={onClose}>{t('back')}</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+/** In the list, under the shop: the items an order gives something free with, "10 + 2". */
+export function FreeQuantities({ order }: { order: OrderView }) {
+  const i18n = useI18n();
+  const rows = pairBonus(order.lines).filter((r) => r.free);
+  if (!rows.length) return null;
+  const shown = rows.slice(0, 3).map((r) => `${i18n.name(r.free!.itemName)} ${orderQty(i18n, r)}`);
+  return <div className="muted small">{shown.join(i18n.lang === 'en' ? ', ' : '، ')}{rows.length > 3 ? ` ${i18n.ltr(`+${i18n.int(rows.length - 3)}`)}` : ''}</div>;
+}
+
+function Orders({ reps, licencePolicy }: { reps: RepView[]; licencePolicy: LicencePolicy }) {
   const i18n = useI18n();
   const { t } = i18n;
   const [status, setStatus] = useState<WsOrderStatus | ''>('');
   const list = useLoad(() => wholesaleApi.orders(status ? { status } : {}), [status]);
   const [editing, setEditing] = useState<OrderView | 'new' | null>(null);
+  const [reading, setReading] = useState<OrderView | null>(null);
   return (
     <div className="stack">
       <div className="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
@@ -382,14 +594,18 @@ function Orders({ reps }: { reps: RepView[] }) {
               {list.data.map((o) => (
                 <tr key={o.id}>
                   <td className="num ltr">
-                    {o.actions.includes('edit') ? <a href="#" onClick={(e) => { e.preventDefault(); setEditing(o); }}>{o.number}</a> : o.number}
+                    <a href="#" onClick={(e) => { e.preventDefault(); if (o.actions.includes('edit')) setEditing(o); else setReading(o); }}>{o.number}</a>
                   </td>
                   <td>{i18n.date(o.date)}</td>
-                  <td>{o.partyName}</td>
+                  <td>
+                    <div>{o.partyName}</div>
+                    <FreeQuantities order={o} />
+                    {(o.status === 'draft' || o.status === 'approved') && <LicenceChip state={o.licence} expiry={o.partyLicenceExpiry} policy={licencePolicy} />}
+                  </td>
                   <td>{o.repName ?? '—'}</td>
                   <td className="num">{i18n.money(o.total, o.currency)}</td>
                   <td>
-                    <span className={'chip ' + (o.status === 'delivered' ? 'ok' : o.status === 'approved' ? 'warn' : '')}>{t(`ws_status_${o.status}`)}</span>
+                    <span className={orderChip(o.status)}>{t(`ws_status_${o.status}`)}</span>
                     {o.limitCheck === 'warn' && <div className="muted small">{t('ws_limitWarn')}</div>}
                     {o.limitCheck === 'override' && <div className="muted small">{t('ws_limitOverride', { r: o.overrideReason ?? '' })}</div>}
                     {o.invoiceId && <div className="small"><a href={href(`invoice/${o.invoiceId}`)}>{t('ws_invoice')} {o.invoiceNumber ?? ''}</a></div>}
@@ -398,13 +614,7 @@ function Orders({ reps }: { reps: RepView[] }) {
                     <div className="row" style={{ gap: 6 }}><OrderActions order={o} onDone={list.reload} /><PrintPartButton id={`ws-order-${o.id}`} /></div>
                     <PrintPart id={`ws-order-${o.id}`}>
                       <Paper title={`${t('ux_salesOrder')} ${o.number}`} sub={`${o.partyName} · ${i18n.date(o.date)}${o.repName ? ` · ${o.repName}` : ''}`}>
-                        <table>
-                          <thead><tr><th>{t('item')}</th><th className="num">{t('qty')}</th><th className="num">{t('unitPrice')}</th><th className="num">{t('amount')}</th></tr></thead>
-                          <tbody>
-                            {o.lines.map((l) => <tr key={l.lineNo}><td>{l.itemCode} · {i18n.name(l.itemName)}</td><td className="num">{i18n.qty(l.qtyMilli)}</td><td className="num">{i18n.money(l.unitPrice, o.currency)}</td><td className="num">{i18n.money(l.amount, o.currency)}</td></tr>)}
-                            <tr><td colSpan={3}><strong>{t('total')}</strong></td><td className="num"><strong>{i18n.money(o.total, o.currency)}</strong></td></tr>
-                          </tbody>
-                        </table>
+                        <OrderTable order={o} />
                         {o.notes && <p>{o.notes}</p>}
                       </Paper>
                     </PrintPart>
@@ -415,7 +625,8 @@ function Orders({ reps }: { reps: RepView[] }) {
           </table>
         </div>
       )}
-      {editing && <OrderForm reps={reps} {...(editing === 'new' ? {} : { order: editing })} onClose={() => { setEditing(null); list.reload(); }} />}
+      {reading && <OrderWindow order={reading} licencePolicy={licencePolicy} onClose={() => setReading(null)} />}
+      {editing && <OrderForm reps={reps} licencePolicy={licencePolicy} {...(editing === 'new' ? {} : { order: editing })} onClose={() => { setEditing(null); list.reload(); }} />}
     </div>
   );
 }
@@ -437,6 +648,7 @@ function Vans({ reps }: { reps: RepView[] }) {
   const reload = () => { day.reload(); moves.reload(); };
   const { busy, error, run } = useAction(reload);
   const d: VanDay | null = day.data;
+  const rep = reps.find((r) => r.id === repId) ?? reps[0]!;
   return (
     <div className="stack">
       <div className="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
@@ -444,6 +656,7 @@ function Vans({ reps }: { reps: RepView[] }) {
         <Field label={t('ws_date')}><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value || todayIso())} /></Field>
         {stock && <button type="button" className="btn" onClick={() => setMoving('load')}>{t('ws_load')}</button>}
         {stock && <button type="button" className="btn" onClick={() => setMoving('unload')}>{t('ws_unload')}</button>}
+        <a className="btn" href={href(`expiry/${rep.warehouseId}`)}>{t('ws_vanBatches')}</a>
       </div>
       <ErrorBox error={day.error ?? error} />
       <div className="row" style={{ gap: 8 }}><h3 style={{ margin: 0 }}>{t('ws_vanDay')}</h3>{d && d.rows.length > 0 && <PrintPartButton id="ws-van" label={t('ux_printVan')} />}</div>
@@ -520,22 +733,79 @@ function Vans({ reps }: { reps: RepView[] }) {
           </table>
         </div>
       )}
-      {moving && <VanMoveForm repId={repId} direction={moving} date={date} onClose={() => { setMoving(null); reload(); }} />}
+      {moving && <VanMoveForm rep={rep} direction={moving} date={date} onClose={() => { setMoving(null); reload(); }} />}
     </div>
   );
 }
 
-function VanMoveForm({ repId, direction, date, onClose }: { repId: string; direction: 'load' | 'unload'; date: string; onClose(): void }) {
+export interface VanLine { key: number; itemId: string; unit: UnitCode | ''; qty: number | null; batchId: string }
+/** What a load or an unload sends. `confirmed`: whoever loads it was shown the stock past its date or near it, and said yes. */
+export const vanMoveBody = (direction: 'load' | 'unload', date: string, lines: readonly VanLine[], confirmed: boolean): VanMoveBody => ({
+  direction, date,
+  lines: lines.filter((l) => l.itemId && l.qty).map((l): StockLine => ({
+    itemId: l.itemId, ...(l.unit ? { unit: l.unit, unitQtyMilli: l.qty! } : { qtyMilli: l.qty! }), ...(l.batchId ? { batchId: l.batchId } : {})
+  })),
+  ...(confirmed ? { confirmShortDated: true as const } : {})
+});
+
+/** The stock a refused load asks about; null for any other error. */
+export const shortDatedLines = (error: unknown): ShortDatedLine[] | null => {
+  if (!(error instanceof ApiError) || error.code !== 'ws_van_short_dated') return null;
+  const lines = (error.details as { lines?: unknown } | null)?.lines;
+  return Array.isArray(lines) && lines.length ? lines as ShortDatedLine[] : null;
+};
+
+/** The question before such stock goes into a van: nothing is loaded until the answer is yes. */
+export function ShortDatedWindow({ lines, items, busy, onYes, onNo }: { lines: readonly ShortDatedLine[]; items: readonly Pick<ItemView, 'id' | 'code' | 'name' | 'unit'>[]; busy: boolean; onYes(): void; onNo(): void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  return (
+    <Modal title={t('ws_shortTitle')} onClose={onNo}>
+      <div className="stack">
+        <p style={{ margin: 0 }}>{t('ws_shortHelp')}</p>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>{t('ws_item')}</th><th>{t('ex_batch')}</th><th>{t('ex_expiry')}</th><th className="num">{t('ws_qty')}</th></tr></thead>
+            <tbody>
+              {lines.map((l, i) => {
+                const it = items.find((x) => x.id === l.itemId);
+                return (
+                  <tr key={i}>
+                    <td>{it ? `${it.code} · ${i18n.name(it.name)}` : '—'}</td>
+                    <td className="ltr">{l.batch || t('ex_noNumber')}</td>
+                    <td>{i18n.date(l.expiry)} <span className={'chip ' + (l.state === 'expired' ? 'bad' : 'warn')}>{t(l.state === 'expired' ? 'ex_state_expired' : 'ex_state_near')}</span></td>
+                    <td className="num">{i18n.qty(l.qtyMilli)}{it ? ` ${unitLabel(i18n, it.unit)}` : ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="row">
+          <button type="button" className="btn danger" disabled={busy} onClick={onYes}>{t('ws_shortYes')}</button>
+          <button type="button" className="btn" onClick={onNo} autoFocus>{t('cancel')}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function VanMoveForm({ rep, direction, date, onClose }: { rep: RepView; direction: 'load' | 'unload'; date: string; onClose(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
   const items = useLoad(() => api.items({ active: '1' }), []);
   const itemList = items.data ?? [];
   const itemOptions = useMemo(() => itemList.map((it) => ({ id: it.id, code: it.code, label: i18n.name(it.name), keywords: it.barcode })), [itemList, i18n]);
-  const [lines, setLines] = useState<{ key: number; itemId: string; unit: UnitCode | ''; qty: number | null }[]>([{ key: 0, itemId: '', unit: '', qty: null }]);
-  const { busy, error, run } = useAction(onClose);
-  const set = (key: number, patch: object) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const [lines, setLines] = useState<VanLine[]>([{ key: 0, itemId: '', unit: '', qty: null, batchId: '' }]);
+  const { busy, error, setError, run } = useAction(onClose);
+  const set = (key: number, patch: Partial<VanLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const ready = lines.some((l) => l.itemId && l.qty);
-  const body = (): StockLine[] => lines.filter((l) => l.itemId && l.qty).map((l) => (l.unit ? { itemId: l.itemId, unit: l.unit, unitQtyMilli: l.qty! } : { itemId: l.itemId, qtyMilli: l.qty! }));
+  const send = (confirmed: boolean) => void run(() => wholesaleApi.moveVan(rep.id, vanMoveBody(direction, date, lines, confirmed)));
+  // where the goods come from: a load leaves the warehouse the van is filled from, an unload leaves the van
+  const from = direction === 'load' ? rep.loadWarehouseId : rep.warehouseId;
+  // (in the form's place, which keeps what was written in it: "cancel" goes back to it)
+  const short = shortDatedLines(error);
+  if (short) return <ShortDatedWindow lines={short} items={itemList} busy={busy} onYes={() => send(true)} onNo={() => setError(null)} />;
   return (
     <Modal title={t(direction === 'load' ? 'ws_load' : 'ws_unload')} onClose={onClose}>
       <div className="stack">
@@ -543,19 +813,20 @@ function VanMoveForm({ repId, direction, date, onClose }: { repId: string; direc
           const it = itemList.find((x) => x.id === l.itemId);
           return (
             <div key={l.key} className="row" style={{ flexWrap: 'wrap' }}>
-              <div style={{ minWidth: 220, flex: 1 }}><SearchCombo value={l.itemId} options={itemOptions} onChange={(id) => set(l.key, { itemId: id, unit: '' })} placeholder={t('ws_item')} /></div>
-              <select className="input" value={l.unit} disabled={!it || !it.units.length} onChange={(e) => set(l.key, { unit: e.target.value })} aria-label={t('ws_unit')}>
+              <div style={{ minWidth: 220, flex: 1 }}><SearchCombo value={l.itemId} options={itemOptions} onChange={(id) => set(l.key, { itemId: id, unit: '', batchId: '' })} placeholder={t('ws_item')} /></div>
+              <select className="input" value={l.unit} disabled={!it || !it.units.length} onChange={(e) => set(l.key, { unit: e.target.value as UnitCode | '' })} aria-label={t('ws_unit')}>
                 <option value="">{it ? unitLabel(i18n, it.unit) : '—'}</option>
                 {(it?.units ?? []).map((u) => <option key={u.unit} value={u.unit}>{unitLabel(i18n, u.unit)}</option>)}
               </select>
               <div style={{ width: 120 }}><QtyInput value={l.qty} onChange={(v) => set(l.key, { qty: v })} ariaLabel={t('ws_qty')} /></div>
+              {it?.trackBatches && <div style={{ flexBasis: '100%' }}><BatchPick item={it} warehouseId={from} value={l.batchId} heldUsable={direction === 'unload'} onChange={(batchId) => set(l.key, { batchId })} /></div>}
             </div>
           );
         })}
-        <button type="button" className="btn" onClick={() => setLines((ls) => [...ls, { key: Math.max(...ls.map((x) => x.key)) + 1, itemId: '', unit: '', qty: null }])}>{t('ws_addLine')}</button>
+        <button type="button" className="btn" onClick={() => setLines((ls) => [...ls, { key: Math.max(...ls.map((x) => x.key)) + 1, itemId: '', unit: '', qty: null, batchId: '' }])}>{t('ws_addLine')}</button>
         <ErrorBox error={error} />
         <div className="row">
-          <button type="button" className="btn primary" disabled={busy || !ready} onClick={() => void run(() => wholesaleApi.moveVan(repId, { direction, date, lines: body() }))}>{t('save')}</button>
+          <button type="button" className="btn primary" disabled={busy || !ready} onClick={() => send(false)}>{t('save')}</button>
           <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
         </div>
       </div>
@@ -935,9 +1206,15 @@ function Reports() {
 
 /* ---------- the rules (admin) ---------- */
 
-function Settings({ settings, onChange }: { settings: WsSettings; onChange(): void }) {
+/** `licencePolicy` (2.1): the company's rule about a customer's licence; null: it could not be read, and is left alone. */
+export function Settings({ settings, licencePolicy, onChange }: { settings: WsSettings; licencePolicy: LicencePolicy | null; onChange(): void }) {
   const { t } = useI18n();
   const [s, setS] = useState<WsSettings>(settings);
+  const [licence, setLicence] = useState(licencePolicy);
+  const save = async () => {
+    await wholesaleApi.saveSettings(s);
+    if (licence && licence !== licencePolicy) await api.updateMedicineSettings({ licencePolicy: licence });
+  };
   const { busy, error, run } = useAction(onChange);
   const policy = (k: 'off' | 'warn' | 'block'): Key => `ws_policy_${k}`;
   return (
@@ -953,11 +1230,21 @@ function Settings({ settings, onChange }: { settings: WsSettings; onChange(): vo
         </select>
       </Field>
       <Field label={t('ws_overdueDays')}><input className="input num" inputMode="numeric" value={String(s.overdueDays)} onChange={(e) => setS({ ...s, overdueDays: Math.max(0, Math.min(3650, Number(e.target.value) || 0)) })} /></Field>
+      {licence && (
+        <>
+          <Field label={t('ws_licencePolicy')}>
+            <select className="input" value={licence} onChange={(e) => setLicence(e.target.value as LicencePolicy)}>
+              {(['off', 'warn', 'block'] as const).map((k) => <option key={k} value={k}>{t(k === 'block' ? 'ws_licence_block' : policy(k))}</option>)}
+            </select>
+          </Field>
+          <p className="muted small" style={{ margin: 0 }}>{t('ws_licencePolicyHelp')}</p>
+        </>
+      )}
       <Field label={t('ws_officeCash')}><AccountCombo value={s.officeCashAccount} onChange={(v) => setS({ ...s, officeCashAccount: v })} filter={(a) => a.code.startsWith('18')} /></Field>
       <Field label={t('ws_vanShort')}><AccountCombo value={s.vanShortAccount} onChange={(v) => setS({ ...s, vanShortAccount: v })} /></Field>
       <p className="muted small" style={{ margin: 0 }}>{t('ws_vanShortHelp')}</p>
       <ErrorBox error={error} />
-      <div className="row"><button type="button" className="btn primary" disabled={busy} onClick={() => void run(() => wholesaleApi.saveSettings(s))}>{t('save')}</button></div>
+      <div className="row"><button type="button" className="btn primary" disabled={busy} onClick={() => void run(save)}>{t('save')}</button></div>
     </div>
   );
 }

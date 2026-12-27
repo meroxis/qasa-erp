@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { onceOnly } from './idempotency.ts';
 import { z } from 'zod';
-import { invoiceTotals, isIsoDate, todayIso, toBase, type CurrencyCode, type Names } from '@qasa/core';
+import { expiryState, invoiceTotals, isIsoDate, lineAmount, todayIso, toBase, type CurrencyCode, type Names } from '@qasa/core';
 import type { Db } from './db.ts';
 import { nextSequence, transaction } from './db.ts';
 import { audit } from './audit.ts';
@@ -14,6 +14,9 @@ import { getParty } from './parties.ts';
 import { createInvoice, postInvoice, withUnits } from './invoices.ts';
 import { createStockDoc, postStockDoc } from './stock-docs.ts';
 import { createAdjustment } from './adjustments.ts';
+import { batchMovesOf, batchSettings } from './batches.ts';
+import { checkCustomerLicence, customerLicence, type CustomerLicence } from './medicine-rules.ts';
+import { withItems } from './line-items.ts';
 import { aging } from './brief.ts';
 import { seesBooks, type Actor } from './auth.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
@@ -32,6 +35,9 @@ import type { ApiExtension, ApiRequest } from './routes.ts';
  *   customer's credit limit and overdue balance by the company's rules (warn, or block unless an admin overrides it,
  *   with a reason, in the audit log). Delivering it makes and posts the sale invoice, on credit, from the van or the
  *   warehouse the order names; the invoice is the document of record (its entry, its stock moves, its returns).
+ * - Batches (2.1): a van's load and an order's delivery may name the batch each line comes from. A load that would take
+ *   stock past its expiry date or near it is asked about first, and a line that came from two batches is delivered as two
+ *   invoice lines. A quantity given free ("10 + 2") is a line of its own at price 0 after the paid one (core bonus.ts).
  * - A collection is a receipt voucher into the rep's cash account (Dr rep's cash / Cr the customer), made as every
  *   document's receipt is (journal.ts postDocumentVoucher: posted at once, or waiting for approval when the company asks
  *   for it); only approved ones count. A handover moves the approved, not yet handed collections of one rep and one
@@ -75,13 +81,19 @@ export interface CreditState {
   verdict: 'ok' | 'warn' | 'block';
   reasons: ('over_limit' | 'overdue')[];
 }
-export interface OrderLineView { lineNo: number; itemId: string; itemCode: string; itemName: Names; qtyMilli: number; unit: string | null; unitQtyMilli: number | null; unitPrice: number; amount: number }
+export interface OrderLineView {
+  lineNo: number; itemId: string; itemCode: string; itemName: Names; qtyMilli: number; unit: string | null; unitQtyMilli: number | null; unitPrice: number; amount: number;
+  /** 2.1: the item keeps its stock per batch, so its delivery may name the batch */
+  trackBatches: boolean;
+}
 export interface OrderView {
   id: string; number: string; repId: string | null; repName: string | null; partyId: string; partyName: string; date: string; warehouseId: string;
   currency: CurrencyCode; rateX100: number; status: WsOrderStatus; total: number; limitCheck: 'ok' | 'warn' | 'override' | null;
   overrideBy: string | null; overrideReason: string | null; approvedBy: string | null; approvedAt: string | null;
   invoiceId: string | null; invoiceNumber: string | null; notes: string; createdBy: string; createdAt: string; lines: OrderLineView[];
   actions: ('edit' | 'approve' | 'deliver' | 'cancel')[];
+  /** 2.1: the customer's licence as their card has it now, and how it stands for this order (licenceDay) */
+  partyLicenceNo: string | null; partyLicenceExpiry: string | null; licence: Exclude<CustomerLicence['state'], 'no_customer'>;
 }
 export interface VanRow {
   itemId: string; code: string; name: Names; unit: string;
@@ -332,22 +344,35 @@ function orderActions(db: Db, r: OrderRow, actor: Actor): OrderView['actions'] {
   return [];
 }
 
+/**
+ * The day a customer's licence is looked at for an order: the order's own date, and today for one written earlier that is
+ * still open, since it is delivered from today on: a licence that ended meanwhile is found in the office, not at the van.
+ */
+const licenceDay = (r: Pick<OrderRow, 'date' | 'status'>): string =>
+  (r.status === 'draft' || r.status === 'approved') && r.date < todayIso() ? todayIso() : r.date;
+
 function orderView(db: Db, r: OrderRow, actor: Actor): OrderView {
-  const lines = (db.prepare(`SELECT l.line_no, l.item_id, i.code, i.name_ar, i.name_en, i.name_ku, l.qty_milli, l.unit, l.unit_qty_milli, l.unit_price, l.amount
+  const lines = (db.prepare(`SELECT l.line_no, l.item_id, i.code, i.name_ar, i.name_en, i.name_ku, i.track_batches, i.track_stock, l.qty_milli, l.unit, l.unit_qty_milli, l.unit_price, l.amount
                              FROM ws_order_lines l JOIN items i ON i.id = l.item_id WHERE l.order_id = ? ORDER BY l.line_no`).all(r.id) as
-    { line_no: number; item_id: string; code: string; name_ar: string; name_en: string; name_ku: string; qty_milli: number; unit: string | null; unit_qty_milli: number | null; unit_price: number; amount: number }[])
+    {
+      line_no: number; item_id: string; code: string; name_ar: string; name_en: string; name_ku: string; track_batches: number; track_stock: number;
+      qty_milli: number; unit: string | null; unit_qty_milli: number | null; unit_price: number; amount: number;
+    }[])
     .map((l) => ({
       lineNo: Number(l.line_no), itemId: l.item_id, itemCode: l.code, itemName: { ar: l.name_ar, en: l.name_en, ku: l.name_ku }, qtyMilli: Number(l.qty_milli),
-      unit: l.unit, unitQtyMilli: l.unit_qty_milli === null ? null : Number(l.unit_qty_milli), unitPrice: Number(l.unit_price), amount: Number(l.amount)
+      unit: l.unit, unitQtyMilli: l.unit_qty_milli === null ? null : Number(l.unit_qty_milli), unitPrice: Number(l.unit_price), amount: Number(l.amount),
+      trackBatches: Number(l.track_batches) === 1 && Number(l.track_stock) === 1
     }));
   const rep = r.rep_id ? db.prepare('SELECT name FROM ws_reps WHERE id = ?').get(r.rep_id) as { name: string } | undefined : undefined;
   const party = db.prepare('SELECT name FROM parties WHERE id = ?').get(r.party_id) as { name: string };
   const inv = r.invoice_id ? db.prepare('SELECT number FROM invoices WHERE id = ?').get(r.invoice_id) as { number: string | null } | undefined : undefined;
+  const licence = customerLicence(db, r.party_id, licenceDay(r));
   return {
     id: r.id, number: r.number, repId: r.rep_id, repName: rep?.name ?? null, partyId: r.party_id, partyName: party.name, date: r.date, warehouseId: r.warehouse_id,
     currency: r.currency, rateX100: Number(r.rate_x100), status: r.status, total: Number(r.total), limitCheck: r.limit_check, overrideBy: r.override_by,
     overrideReason: r.override_reason, approvedBy: r.approved_by, approvedAt: r.approved_at, invoiceId: r.invoice_id, invoiceNumber: inv?.number ?? null,
-    notes: r.notes ?? '', createdBy: r.created_by, createdAt: r.created_at, lines, actions: orderActions(db, r, actor)
+    notes: r.notes ?? '', createdBy: r.created_by, createdAt: r.created_at, lines, actions: orderActions(db, r, actor),
+    partyLicenceNo: licence.licenceNo, partyLicenceExpiry: licence.expiry, licence: licence.state === 'no_customer' ? 'missing' : licence.state
   };
 }
 
@@ -488,22 +513,75 @@ export function approveOrder(db: Db, id: string, override: Override | undefined,
   // under "separate duties" whoever took the order does not approve it
   if (readSetting(db, 'separate_duties') === '1' && row.created_by === actor.name && !actor.permissions.includes('admin')) throw conflict('ws_approve_own');
   transaction(db, () => {
+    // the company's rule about a customer's licence (2.1): one it refuses is found here, before anything is loaded for them
+    const licence = checkCustomerLicence(db, row.party_id, licenceDay(row));
     const check = checkCredit(db, row, override, actor, 'approve');
     const res = db.prepare(`UPDATE ws_orders SET status = 'approved', limit_check = ?, override_by = ?, override_reason = ?, approved_by = ?, approved_at = ?, updated_at = ?
                             WHERE id = ? AND status = 'draft'`)
       .run(check, check === 'override' ? actor.name : null, check === 'override' ? override!.reason.trim() : null, actor.name, now(), now(), id);
     if (Number(res.changes) !== 1) throw conflict('action_not_allowed', { status: row.status, action: 'approve' });
-    audit(db, actor.name, 'approve', 'ws_order', id, { limitCheck: check });
+    audit(db, actor.name, 'approve', 'ws_order', id, { limitCheck: check, ...(licence === 'warn' ? { licence } : {}) });
   });
   return getOrder(db, id, actor);
+}
+
+/** The batches one line of an order is delivered from; the quantities are in the line's own unit and add up to it. */
+export interface LineBatches { lineNo: number; picks: { batchId: string; qtyMilli: number }[] }
+
+/**
+ * An order's lines as its invoice takes them. An invoice line names one batch, so a line that came from two batches is
+ * two lines there, at the same price; together they must be the order's quantity and amount to the last dinar, because
+ * that is what was approved against the customer's credit. A line with no batch chosen goes as it always has (earliest
+ * expiry first). `orderLines` says which line of the order each line of the invoice comes from.
+ */
+function deliveryLines(db: Db, orderId: string, batches: readonly LineBatches[]) {
+  const rows = (db.prepare('SELECT line_no, item_id, qty_milli, unit, unit_qty_milli, unit_price, amount FROM ws_order_lines WHERE order_id = ? ORDER BY line_no').all(orderId) as
+    { line_no: number; item_id: string; qty_milli: number; unit: string | null; unit_qty_milli: number | null; unit_price: number; amount: number }[])
+    .map((r) => ({ lineNo: Number(r.line_no), itemId: r.item_id, unit: r.unit, qty: Number(r.unit ? r.unit_qty_milli : r.qty_milli), unitPrice: Number(r.unit_price), amount: Number(r.amount) }));
+  const chosen = new Map<number, Map<string, number>>();
+  const errors: { code: string; line: number }[] = [];
+  for (const b of batches) {
+    if (chosen.has(b.lineNo) || !rows.some((r) => r.lineNo === b.lineNo)) { errors.push({ code: 'batch_invalid', line: b.lineNo }); continue; }
+    // (the same batch named twice on a line is one piece of it)
+    const picks = new Map<string, number>();
+    for (const p of b.picks) picks.set(p.batchId, (picks.get(p.batchId) ?? 0) + p.qtyMilli);
+    chosen.set(b.lineNo, picks);
+  }
+  const lines: (OrderLineInput & { batchId?: string })[] = [];
+  const orderLines: number[] = [];
+  for (const r of rows) {
+    const picks = chosen.get(r.lineNo);
+    const pieces: { batchId?: string; qtyMilli: number }[] = picks ? [...picks].map(([batchId, qtyMilli]) => ({ batchId, qtyMilli })) : [{ qtyMilli: r.qty }];
+    if (picks) {
+      if (pieces.reduce((s, p) => s + p.qtyMilli, 0) !== r.qty) errors.push({ code: 'ws_batch_qty_mismatch', line: r.lineNo });
+      else if (pieces.reduce((s, p) => s + lineAmount(p.qtyMilli, r.unitPrice), 0) !== r.amount) errors.push({ code: 'ws_batch_split_amount', line: r.lineNo });
+    }
+    for (const p of pieces) {
+      lines.push({ itemId: r.itemId, unitPrice: r.unitPrice, ...(r.unit ? { unit: r.unit, unitQtyMilli: p.qtyMilli } : { qtyMilli: p.qtyMilli }), ...(p.batchId ? { batchId: p.batchId } : {}) });
+      orderLines.push(r.lineNo);
+    }
+  }
+  if (errors.length) throw invalid(withItems(db, errors, (line) => rows.find((r) => r.lineNo === line)?.itemId));
+  return { lines, orderLines };
+}
+
+/** A refusal about a line of the invoice names the order's own line: the order is what whoever delivers it has in front of them. */
+function inOrderLines<T>(orderLines: readonly number[], run: () => T): T {
+  try {
+    return run();
+  } catch (e) {
+    if (!(e instanceof AppError) || e.code !== 'validation' || !Array.isArray(e.details)) throw e;
+    throw invalid((e.details as { code: string; line?: number }[]).map((d) => (d.line === undefined ? d : { ...d, line: orderLines[d.line - 1] ?? d.line })));
+  }
 }
 
 /**
  * Delivers an approved order: the sale invoice is made from its lines (on credit, from the order's warehouse) and posted.
  * The customer is checked again (things change between approval and the van): what was approved over a warning or by an
  * admin's override is let through the invoice's own limit check; something new that blocks needs an admin's override now.
+ * `batches` (2.1): the batches chosen for a line; posting checks them (another item's, too little in one, one on hold).
  */
-export function deliverOrder(db: Db, id: string, input: { date?: string | undefined; override?: Override | undefined }, actor: Actor): OrderView {
+export function deliverOrder(db: Db, id: string, input: { date?: string | undefined; override?: Override | undefined; batches?: readonly LineBatches[] | undefined }, actor: Actor): OrderView {
   requirePlan(db);
   const row = orderFor(db, id, actor);
   if (row.status !== 'approved') throw conflict('action_not_allowed', { status: row.status, action: 'deliver' });
@@ -518,14 +596,14 @@ export function deliverOrder(db: Db, id: string, input: { date?: string | undefi
     const now2 = check === 'override' ? 'ok' : checkCredit(db, { ...row, date }, input.override, actor, 'deliver');
     if (now2 === 'override') check = 'override';
     else if (now2 === 'warn' && check === 'ok') check = 'warn';
-    const lines = db.prepare('SELECT item_id, qty_milli, unit, unit_qty_milli, unit_price FROM ws_order_lines WHERE order_id = ? ORDER BY line_no').all(id) as
-      { item_id: string; qty_milli: number; unit: string | null; unit_qty_milli: number | null; unit_price: number }[];
-    const invoice = createInvoice(db, {
-      kind: 'sale', date, partyId: row.party_id, warehouseId: row.warehouse_id, currency: row.currency, rateX100: Number(row.rate_x100), payment: 'credit', discount: 0,
-      notes: row.number,
-      lines: lines.map((l) => ({ itemId: l.item_id, unitPrice: Number(l.unit_price), ...(l.unit ? { unit: l.unit, unitQtyMilli: Number(l.unit_qty_milli) } : { qtyMilli: Number(l.qty_milli) }) }))
-    } as Parameters<typeof createInvoice>[1], actor.name);
-    postInvoice(db, invoice.id, actor.name, { overLimit: check !== 'ok' });
+    const { lines, orderLines } = deliveryLines(db, id, input.batches ?? []);
+    const invoice = inOrderLines(orderLines, () => {
+      const draft = createInvoice(db, {
+        kind: 'sale', date, partyId: row.party_id, warehouseId: row.warehouse_id, currency: row.currency, rateX100: Number(row.rate_x100), payment: 'credit', discount: 0,
+        notes: row.number, lines
+      } as Parameters<typeof createInvoice>[1], actor.name);
+      return postInvoice(db, draft.id, actor.name, { overLimit: check !== 'ok' });
+    });
     const res = db.prepare(`UPDATE ws_orders SET status = 'delivered', invoice_id = ?, limit_check = ?, override_by = COALESCE(?, override_by),
                               override_reason = COALESCE(?, override_reason), updated_at = ? WHERE id = ? AND status = 'approved'`)
       .run(invoice.id, check, now2 === 'override' ? actor.name : null, now2 === 'override' ? input.override!.reason.trim() : null, now(), id);
@@ -585,7 +663,30 @@ export function repDay(db: Db, repId: string, date: string, actor: Actor) {
 
 // ——— van stock: loads, unloads and the day's count ———
 
-export function moveVan(db: Db, repId: string, input: { direction: 'load' | 'unload'; date: string; notes?: string | undefined; lines: { itemId: string; qtyMilli?: number | undefined; unit?: string | undefined; unitQtyMilli?: number | undefined }[] }, actor: Actor): { id: string; number: string | null } {
+export interface VanMoveInput {
+  direction: 'load' | 'unload'; date: string; notes?: string | undefined;
+  /** batchId (2.1): the batch a line comes from (left out: the earliest expiry first) */
+  lines: { itemId: string; qtyMilli?: number | undefined; unit?: string | undefined; unitQtyMilli?: number | undefined; batchId?: string | undefined }[];
+  /** 2.1, a load: whoever loads it was shown the stock past its date or near it, and said yes */
+  confirmShortDated?: boolean | undefined;
+}
+
+/** Stock on a load that is past its expiry date on the load's day, or near it (the company's days of warning). */
+export interface ShortDatedLine { line: number; itemId: string; batch: string; expiry: string; state: 'expired' | 'near'; qtyMilli: number }
+
+/** Read from the batches the load really took, so it is right whether they were chosen by hand or by their dates. */
+function shortDatedOf(db: Db, stockDocId: string, date: string): ShortDatedLine[] {
+  const { nearExpiryDays } = batchSettings(db);
+  const find = db.prepare('SELECT number, expiry FROM item_batches WHERE id = ?');
+  return batchMovesOf(db, 'transfer', stockDocId).filter((m) => m.qtyMilli > 0).flatMap((m): ShortDatedLine[] => {
+    const b = find.get(m.batchId) as { number: string; expiry: string | null };
+    const state = expiryState(b.expiry, date, nearExpiryDays);
+    return b.expiry && (state === 'expired' || state === 'near')
+      ? [{ line: m.lineNo ?? 0, itemId: m.itemId, batch: b.number, expiry: b.expiry, state, qtyMilli: m.qtyMilli }] : [];
+  });
+}
+
+export function moveVan(db: Db, repId: string, input: VanMoveInput, actor: Actor): { id: string; number: string | null } {
   requirePlan(db);
   const rep = repRow(db, repId);
   if (ownRep(db, actor)) throw new AppError(403, 'ws_rep_cannot_load');
@@ -597,12 +698,19 @@ export function moveVan(db: Db, repId: string, input: { direction: 'load' | 'unl
   transaction(db, () => {
     const doc = createStockDoc(db, {
       kind: 'transfer', date: input.date, warehouseId: from, toWarehouseId: to, notes: input.notes?.trim() || `${input.direction === 'load' ? 'Van load' : 'Van unload'}: ${rep.name}`,
-      lines: input.lines.map((l) => (l.unit ? { itemId: l.itemId, unit: l.unit, unitQtyMilli: l.unitQtyMilli } : { itemId: l.itemId, qtyMilli: l.qtyMilli }))
+      lines: input.lines.map((l) => ({
+        itemId: l.itemId, ...(l.unit ? { unit: l.unit, unitQtyMilli: l.unitQtyMilli } : { qtyMilli: l.qtyMilli }), ...(l.batchId ? { batchId: l.batchId } : {})
+      }))
     } as Parameters<typeof createStockDoc>[1], actor.name);
     const posted = postStockDoc(db, doc.id, actor.name, actor);
     out = { id: posted.id, number: posted.number };
-    if (input.direction === 'load') audit(db, actor.name, 'ws_load', 'ws_rep', rep.id, { stockDocId: doc.id });
-    else audit(db, actor.name, 'ws_unload', 'ws_rep', rep.id, { stockDocId: doc.id });
+    if (input.direction === 'load') {
+      // asked after posting, when the batches are known, and inside the transaction: until there is a yes the refusal
+      // takes the whole load back, its document, its number and its stock
+      const shortDated = shortDatedOf(db, doc.id, input.date);
+      if (shortDated.length && input.confirmShortDated !== true) throw conflict('ws_van_short_dated', { lines: shortDated });
+      audit(db, actor.name, 'ws_load', 'ws_rep', rep.id, { stockDocId: doc.id, ...(shortDated.length ? { shortDated } : {}) });
+    } else audit(db, actor.name, 'ws_unload', 'ws_rep', rep.id, { stockDocId: doc.id });
   });
   return out;
 }
@@ -1014,12 +1122,16 @@ const rate = z.number().int().positive().max(100_000_000);
 const unit = z.string().min(1).max(20);
 const override = z.object({ reason: z.string().min(1).max(300) }).strict();
 const period = z.object({ from: isoDate.optional(), to: isoDate.optional() }).strict();
-const stockLine = z.object({ itemId: id, qtyMilli: qty.optional(), unit: unit.optional(), unitQtyMilli: qty.optional() }).strict()
+const stockLine = z.object({ itemId: id, qtyMilli: qty.optional(), unit: unit.optional(), unitQtyMilli: qty.optional(), batchId: id.optional() }).strict()
   .refine((l) => (l.unit ? l.unitQtyMilli !== undefined : l.qtyMilli !== undefined));
 const orderBody = z.object({
   partyId: id, date: isoDate, warehouseId: id.optional(), repId: id.nullable().optional(), currency, rateX100: rate, notes: z.string().max(500).optional(),
   lines: z.array(z.object({ itemId: id, qtyMilli: qty.optional(), unit: unit.optional(), unitQtyMilli: qty.optional(), unitPrice: z.number().int().nonnegative().max(MAX_AMOUNT) }).strict()
     .refine((l) => (l.unit ? l.unitQtyMilli !== undefined : l.qtyMilli !== undefined))).min(1).max(300)
+}).strict();
+const deliverBody = z.object({
+  date: isoDate.optional(), override: override.optional(),
+  batches: z.array(z.object({ lineNo: z.number().int().min(1).max(300), picks: z.array(z.object({ batchId: id, qtyMilli: qty }).strict()).min(1).max(20) }).strict()).max(300).optional()
 }).strict();
 const repBody = z.object({ userId: id, name: z.string().min(1).max(100), warehouseId: id, loadWarehouseId: id, cashAccount: account, active: z.boolean().optional() }).strict();
 
@@ -1091,7 +1203,9 @@ export const wholesaleApi: ApiExtension = {
       {
         method: 'POST', path: '/api/wholesale/reps/:id/van',
         handler: async (req, reply) => {
-          const body = parse(z.object({ direction: z.enum(['load', 'unload']), date: isoDate, notes: z.string().max(300).optional(), lines: z.array(stockLine).min(1).max(300) }).strict(), req.body);
+          const body = parse(z.object({
+            direction: z.enum(['load', 'unload']), date: isoDate, notes: z.string().max(300).optional(), lines: z.array(stockLine).min(1).max(300), confirmShortDated: z.boolean().optional()
+          }).strict(), req.body);
           reply.status(201).send(moveVan(db, parse(idParam, req.params).id, body, actor(req)));
           return undefined;
         }
@@ -1128,7 +1242,7 @@ export const wholesaleApi: ApiExtension = {
       },
       {
         method: 'POST', path: '/api/wholesale/orders/:id/deliver',
-        handler: async (req) => deliverOrder(db, parse(idParam, req.params).id, parse(z.object({ date: isoDate.optional(), override: override.optional() }).strict(), req.body ?? {}), actor(req))
+        handler: async (req) => deliverOrder(db, parse(idParam, req.params).id, parse(deliverBody, req.body ?? {}), actor(req))
       },
       {
         method: 'POST', path: '/api/wholesale/orders/:id/cancel',

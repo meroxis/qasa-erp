@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Names } from '@qasa/core';
 import { ApiError, type ItemView } from '../api.ts';
 import { useI18n } from '../i18n.ts';
-import { Icon, Modal } from '../components.tsx';
+import { ErrorBox, Icon, Modal, useToast } from '../components.tsx';
 import { batchesApi, type BatchReportRow } from './batches-api.ts';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -41,10 +42,10 @@ export function BatchInFields({ item, batchNo, expiry, date, onChange }: {
 /**
  * A line going out (sale, POS, transfer): automatic (earliest expiry first) or one batch picked by hand.
  * `heldUsable` (2.1): whether a batch on hold may be picked: yes for a transfer or a return to the supplier (left out,
- * it may), no (`false`) on a sale, which the server refuses. Nothing is held until the hold itself is in, so the list
- * does not look at it yet.
+ * it may), no (`false`) on a sale, which the server refuses. Held batches are in the list either way, marked, so nobody
+ * looks for stock that is there.
  */
-export function BatchPick({ item, warehouseId, value, onChange }: {
+export function BatchPick({ item, warehouseId, value, heldUsable = true, onChange }: {
   item: Pick<ItemView, 'id' | 'trackBatches'> | undefined; warehouseId: string; value: string; heldUsable?: boolean; onChange(batchId: string): void;
 }) {
   const i18n = useI18n();
@@ -57,15 +58,73 @@ export function BatchPick({ item, warehouseId, value, onChange }: {
     return () => { alive = false; };
   }, [item?.id, item?.trackBatches, warehouseId]);
   if (!item?.trackBatches) return null;
+  return <BatchSelect rows={rows} value={value} heldUsable={heldUsable} onChange={onChange} />;
+}
+
+/** The list itself, once its batches are here. */
+export function BatchSelect({ rows, value, heldUsable = true, onChange }: { rows: readonly BatchReportRow[]; value: string; heldUsable?: boolean; onChange(batchId: string): void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   return (
     <select className="input small" style={{ marginTop: 4 }} value={value} aria-label={t('ex_batch')} onChange={(e) => onChange(e.target.value)}>
       <option value="">{t('ex_auto')}</option>
       {rows.map((b) => (
-        <option key={b.batchId} value={b.batchId}>
-          {(b.batch || t('ex_noNumber'))}{b.expiry ? ` · ${i18n.date(b.expiry)}` : ''} · {i18n.qty(b.qtyMilli)}{b.state === 'expired' ? ` · ${t('ex_state_expired')}` : ''}
+        <option key={b.batchId} value={b.batchId} disabled={b.held && !heldUsable}>
+          {(b.batch || t('ex_noNumber'))}{b.expiry ? ` · ${i18n.date(b.expiry)}` : ''} · {i18n.qty(b.qtyMilli)}{b.state === 'expired' ? ` · ${t('ex_state_expired')}` : ''}{b.held ? ` · ${t('ex_held')}` : ''}
         </option>
       ))}
     </select>
+  );
+}
+
+/**
+ * 2.1: whether this plan has the pages a hold belongs to (medicines, or wholesale): holding a batch and its recall come
+ * with them. Releasing one never asks: a company whose plan ended is not left with stock it can't sell.
+ */
+export const holdInPlan = (plan: { features: readonly string[] } | null | undefined): boolean =>
+  !!plan && (plan.features.includes('pharmacy') || plan.features.includes('wholesale'));
+
+/** A batch as the hold window names it. `held`: it is on hold, so the window releases it. */
+export interface HoldTarget { id: string; number: string; expiry: string | null; held: boolean; itemName: Names }
+
+/** 2.1: puts a batch on hold, or releases it: what that does in plain words, and a reason, which the audit log keeps. */
+export function BatchHoldDialog({ batch, onClose, onDone }: { batch: HoldTarget; onClose(): void; onDone(): void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const toast = useToast();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  async function save() {
+    if (busy || !reason.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await (batch.held ? batchesApi.release(batch.id, reason.trim()) : batchesApi.hold(batch.id, reason.trim()));
+      toast(t(batch.held ? 'ex_releaseDone' : 'ex_holdDone'));
+      onDone();
+    } catch (e) {
+      setError(e);
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={t(batch.held ? 'ex_releaseTitle' : 'ex_holdTitle')} onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <div>
+          <strong>{i18n.name(batch.itemName)}</strong>
+          <div className="muted small">{t('ex_batch')}: <span className="ltr">{batch.number || t('ex_noNumber')}</span>{batch.expiry ? ` · ${t('ex_expiry')}: ${i18n.date(batch.expiry)}` : ''}</div>
+        </div>
+        <p className="small" style={{ margin: 0 }}>{t(batch.held ? 'ex_releaseHelp' : 'ex_holdHelp')}</p>
+        {!batch.held && !batch.number && <p className="alert warn small" style={{ margin: 0 }}>{t('ex_holdNoNumber')}</p>}
+        <label className="field"><span>{t('ex_holdReason')}</span><input className="input" value={reason} maxLength={300} autoFocus onChange={(e) => setReason(e.target.value)} /></label>
+        <ErrorBox error={error} />
+        <div className="row">
+          <button type="submit" className={'btn' + (batch.held ? ' primary' : ' danger')} disabled={busy || !reason.trim()}>{batch.held && <Icon name="check" size={16} />}{t(batch.held ? 'ex_release' : 'ex_hold')}</button>
+          <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

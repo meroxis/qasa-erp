@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isLang, isMinorAmount, normalizeForSearch, type CurrencyCode, type Lang } from '@qasa/core';
+import { isLang, isMinorAmount, normalizeExpiry, normalizeForSearch, toWesternDigits, type CurrencyCode, type Lang } from '@qasa/core';
 import { isMysql, type Db } from './db.ts';
 import { featureAccountCodes } from './feature-accounts.ts';
 import { nextSequence, transaction } from './db.ts';
@@ -26,6 +26,12 @@ export interface PartyInput {
   active?: boolean | undefined;
   /** 1.2: the language their WhatsApp messages are written in (null: the app's); left out on a change, it stays */
   lang?: Lang | null | undefined;
+  /**
+   * 2.1: a customer's licence as the company recorded it: its number (up to 60 characters) and its last day (null or
+   * '': none). Customers only. Left out on a change, each stays as it is.
+   */
+  licenceNo?: string | null | undefined;
+  licenceExpiry?: string | null | undefined;
 }
 
 export interface PartyView {
@@ -49,11 +55,15 @@ export interface PartyView {
   balances: Record<CurrencyCode, number>;
   /** 1.2: the language their WhatsApp messages are written in; null: the app's */
   lang: Lang | null;
+  /** 2.1: a customer's licence number and its last day, as recorded on their card (null: none; always null for a supplier) */
+  licenceNo: string | null;
+  licenceExpiry: string | null;
 }
 
 interface PartyRow {
   id: string; type: PartyType; code: string; name: string; phone: string | null; address: string | null;
   account_code: string; credit_limit: number | null; notes: string | null; active: number; lang?: string | null;
+  licence_no?: string | null; licence_expiry?: string | null;
 }
 
 /** Customer accounts sit under 16 (المدينون), supplier accounts under 26 (الدائنون). */
@@ -98,7 +108,8 @@ function toView(row: PartyRow, sums: Sums | undefined, used: boolean): PartyView
     balance: dir(debit, credit),
     hasEntries: used,
     balances: { IQD: dir(sums?.own?.IQD.debit ?? 0, sums?.own?.IQD.credit ?? 0), USD: dir(sums?.own?.USD.debit ?? 0, sums?.own?.USD.credit ?? 0) },
-    lang: isLang(row.lang) ? row.lang : null
+    lang: isLang(row.lang) ? row.lang : null,
+    licenceNo: row.licence_no || null, licenceExpiry: row.licence_expiry || null
   };
 }
 
@@ -257,7 +268,30 @@ function assertInput(db: Db, type: PartyType, input: PartyInput, accountCode: st
     errors.push({ code: 'credit_limit_invalid' });
   }
   if (input.lang !== undefined && input.lang !== null && !isLang(input.lang)) errors.push({ code: 'lang_invalid' });
+  // (a supplier has no licence here: whatever is sent for one is left aside, never refused)
+  if (type === 'customer') {
+    if (typeof input.licenceNo === 'string' && cleanLicenceNo(input.licenceNo).length > MAX_LICENCE_NO) errors.push({ code: 'licence_no_invalid' });
+    if (normalizeExpiry(input.licenceExpiry) === 'invalid') errors.push({ code: 'licence_expiry_invalid' });
+  }
   if (errors.length) throw invalid(errors);
+}
+
+/** the longest licence number kept */
+const MAX_LICENCE_NO = 60;
+/** A licence number as typed: no control characters, spaces collapsed, Western digits. */
+const cleanLicenceNo = (text: string): string => toWesternDigits(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * What is kept of a customer's licence: what the request names (cleaned; '' or null: none), else what was there
+ * (`was`; a new customer: none). A supplier keeps none. Checked by assertInput first.
+ */
+function licenceOf(type: PartyType, input: PartyInput, was: { no: string | null; expiry: string | null } = { no: null, expiry: null }): { no: string | null; expiry: string | null } {
+  if (type !== 'customer') return { no: null, expiry: null };
+  const expiry = input.licenceExpiry === undefined ? was.expiry : normalizeExpiry(input.licenceExpiry);
+  return {
+    no: input.licenceNo === undefined ? was.no : cleanLicenceNo(input.licenceNo ?? '') || null,
+    expiry: expiry === 'invalid' ? was.expiry : expiry
+  };
 }
 
 export function createParty(db: Db, type: PartyType, input: PartyInput, user: string): PartyView {
@@ -265,14 +299,15 @@ export function createParty(db: Db, type: PartyType, input: PartyInput, user: st
   const accountCode = input.accountCode || (type === 'customer' ? posting.customers : posting.suppliers);
   assertInput(db, type, input, accountCode);
   const id = randomUUID();
+  const licence = licenceOf(type, input);
   transaction(db, () => {
     const code = `${CODE_PREFIX[type]}-${String(nextSequence(db, `party:${type}`)).padStart(4, '0')}`;
-    db.prepare(`INSERT INTO parties (id, type, code, name, phone, address, account_code, credit_limit, notes, active, created_at, lang)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    db.prepare(`INSERT INTO parties (id, type, code, name, phone, address, account_code, credit_limit, notes, active, created_at, lang, licence_no, licence_expiry)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, type, code, input.name.trim(), input.phone?.trim() || null, input.address?.trim() || null, accountCode,
         type === 'customer' ? input.creditLimit ?? null : null, input.notes?.trim() || null, input.active === false ? 0 : 1, new Date().toISOString(),
-        input.lang ?? null);
-    audit(db, user, 'create', 'party', id, { type, code, name: input.name.trim() });
+        input.lang ?? null, licence.no, licence.expiry);
+    audit(db, user, 'create', 'party', id, { type, code, name: input.name.trim(), ...(licence.no || licence.expiry ? { licenceNo: licence.no, licenceExpiry: licence.expiry } : {}) });
   });
   return getParty(db, id);
 }
@@ -286,11 +321,21 @@ export function updateParty(db: Db, id: string, input: PartyInput, user: string)
   const creditLimit = row.type !== 'customer' ? null : input.creditLimit === undefined ? before : input.creditLimit;
   // the language changes only when the request names it, as the credit limit does
   const lang = input.lang === undefined ? (isLang(row.lang) ? row.lang : null) : input.lang;
+  // 2.1: the licence too: a screen that does not know the two fields (an older page, the phone) leaves them as they are
+  const licenceBefore = { no: row.licence_no || null, expiry: row.licence_expiry || null };
+  const licence = licenceOf(row.type, input, licenceBefore);
+  const licenceChanged = licence.no !== licenceBefore.no || licence.expiry !== licenceBefore.expiry;
+  // (the audit entry says what was kept, never the text as it was typed, and nothing of a licence for a supplier)
+  const { licenceNo: _no, licenceExpiry: _expiry, ...typed } = input;
   transaction(db, () => {
-    db.prepare('UPDATE parties SET name = ?, phone = ?, address = ?, account_code = ?, credit_limit = ?, notes = ?, active = ?, lang = ? WHERE id = ?')
+    db.prepare('UPDATE parties SET name = ?, phone = ?, address = ?, account_code = ?, credit_limit = ?, notes = ?, active = ?, lang = ?, licence_no = ?, licence_expiry = ? WHERE id = ?')
       .run(input.name.trim(), input.phone?.trim() || null, input.address?.trim() || null, accountCode,
-        creditLimit, input.notes?.trim() || null, input.active === false ? 0 : 1, lang, id);
-    audit(db, user, 'update', 'party', id, { ...input, ...(creditLimit !== before ? { creditLimitBefore: before, creditLimit } : {}) });
+        creditLimit, input.notes?.trim() || null, input.active === false ? 0 : 1, lang, licence.no, licence.expiry, id);
+    audit(db, user, 'update', 'party', id, {
+      ...typed, ...(creditLimit !== before ? { creditLimitBefore: before, creditLimit } : {}),
+      // a licence that changed: what it was and what it is now (who made a customer saleable again must be findable)
+      ...(licenceChanged ? { licenceBefore: { licenceNo: licenceBefore.no, licenceExpiry: licenceBefore.expiry }, licenceNo: licence.no, licenceExpiry: licence.expiry } : {})
+    });
   });
   return getParty(db, id);
 }

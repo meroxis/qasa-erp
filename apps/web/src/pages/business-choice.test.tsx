@@ -20,9 +20,9 @@ const { planToKeep } = await import('../industry/TrialEndBanner.tsx');
 const { Recall } = await import('./Recall.tsx');
 
 const plan = { features: [], source: 'free', trialAvailable: true };
-const wrap = (node: ReactNode, settings: object, lang: 'ar' | 'en' | 'ku' = 'en') => renderToStaticMarkup(
+const wrap = (node: ReactNode, settings: object, lang: 'ar' | 'en' | 'ku' = 'en', its: object = plan) => renderToStaticMarkup(
   <I18nContext.Provider value={makeI18n(lang, 'western', () => {}, () => {})}>
-    <DataContext.Provider value={{ settings, plan, reloadSettings: () => {}, reloadPlan: () => {} } as never}>{node}</DataContext.Provider>
+    <DataContext.Provider value={{ settings, plan: its, reloadSettings: () => {}, reloadPlan: () => {} } as never}>{node}</DataContext.Provider>
   </I18nContext.Provider>
 );
 
@@ -111,7 +111,7 @@ describe('a medicine warehouse', () => {
 
   it('opens Batch recall with what the page is for and the way to the batches, in the three languages', () => {
     for (const [lang, title] of [['ar', 'اختر الوجبة'], ['en', 'Choose the batch'], ['ku', 'وەجبەکە هەڵبژێرە']] as const) {
-      const html = wrap(<Recall />, { businessTypes: ['medicineWarehouse'] }, lang);
+      const html = wrap(<Recall />, { businessTypes: ['medicineWarehouse'] }, lang, { ...plan, features: ['pharmacy', 'wholesale'] });
       expect(html, lang).toContain(title);
       expect(html, lang).toContain('href="#/expiry"');
     }

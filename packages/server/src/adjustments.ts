@@ -466,11 +466,13 @@ export function postAdjustment(db: Db, id: string, actor: Actor, lang: Adjustmen
   const inbound: { lineNo: number; itemId: string; qtyMilli: number; batchNo: string | null; expiry: string | null }[] = [];
   const taken = new Map<string, number>();
   const batchErrors: (BatchError | { code: string; line: number })[] = [];
+  // 2.1: goods used up on a job or by the company itself are used, not written off: never from a batch on hold
+  const held = view.reason === 'job' || view.reason === 'internal_use' ? 'refuse' as const : undefined;
   for (const l of view.lines) {
     const tracking = batchTracking(db, l.itemId);
     if (!tracking.batches) continue;
     if (l.qtyMilli < 0) {
-      const r = allocateOut(db, { itemId: l.itemId, warehouseId: view.warehouseId, qtyMilli: -l.qtyMilli, date: view.date, line: l.seq, purpose: 'other', pinned: l.batchId }, taken);
+      const r = allocateOut(db, { itemId: l.itemId, warehouseId: view.warehouseId, qtyMilli: -l.qtyMilli, date: view.date, line: l.seq, purpose: 'other', pinned: l.batchId, held }, taken);
       if ('code' in r) { batchErrors.push(r); continue; }
       addTaken(taken, r.picks);
       for (const p of r.picks) batchMoves.push({ batchId: p.batchId, itemId: l.itemId, warehouseId: view.warehouseId, qtyMilli: -p.qtyMilli, lineNo: l.seq });

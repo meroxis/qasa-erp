@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.ts';
 import { openDatabase, type Db } from './db.ts';
-import { resetLoginThrottle } from './auth.ts';
+import { resetLoginThrottle, type Actor } from './auth.ts';
 import { getEntry } from './journal.ts';
 import { writeSetting } from './settings.ts';
+import { moveVan, type VanMoveInput } from './wholesale.ts';
 
 // Wholesale and distribution: reps and their routes, van loads and the day's count, sales orders with credit control,
 // delivery as a posted sale invoice, collections into the rep's cash and handovers to the office; who sees what.
@@ -404,5 +405,235 @@ describe('wholesale and distribution', () => {
     await ok(office, 'POST', `/api/wholesale/orders/${o.id}/approve`, {});
     expect((await call(razH, 'POST', `/api/wholesale/orders/${o.id}/cancel`, {})).statusCode).toBe(403);
     expect((await ok(office, 'POST', `/api/wholesale/orders/${o.id}/cancel`, { reason: 'shop closed' })).status).toBe('cancelled');
+  });
+});
+
+// 2.1: batches on a van's load and at an order's delivery, quantities given free, and the customer's licence
+describe('batches on a van and at the delivery, free quantities and the customer’s licence (2.1)', () => {
+  let medId: string;
+  let old: string;
+  let near: string;
+  let far: string;
+  type Order = { id: string; total: number; licence: string; partyLicenceNo: string | null; partyLicenceExpiry: string | null; invoiceId: string; status: string; lines: { lineNo: number; trackBatches: boolean; unitPrice: number; amount: number }[] };
+  type InvoiceLine = { batchId: string | null; qtyMilli: number; unitQtyMilli: number | null; unitPrice: number; amount: number };
+
+  const batchOf = (number: string) => (db.prepare('SELECT id FROM item_batches WHERE item_id = ? AND number = ?').get(medId, number) as { id: string }).id;
+  /** What a warehouse holds of the medicine, by batch number. */
+  const held = (warehouseId: string) => Object.fromEntries((db.prepare(`SELECT b.number, SUM(m.qty_milli) AS q FROM stock_batch_moves m JOIN item_batches b ON b.id = m.batch_id
+                                                                     WHERE m.item_id = ? AND m.warehouse_id = ? GROUP BY b.number ORDER BY b.number`).all(medId, warehouseId) as { number: string; q: number }[])
+    .filter((r) => Number(r.q) !== 0).map((r) => [r.number, Number(r.q)]));
+  const books = () => ({
+    docs: db.prepare('SELECT COUNT(*) AS n FROM stock_docs').get(), moves: db.prepare('SELECT COUNT(*) AS n FROM stock_moves').get(),
+    batchMoves: db.prepare('SELECT COUNT(*) AS n FROM stock_batch_moves').get(), entries: db.prepare('SELECT COUNT(*) AS n FROM entries').get(),
+    invoices: db.prepare('SELECT COUNT(*) AS n FROM invoices').get(), log: db.prepare('SELECT COUNT(*) AS n FROM audit_log').get(),
+    numbers: db.prepare('SELECT key, next FROM sequences ORDER BY key').all()
+  });
+  const load = (lines: object[], extra: object = {}) => ({ direction: 'load', date: '2026-11-20', lines, ...extra });
+  const van = () => `/api/wholesale/reps/${razId}/van`;
+  const medOrder = async (lines: object[], partyId = shopB) =>
+    await ok(office, 'POST', '/api/wholesale/orders', { partyId, date: '2026-11-20', currency: 'IQD', rateX100: 100, warehouseId: mainId, lines }) as Order;
+  const approved = async (lines: object[]) => await ok(office, 'POST', `/api/wholesale/orders/${(await medOrder(lines)).id}/approve`, {}) as Order;
+  const invoiceLines = async (o: Order) => (await ok(admin, 'GET', `/api/invoices/${o.invoiceId}`)).lines as InvoiceLine[];
+
+  beforeEach(async () => {
+    medId = (await ok(admin, 'POST', '/api/items', {
+      code: 'MED', name: one('Medicine'), unit: 'box', salePrice: 4_000, saleCurrency: 'IQD', trackBatches: true, trackExpiry: true, units: [{ unit: 'carton', factorMilli: 10_000, salePrice: 40_000 }]
+    })).id;
+    const opening = await ok(admin, 'POST', '/api/stock-docs', {
+      kind: 'opening', date: '2026-09-01', warehouseId: mainId, counterAccountCode: '21', lines: [
+        { itemId: medId, qtyMilli: 20_000, unitCost: 3_000, batchNo: 'OLD', expiry: '2026-10-31' },
+        { itemId: medId, qtyMilli: 100_000, unitCost: 3_000, batchNo: 'NEAR', expiry: '2027-01-10' },
+        { itemId: medId, qtyMilli: 500_000, unitCost: 3_000, batchNo: 'FAR', expiry: '2028-06-30' }
+      ]
+    });
+    await ok(admin, 'POST', `/api/stock-docs/${opening.id}/post`);
+    old = batchOf('OLD');
+    near = batchOf('NEAR');
+    far = batchOf('FAR');
+  });
+
+  it('loads the batch chosen for a line, and only that one', async () => {
+    await ok(keeper, 'POST', van(), load([{ itemId: medId, unit: 'carton', unitQtyMilli: 3_000, batchId: far }]));
+    expect(held(vanId)).toEqual({ FAR: 30_000 });
+    expect(held(mainId)).toEqual({ OLD: 20_000, NEAR: 100_000, FAR: 470_000 });
+    // an item with no batches goes as before
+    await ok(keeper, 'POST', van(), load([{ itemId: teaId, qtyMilli: 5_000 }]));
+    expect(stockIn(vanId)).toBe(5_000);
+    // another item's batch, and more than the batch holds
+    expect((await call(keeper, 'POST', van(), load([{ itemId: teaId, qtyMilli: 1_000, batchId: far }]))).json().details).toEqual([expect.objectContaining({ code: 'batch_invalid', line: 1 })]);
+    expect((await call(keeper, 'POST', van(), load([{ itemId: medId, qtyMilli: 900_000, batchId: far }]))).statusCode).toBe(400);
+    // a rep still doesn't load a van, whatever they say about the dates: the route asks for the stock permission, and
+    // the work itself refuses a rep
+    const wanted = load([{ itemId: medId, qtyMilli: 1_000, batchId: far }], { confirmShortDated: true });
+    expect((await call(razH, 'POST', van(), wanted)).statusCode).toBe(403);
+    const raz = db.prepare("SELECT id, name FROM users WHERE username = 'raz'").get() as { id: string; name: string };
+    expect(() => moveVan(db, razId, wanted as unknown as VanMoveInput, { ...raz, roles: ['sales'], permissions: ['sales'] } as unknown as Actor)).toThrow('ws_rep_cannot_load');
+  });
+
+  it('asks before stock past its date or near it goes into a van, and leaves nothing behind until the answer is yes', async () => {
+    const before = books();
+    // no batch chosen: the earliest date goes first, and what is past its date only when the good stock is not enough
+    const asked = await call(keeper, 'POST', van(), load([{ itemId: teaId, qtyMilli: 1_000 }, { itemId: medId, qtyMilli: 610_000 }]));
+    expect(asked.statusCode, asked.body).toBe(409);
+    const lines = [
+      { line: 2, itemId: medId, batch: 'NEAR', expiry: '2027-01-10', state: 'near', qtyMilli: 100_000 },
+      { line: 2, itemId: medId, batch: 'OLD', expiry: '2026-10-31', state: 'expired', qtyMilli: 10_000 }
+    ];
+    expect(asked.json()).toMatchObject({ error: 'ws_van_short_dated', details: { lines } });
+    expect(books()).toEqual(before);
+    expect([held(vanId), stockIn(vanId)]).toEqual([{}, 0]);
+    // "false" is no yes, and a batch picked by hand is asked about too
+    expect((await call(keeper, 'POST', van(), load([{ itemId: medId, qtyMilli: 1_000, batchId: near }], { confirmShortDated: false }))).json().error).toBe('ws_van_short_dated');
+    expect(books()).toEqual(before);
+
+    const loaded = await ok(keeper, 'POST', van(), load([{ itemId: teaId, qtyMilli: 1_000 }, { itemId: medId, qtyMilli: 610_000 }], { confirmShortDated: true }));
+    expect(loaded.number).toBe('ST-2026-0001');
+    expect(held(vanId)).toEqual({ OLD: 10_000, NEAR: 100_000, FAR: 500_000 });
+    // the log says which batches were let through; a load of good stock says nothing of the kind
+    const noted = () => JSON.parse((db.prepare("SELECT details FROM audit_log WHERE action = 'ws_load' ORDER BY id DESC LIMIT 1").get() as { details: string }).details) as object;
+    expect(noted()).toEqual({ stockDocId: loaded.id, shortDated: lines });
+    const good = await ok(keeper, 'POST', van(), load([{ itemId: teaId, qtyMilli: 1_000 }], { confirmShortDated: true }));
+    expect(noted()).toEqual({ stockDocId: good.id });
+
+    // coming back from the van is never asked about: that is where such stock should go
+    await ok(keeper, 'POST', van(), { direction: 'unload', date: '2026-11-20', lines: [{ itemId: medId, qtyMilli: 10_000, batchId: old }, { itemId: medId, qtyMilli: 100_000, batchId: near }] });
+    expect(held(vanId)).toEqual({ FAR: 500_000 });
+  });
+
+  it('follows the company’s days of warning', async () => {
+    await ok(admin, 'PUT', '/api/batches/settings', { nearExpiryDays: 30 });
+    await ok(keeper, 'POST', van(), load([{ itemId: medId, qtyMilli: 10_000, batchId: near }]));
+    expect(held(vanId)).toEqual({ NEAR: 10_000 });
+  });
+
+  it('does not load a batch on hold, whatever is confirmed', async () => {
+    db.prepare('UPDATE item_batches SET held_at = ?, held_by = ?, hold_reason = ? WHERE id = ?').run('2026-11-19T08:00:00.000Z', 'Mer', 'a question about it', far);
+    const before = books();
+    const r = await call(keeper, 'POST', van(), load([{ itemId: medId, qtyMilli: 10_000, batchId: far }], { confirmShortDated: true }));
+    expect(r.statusCode, r.body).toBe(400);
+    expect(r.json().details).toEqual([expect.objectContaining({ code: 'batch_held', line: 1 })]);
+    expect(books()).toEqual(before);
+  });
+
+  it('delivers a line from the batch chosen, and from two batches as two invoice lines that add up to the order', async () => {
+    const o = await approved([{ itemId: medId, unit: 'carton', unitQtyMilli: 5_000, unitPrice: 40_000 }, { itemId: teaId, qtyMilli: 3_000, unitPrice: 2_000 }, { itemId: medId, qtyMilli: 7_000, unitPrice: 4_000 }]);
+    expect(o.lines.map((l) => l.trackBatches)).toEqual([true, false, true]);
+    const done = await ok(office, 'POST', `/api/wholesale/orders/${o.id}/deliver`, {
+      batches: [{ lineNo: 1, picks: [{ batchId: near, qtyMilli: 2_000 }, { batchId: far, qtyMilli: 3_000 }] }, { lineNo: 3, picks: [{ batchId: far, qtyMilli: 7_000 }] }]
+    }) as Order;
+    const invoice = await ok(admin, 'GET', `/api/invoices/${done.invoiceId}`);
+    expect(invoice).toMatchObject({ status: 'posted', total: o.total });
+    expect(o.total).toBe(234_000);
+    expect((invoice.lines as InvoiceLine[]).map((l) => [l.batchId, l.qtyMilli, l.unitQtyMilli, l.unitPrice, l.amount])).toEqual([
+      [near, 20_000, 2_000, 40_000, 80_000], [far, 30_000, 3_000, 40_000, 120_000], [null, 3_000, null, 2_000, 6_000], [far, 7_000, null, 4_000, 28_000]
+    ]);
+    // the batch moves name what was chosen; the expired and the untouched rest stay
+    expect(db.prepare("SELECT batch_id, qty_milli FROM stock_batch_moves WHERE source_type = 'sale' AND source_id = ? ORDER BY id").all(done.invoiceId).map((m) => [(m as { batch_id: string }).batch_id, Number((m as { qty_milli: number }).qty_milli)]))
+      .toEqual([[near, -20_000], [far, -30_000], [far, -7_000]]);
+    expect(held(mainId)).toEqual({ OLD: 20_000, NEAR: 80_000, FAR: 463_000 });
+  });
+
+  it('delivers a line with no batch chosen as before: earliest expiry first, never the expired one', async () => {
+    const o = await approved([{ itemId: medId, qtyMilli: 110_000, unitPrice: 4_000 }]);
+    const done = await ok(office, 'POST', `/api/wholesale/orders/${o.id}/deliver`, {}) as Order;
+    expect((await invoiceLines(done)).map((l) => [l.batchId, l.qtyMilli])).toEqual([[null, 110_000]]);
+    expect(held(mainId)).toEqual({ OLD: 20_000, FAR: 490_000 });
+  });
+
+  it('refuses batches that do not add up to the line, in quantity or in amount, and says which line of the order', async () => {
+    // 3 at 333 is 999; as 1.5 and 1.5 it would be 500 and 500
+    const o = await approved([{ itemId: medId, unit: 'carton', unitQtyMilli: 5_000, unitPrice: 40_000 }, { itemId: medId, qtyMilli: 3_000, unitPrice: 333 }]);
+    const deliver = (batches: object[]) => call(office, 'POST', `/api/wholesale/orders/${o.id}/deliver`, { batches });
+    const before = books();
+    const refused = async (batches: object[], detail: object) => {
+      const r = await deliver(batches);
+      expect(r.statusCode, r.body).toBe(400);
+      expect(r.json().details).toEqual([expect.objectContaining(detail)]);
+      expect(books()).toEqual(before);
+    };
+    await refused([{ lineNo: 1, picks: [{ batchId: near, qtyMilli: 2_000 }, { batchId: far, qtyMilli: 2_000 }] }], { code: 'ws_batch_qty_mismatch', line: 1, itemId: medId });
+    await refused([{ lineNo: 1, picks: [{ batchId: far, qtyMilli: 50_000 }] }], { code: 'ws_batch_qty_mismatch', line: 1 });
+    await refused([{ lineNo: 2, picks: [{ batchId: near, qtyMilli: 1_500 }, { batchId: far, qtyMilli: 1_500 }] }], { code: 'ws_batch_split_amount', line: 2 });
+    // a line the order does not have, or named twice
+    await refused([{ lineNo: 3, picks: [{ batchId: far, qtyMilli: 1_000 }] }], { code: 'batch_invalid', line: 3 });
+    await refused([{ lineNo: 2, picks: [{ batchId: far, qtyMilli: 3_000 }] }, { lineNo: 2, picks: [{ batchId: near, qtyMilli: 3_000 }] }], { code: 'batch_invalid', line: 2 });
+    // what posting refuses names the order's line, not the invoice's (line 1 is two lines there)
+    const split = { lineNo: 1, picks: [{ batchId: near, qtyMilli: 2_000 }, { batchId: far, qtyMilli: 3_000 }] };
+    await refused([split, { lineNo: 2, picks: [{ batchId: 'not-a-batch', qtyMilli: 3_000 }] }], { code: 'batch_invalid', line: 2 });
+    await refused([split, { lineNo: 2, picks: [{ batchId: old, qtyMilli: 3_000 }] }], { code: 'batch_expired', line: 2 });
+    // nothing to say yes to in the body: a field it does not know is refused
+    expect((await call(office, 'POST', `/api/wholesale/orders/${o.id}/deliver`, { batches: [], allowExpired: true })).statusCode).toBe(400);
+    expect((await ok(office, 'GET', `/api/wholesale/orders/${o.id}`)).status).toBe('approved');
+  });
+
+  it('does not deliver a batch on hold, chosen or not', async () => {
+    db.prepare('UPDATE item_batches SET held_at = ?, held_by = ?, hold_reason = ? WHERE id = ?').run('2026-11-19T08:00:00.000Z', 'Mer', 'a question about it', far);
+    const o = await approved([{ itemId: medId, qtyMilli: 150_000, unitPrice: 4_000 }]);
+    const chosen = await call(office, 'POST', `/api/wholesale/orders/${o.id}/deliver`, { batches: [{ lineNo: 1, picks: [{ batchId: near, qtyMilli: 100_000 }, { batchId: far, qtyMilli: 50_000 }] }] });
+    expect(chosen.statusCode, chosen.body).toBe(400);
+    expect(chosen.json().details).toEqual([expect.objectContaining({ code: 'batch_held', line: 1 })]);
+    const automatic = await call(office, 'POST', `/api/wholesale/orders/${o.id}/deliver`, {});
+    expect(automatic.json().details).toEqual([expect.objectContaining({ code: 'batch_held', line: 1 })]);
+    expect((await ok(office, 'GET', `/api/wholesale/orders/${o.id}`)).status).toBe('approved');
+    expect(held(mainId)).toEqual({ OLD: 20_000, NEAR: 100_000, FAR: 500_000 });
+  });
+
+  it('takes a free quantity as a line at price 0, from the order to the invoice', async () => {
+    const lines = [{ itemId: medId, qtyMilli: 10_000, unitPrice: 4_000 }, { itemId: medId, qtyMilli: 2_000, unitPrice: 0 }];
+    const o = await approved(lines);
+    expect(o.total).toBe(40_000);
+    expect(o.lines.map((l) => [l.unitPrice, l.amount])).toEqual([[4_000, 40_000], [0, 0]]);
+    // the free boxes may come from another batch than the paid ones
+    const done = await ok(office, 'POST', `/api/wholesale/orders/${o.id}/deliver`, { batches: [{ lineNo: 2, picks: [{ batchId: far, qtyMilli: 1_000 }, { batchId: near, qtyMilli: 1_000 }] }] }) as Order;
+    expect((await invoiceLines(done)).map((l) => [l.batchId, l.qtyMilli, l.unitPrice, l.amount])).toEqual([[null, 10_000, 4_000, 40_000], [far, 1_000, 0, 0], [near, 1_000, 0, 0]]);
+    expect(held(mainId)).toEqual({ OLD: 20_000, NEAR: 89_000, FAR: 499_000 });
+    expect((await ok(admin, 'GET', `/api/parties/${shopB}`)).balance).toBe(40_000);
+    // an order that only gives things away is no order
+    const free = await call(office, 'POST', '/api/wholesale/orders', { partyId: shopB, date: '2026-11-20', currency: 'IQD', rateX100: 100, warehouseId: mainId, lines: [lines[1]] });
+    expect(free.statusCode).toBe(400);
+    expect(free.json().details).toEqual([expect.objectContaining({ code: 'total_invalid' })]);
+  });
+
+  it('says how the customer’s licence stands, and changes nothing while the company does not ask for one', async () => {
+    const o = await approved([{ itemId: medId, qtyMilli: 1_000, unitPrice: 4_000 }]);
+    expect(o).toMatchObject({ licence: 'missing', partyLicenceNo: null, partyLicenceExpiry: null, status: 'approved' });
+    expect((await ok(office, 'POST', `/api/wholesale/orders/${o.id}/deliver`, {})).status).toBe('delivered');
+    const licence = db.prepare('UPDATE parties SET licence_no = ?, licence_expiry = ? WHERE id = ?');
+    licence.run('PH-1207', '2026-11-25', shopB);
+    const o2 = await medOrder([{ itemId: medId, qtyMilli: 1_000, unitPrice: 4_000 }]);
+    expect(o2).toMatchObject({ licence: 'ok', partyLicenceNo: 'PH-1207', partyLicenceExpiry: '2026-11-25' });
+    // the order waits past the licence's last day: it is looked at as it is now, while a delivered one keeps its own date
+    vi.setSystemTime(new Date('2026-11-26T09:00:00Z'));
+    office = await signIn('nina', 'nina-pass-123');
+    expect((await ok(office, 'GET', `/api/wholesale/orders/${o2.id}`)).licence).toBe('ended');
+    expect((await ok(office, 'GET', `/api/wholesale/orders/${o.id}`)).licence).toBe('ok');
+  });
+
+  it('refuses the approval of a customer with no licence recorded when the company asks for one, and passes once it is', async () => {
+    await ok(admin, 'PUT', '/api/medicine/settings', { licencePolicy: 'block' });
+    const o = await medOrder([{ itemId: medId, qtyMilli: 1_000, unitPrice: 4_000 }]);
+    const approve = (h: Record<string, string>, body: object = {}) => call(h, 'POST', `/api/wholesale/orders/${o.id}/approve`, body);
+    const refused = await approve(office);
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json()).toMatchObject({ error: 'customer_licence_blocked', details: { reason: 'missing' } });
+    // there is no override for it, not even an admin's
+    expect((await approve(admin, { override: { reason: 'Owner said yes' } })).json().error).toBe('customer_licence_blocked');
+    const licence = db.prepare('UPDATE parties SET licence_no = ?, licence_expiry = ? WHERE id = ?');
+    licence.run('PH-1207', '2026-11-19', shopB);
+    expect((await approve(office)).json()).toMatchObject({ error: 'customer_licence_blocked', details: { reason: 'ended', expiry: '2026-11-19' } });
+    expect((await ok(office, 'GET', `/api/wholesale/orders/${o.id}`)).status).toBe('draft');
+    licence.run('PH-1207', '2026-11-20', shopB);
+    expect((await approve(office)).json()).toMatchObject({ status: 'approved', licence: 'ok' });
+    // looked at again when it is delivered (posting the sale does that)
+    licence.run(null, null, shopB);
+    const late = await call(office, 'POST', `/api/wholesale/orders/${o.id}/deliver`, {});
+    expect(late.statusCode, late.body).toBe(409);
+    expect(late.json().error).toBe('customer_licence_blocked');
+    // a warning lets it through and is in the log, with no licence number
+    await ok(admin, 'PUT', '/api/medicine/settings', { licencePolicy: 'warn' });
+    const o2 = await medOrder([{ itemId: medId, qtyMilli: 1_000, unitPrice: 4_000 }]);
+    expect((await ok(office, 'POST', `/api/wholesale/orders/${o2.id}/approve`, {})).status).toBe('approved');
+    const noted = db.prepare("SELECT details FROM audit_log WHERE action = 'approve' AND entity = 'ws_order' AND entity_id = ?").get(o2.id) as { details: string };
+    expect(JSON.parse(noted.details)).toEqual({ limitCheck: 'ok', licence: 'warn' });
   });
 });

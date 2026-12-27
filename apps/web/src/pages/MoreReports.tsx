@@ -1,11 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { MoreRows, useRowsShown } from '../industry/LongList.tsx';
-import { formatAmount, todayIso } from '@qasa/core';
+import { formatAmount, todayIso, type UnitCode } from '@qasa/core';
+import { api } from '../api.ts';
 import { briefApi, type AgingRowView, type GroupSalesView } from '../industry/brief-api.ts';
-import { ErrorBox, Icon, downloadCsv, useData, useLoad, usePageNav } from '../components.tsx';
+import { bonusApi, SUPPLIER_PRICES_MAX, type BonusReport, type BonusReportRow, type SupplierPriceRow, type SupplierPrices } from '../industry/bonus-api.ts';
+import { ErrorBox, Icon, SearchCombo, downloadCsv, useData, useLoad, usePageNav, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { go, href } from '../router.ts';
 import { PeriodPicker } from './Reports.tsx';
+import { unitName } from './Items.tsx';
 import { Amount, DualNote, DualRateHint, OwedTotal } from '../Amount.tsx';
 
 /**
@@ -46,6 +49,8 @@ export function MoreReports({ tab: asked = 'sales-items' }: { tab?: ReportTab })
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(todayIso());
   const dated = tab === 'aging' || tab === 'supplier-aging' || tab === 'stock-value' || tab === 'slow-stock';
+  // 2.1: an item's prices are looked at over all dates unless two are chosen: that report has dates of its own
+  const ownDates = tab === 'supplier-prices';
 
   return (
     <div className="stack">
@@ -54,14 +59,16 @@ export function MoreReports({ tab: asked = 'sales-items' }: { tab?: ReportTab })
           <button key={k} type="button" aria-pressed={k === tab} onClick={() => go(`reports-more/${k}`)}>{t(TAB_LABEL[k])}</button>
         ))}
       </div>
-      <div className="row no-print" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        {dated
-          ? <label className="field"><span>{t('br_asOf')}</span><input className="input" type="date" value={to} max={todayIso()} onChange={(e) => setTo(e.target.value)} /></label>
-          : <PeriodPicker from={from} to={to} onFrom={setFrom} onTo={setTo} />}
-        <span className="spacer" />
-      </div>
+      {!ownDates && (
+        <div className="row no-print" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          {dated
+            ? <label className="field"><span>{t('br_asOf')}</span><input className="input" type="date" value={to} max={todayIso()} onChange={(e) => setTo(e.target.value)} /></label>
+            : <PeriodPicker from={from} to={to} onFrom={setFrom} onTo={setTo} />}
+          <span className="spacer" />
+        </div>
+      )}
       <PaperLetterhead />
-      <div className="print-only"><h2>{t(TAB_LABEL[tab])}</h2><div className="small">{dated ? i18n.date(to) : `${i18n.date(from)} — ${i18n.date(to)}`}</div></div>
+      <div className="print-only"><h2>{t(TAB_LABEL[tab])}</h2>{!ownDates && <div className="small">{dated ? i18n.date(to) : `${i18n.date(from)} — ${i18n.date(to)}`}</div>}</div>
       <DualRateHint />
       {tab === 'sales-items' && <SalesByItem from={from} to={to} profit={false} />}
       {tab === 'profit' && <SalesByItem from={from} to={to} profit />}
@@ -74,6 +81,8 @@ export function MoreReports({ tab: asked = 'sales-items' }: { tab?: ReportTab })
       {tab === 'aging' && <Aging type="customer" date={to} />}
       {tab === 'supplier-aging' && <Aging type="supplier" date={to} />}
       {tab === 'stock-value' && <StockValue date={to} />}
+      {tab === 'bonus' && <Bonus from={from} to={to} />}
+      {tab === 'supplier-prices' && <SupplierPricesOf />}
       <p className="small muted">{t('br_onlyPosted')}</p>
       <DualNote />
       <CompanyPrintFooter />
@@ -387,5 +396,172 @@ function StockValue({ date }: { date: string }) {
         </Card>
       )}
     </>
+  );
+}
+
+type Bonuses = readonly BonusReportRow[];
+/** The totals under a bonus table: the cost, and the quantities when every row is counted in one unit (pieces and boxes are not added up). */
+export function bonusTotals(rows: Bonuses): { cost: number; unit: UnitCode | null; qtyMilli: number; returnedMilli: number; netMilli: number } {
+  const units = new Set(rows.map((r) => r.unit));
+  const sum = (of: (r: BonusReportRow) => number) => rows.reduce((s, r) => s + of(r), 0);
+  return { cost: sum((r) => r.cost ?? 0), unit: units.size === 1 ? rows[0]!.unit : null, qtyMilli: sum((r) => r.qtyMilli), returnedMilli: sum((r) => r.returnedMilli), netMilli: sum((r) => r.netMilli) };
+}
+
+/** 2.1: goods given and received free ("10 + 2"), item by item and customer by customer (or supplier by supplier). */
+function Bonus({ from, to }: { from: string; to: string }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const { data, error } = useLoad(() => bonusApi.report({ from, to }), [from, to]);
+  const table = (title: string, party: string, rows: Bonuses, given: boolean): (string | number)[][] => [
+    [title],
+    [t('code'), t('br_item'), party, t('unit'), t('bns_free'), t('returnedQty'), t('bns_net'), ...(given ? [t('br_cost')] : [])],
+    ...rows.map((r) => [r.itemCode, i18n.name(r.itemName), r.partyName ?? t('walkIn'), unitName(i18n, r.unit), r.qtyMilli / 1000, r.returnedMilli / 1000, r.netMilli / 1000, ...(given ? [formatAmount(r.cost ?? 0, 'IQD')] : [])])
+  ];
+  const csv = () => data && downloadCsv(`bonus_${from}_${to}.csv`, [
+    ...table(t('bns_given'), t('br_customer'), data.given, true), [], ...table(t('bns_received'), t('br_supplier'), data.received, false)
+  ]);
+  return (
+    <>
+      <Toolbar onCsv={csv} disabled={!data || !(data.given.length + data.received.length)} />
+      <p className="muted small" style={{ margin: 0 }}>{t('bns_help')}</p>
+      <ErrorBox error={error} />
+      {data && <BonusTables data={data} to={to} />}
+    </>
+  );
+}
+
+export function BonusTables({ data, to }: { data: BonusReport; to: string }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <BonusTable title={t('bns_given')} party={t('br_customer')} none={t('bns_noneGiven')} rows={data.given} given to={to} />
+      <BonusTable title={t('bns_received')} party={t('br_supplier')} none={t('bns_noneReceived')} rows={data.received} to={to} />
+    </>
+  );
+}
+
+function BonusTable({ title, party, none, rows, given = false, to }: { title: string; party: string; none: string; rows: Bonuses; given?: boolean; to: string }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  // a few hundred at a time; the totals and the printed page take every row (LongList.tsx)
+  const list = useRowsShown(rows, { reset: rows });
+  const total = bonusTotals(rows);
+  return (
+    <section className="stack" style={{ gap: 8 }}>
+      <h2 style={{ margin: 0 }}>{title}</h2>
+      <Card>
+        {rows.length === 0 ? <p className="muted" style={{ padding: 16, margin: 0 }}>{none}</p> : (
+          <table className="table">
+            <thead><tr>
+              <th>{t('code')}</th><th>{t('br_item')}</th><th>{party}</th>
+              <th className="amount">{t('bns_free')}</th><th className="amount">{t('returnedQty')}</th><th className="amount">{t('bns_net')}</th>
+              {given && <th className="amount">{t('br_cost')}</th>}
+            </tr></thead>
+            <tbody>
+              {list.shown.map((r) => (
+                <tr key={`${r.itemId}|${r.partyId ?? ''}`} className="click" onClick={() => go(`item/${r.itemId}`)}>
+                  <td><span className="tree-code">{i18n.digitsOf(r.itemCode)}</span></td>
+                  <td>{i18n.name(r.itemName)}</td>
+                  <td>{r.partyName ?? <span className="muted">{t('walkIn')}</span>}</td>
+                  <td className="amount">{qty(i18n, r.qtyMilli)} <span className="muted small">{unitName(i18n, r.unit)}</span></td>
+                  <td className="amount">{r.returnedMilli ? qty(i18n, r.returnedMilli) : '—'}</td>
+                  <td className="amount">{qty(i18n, r.netMilli)}</td>
+                  {given && <td className="amount">{i18n.money(r.cost ?? 0, 'IQD')}</td>}
+                </tr>
+              ))}
+              <MoreRows hidden={list.hidden} columns={given ? 7 : 6} onMore={list.more} onAll={list.all} />
+            </tbody>
+            {(given || total.unit) && <tfoot><tr>
+              <th colSpan={3}>{t('totals')}</th>
+              <th className="amount">{total.unit && <>{qty(i18n, total.qtyMilli)} <span className="muted small">{unitName(i18n, total.unit)}</span></>}</th>
+              <th className="amount">{total.unit && total.returnedMilli > 0 && qty(i18n, total.returnedMilli)}</th>
+              <th className="amount">{total.unit && qty(i18n, total.netMilli)}</th>
+              {given && <th className="amount"><Amount value={total.cost} date={to} /></th>}
+            </tr></tfoot>}
+          </table>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+/** 2.1: what one item came to on each purchase, after discount and bonus, from every supplier it was bought from. */
+function SupplierPricesOf() {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const [itemId, setItemId] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const items = useLoad(() => api.items({}), []);
+  // (only goods are bought into the stock)
+  const options: PickOption[] = (items.data ?? []).filter((it) => it.trackStock).map((it) => ({
+    id: it.id, code: it.code, label: i18n.name(it.name), search: `${it.name.ar} ${it.name.en} ${it.name.ku} ${it.barcode}`
+  }));
+  const { data, error } = useLoad(() => (itemId ? bonusApi.supplierPrices(itemId, { ...(from ? { from } : {}), ...(to ? { to } : {}) }) : Promise.resolve(null)), [itemId, from, to]);
+  const rows = data?.rows ?? [];
+  const priceUnit = (r: SupplierPriceRow) => unitName(i18n, r.lineUnit ?? data!.item.unit);
+  const csv = () => data && downloadCsv(`supplier-prices_${data.item.code}.csv`, [
+    [data.item.code, i18n.name(data.item.name)],
+    [t('date'), t('number'), t('br_supplier'), t('unit'), t('bns_paid'), t('bns_free'), t('returnedQty'), t('bns_price'), t('currency'), t('bns_priceUnit'), t('bns_costIqd'), t('bns_costPerUnit')],
+    ...rows.map((r) => [r.date, r.number, r.partyName, unitName(i18n, data.item.unit), r.paidQtyMilli / 1000, r.freeQtyMilli / 1000, r.returnedMilli / 1000,
+      formatAmount(r.unitPrice, r.currency), r.currency, priceUnit(r), formatAmount(r.costIqd, 'IQD'), formatAmount(r.costPerUnitIqd, 'IQD')])
+  ]);
+  return (
+    <>
+      <div className="row no-print" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <div className="field" style={{ minWidth: 280 }}><span>{t('br_item')}</span><SearchCombo value={itemId} options={options} onChange={setItemId} placeholder={t('chooseItem')} ariaLabel={t('br_item')} /></div>
+        <label className="field"><span>{t('from')}</span><input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="field"><span>{t('to')}</span><input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <span className="muted small" style={{ paddingBottom: 8 }}>{t('bns_allDates')}</span>
+      </div>
+      <Toolbar onCsv={csv} disabled={!rows.length} />
+      <p className="muted small no-print" style={{ margin: 0 }}>{t('bns_pricesHelp')}</p>
+      <ErrorBox error={items.error ?? error} />
+      {data && <SupplierPricesTable data={data} from={from} to={to} />}
+    </>
+  );
+}
+
+export function SupplierPricesTable({ data, from, to }: { data: SupplierPrices; from: string; to: string }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const { item, rows } = data;
+  const list = useRowsShown(rows, { reset: rows });
+  const unit = unitName(i18n, item.unit);
+  return (
+    <section className="stack" style={{ gap: 8 }}>
+      <h2 style={{ margin: 0 }}>{i18n.name(item.name)} <span className="muted small ltr">{i18n.digitsOf(item.code)}</span></h2>
+      {(from || to) && <div className="small print-only">{t('from')}: {from ? i18n.date(from) : '—'} · {t('to')}: {to ? i18n.date(to) : '—'}</div>}
+      <Card>
+        {rows.length === 0 ? <p className="muted" style={{ padding: 16, margin: 0 }}>{t(from || to ? 'noData' : 'bns_noPrices')}</p> : (
+          <table className="table">
+            <thead><tr>
+              <th>{t('date')}</th><th>{t('number')}</th><th>{t('br_supplier')}</th>
+              <th className="amount">{t('bns_paid')}</th><th className="amount">{t('bns_free')}</th>
+              <th className="amount">{t('bns_price')}</th><th className="amount">{t('bns_costIqd')}</th><th className="amount">{t('bns_costPerUnit')}</th>
+            </tr></thead>
+            <tbody>
+              {list.shown.map((r) => (
+                <tr key={r.invoiceId} className="click" onClick={() => go(`invoice/${r.invoiceId}`)}>
+                  <td className="num">{i18n.date(r.date)}</td>
+                  <td><span className="ltr">{r.number}</span></td>
+                  <td>{r.partyName}</td>
+                  <td className="amount">
+                    {qty(i18n, r.paidQtyMilli)} <span className="muted small">{unit}</span>
+                    {r.returnedMilli > 0 && <div className="muted small">{t('returnedQty')}: {qty(i18n, r.returnedMilli)}</div>}
+                  </td>
+                  <td className="amount">{r.freeQtyMilli ? qty(i18n, r.freeQtyMilli) : '—'}</td>
+                  <td className="amount">{i18n.money(r.unitPrice, r.currency)}<div className="muted small">{t('bns_per', { u: unitName(i18n, r.lineUnit ?? item.unit) })}</div></td>
+                  <td className="amount">{i18n.money(r.costIqd, 'IQD')}</td>
+                  <td className="amount"><strong>{i18n.money(r.costPerUnitIqd, 'IQD')}</strong></td>
+                </tr>
+              ))}
+              <MoreRows hidden={list.hidden} columns={8} onMore={list.more} onAll={list.all} />
+            </tbody>
+          </table>
+        )}
+      </Card>
+      {rows.length >= SUPPLIER_PRICES_MAX && <p className="muted small" style={{ margin: 0 }}>{t('bns_newest', { max: i18n.int(SUPPLIER_PRICES_MAX) })}</p>}
+    </section>
   );
 }
