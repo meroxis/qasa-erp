@@ -99,8 +99,8 @@ it("opens the download page in the app's language: Arabic at /phone/, English at
 
 it('offers the phone app 1.3.0 (the features of the 2.1 phone link), signed with the Qasa release key', () => {
   expect(PHONE_APP.version).toBe('1.3.0');
-  // qasa-erp-mobile-1.3.0.apk (versionCode 7), 97,651,425 bytes
-  expect(PHONE_APP.apkSha256).toBe('79538d985cf9bec484a13589a1f6c1053b44c7639fddbf1f55795af87d4647b8');
+  // qasa-erp-mobile-1.3.0.apk (versionCode 7), 97,720,037 bytes
+  expect(PHONE_APP.apkSha256).toBe('3fc7418fd9b047ef8ca0d7ccf6656d3e51aa0bbe1d5b15c04c418b791fb83b03');
   // not 1.1.0 (versionCode 5), offered from 1.5.0 to 2.0.3
   expect(PHONE_APP.apkSha256).not.toBe('624eddd35fd30ac3e5f816ef3ed232f84aebd71d3a37aef8a29c0ba9f69c9067');
   // not the first 1.1.0 build (versionCode 4), made before the 1.5.0 review's fixes

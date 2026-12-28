@@ -430,7 +430,7 @@ out on one day, and nothing before it: no beta, no tag, no Store package, no web
    `apps/desktop/package.json`, `packages/core/src/version.ts` and `package-lock.json`, and the tests pass on SQLite and on a
    MariaDB server.
 2. **The phone app 1.3.0** (versionCode 7: counting a shelf at a time, the waiter's tables, batches on an invoice's PDF) is
-   built and signed (97,651,425 bytes; `scripts/check-release-apk.mjs` says OK). Its SHA-256 is in `PHONE_APP`
+   built and signed (97,720,037 bytes; `scripts/check-release-apk.mjs` says OK). Its SHA-256 is in `PHONE_APP`
    (`apps/web/src/pages/Settings.tsx`), and the website's /phone/ pages must carry the same file. Phones on 1.1 keep working without the new features (1.2.0 was never released).
 3. **The portal, then the website's legal pages** go first when their texts changed: `Legal::VERSION` in the portal is the
    website's `LEGAL_UPDATED`.

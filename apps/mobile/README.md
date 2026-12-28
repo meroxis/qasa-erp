@@ -51,8 +51,8 @@ working with the newer office: it calls none of the new routes, sends counts and
 `lookupBarcode` are optional), and reads past what it doesn't know. A batch refusal it can't put into words shows as
 its general text ("The PC refused the details").
 
-The 1.3.0 build (qasa-erp-mobile-1.3.0.apk, 97,651,425 bytes, SHA-256
-`79538d985cf9bec484a13589a1f6c1053b44c7639fddbf1f55795af87d4647b8`; `scripts/check-release-apk.mjs` says OK) was made as
+The 1.3.0 build (qasa-erp-mobile-1.3.0.apk, 97,720,037 bytes, SHA-256
+`3fc7418fd9b047ef8ca0d7ccf6656d3e51aa0bbe1d5b15c04c418b791fb83b03`; `scripts/check-release-apk.mjs` says OK) was made as
 "Build" below says. What it needed on top, and what is left before it goes to phones:
 - `npm ci`, then `npx expo prebuild`: since 1.1.0 there is one more native module, `expo-image-picker` (the gallery,
   through the system's own picker). Look at the permissions scripts/check-release-apk.mjs prints: still only those of

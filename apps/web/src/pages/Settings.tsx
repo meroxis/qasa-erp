@@ -1572,8 +1572,8 @@ export const PHONE_APP = {
   url: 'https://qasaerp.com/phone/',
   urls: { ar: 'https://qasaerp.com/phone/', en: 'https://qasaerp.com/en/phone/', ku: 'https://qasaerp.com/ku/phone/' } as Record<Lang, string>,
   version: '1.3.0',
-  // qasa-erp-mobile-1.3.0.apk (versionCode 7), 97,651,425 bytes
-  apkSha256: '79538d985cf9bec484a13589a1f6c1053b44c7639fddbf1f55795af87d4647b8',
+  // qasa-erp-mobile-1.3.0.apk (versionCode 7), 97,720,037 bytes
+  apkSha256: '3fc7418fd9b047ef8ca0d7ccf6656d3e51aa0bbe1d5b15c04c418b791fb83b03',
   // what `apksigner verify --print-certs` shows as "certificate SHA-256 digest" (CN=Meroxis, O=Meroxis, C=IQ)
   certSha256: '6d8fb6a65d85d9f82b026b5ef6aa00acfd956cef63d555cf6fffd3596a4b3129'
 } as const;
