@@ -157,7 +157,7 @@ const BASE = {
   orderSent: ['أُرسلت الطلبية كعرض سعر. يحوّلها المكتب إلى فاتورة عند التسليم.', 'The order was sent as a quote. The office turns it into an invoice on delivery.', 'داواکارییەکە وەک عەرزی نرخ نێردرا. نووسینگە لە کاتی ڕادەستکردن دەیکاتە پسوولە.'],
   orderNeedsCustomer: ['الطلبية تحتاج زبوناً.', 'An order needs a customer.', 'داواکاری پێویستی بە کڕیارە.'],
   oneCurrency: ['البيع الواحد بعملة واحدة: تُرسل مواد {c} وحدها.', 'One sale is in one currency: the {c} items go on their own.', 'هەر فرۆشتنێک بە یەک دراوە: کاڵاکانی {c} بە تەنها دەنێردرێن.'],
-  saleWaits: ['بيع آخر لم يُرسل بعد، الزبون {c}: {a}', 'Another sale is still to be sent, for {c}: {a}', 'فرۆشتنێکی تر هێشتا نەنێردراوە، بۆ {c}: {a}'],
+  saleWaits: ['لم يُرسل بعد، الزبون {c}: {a}', 'Still to be sent, for {c}: {a}', 'هێشتا نەنێردراوە، بۆ {c}: {a}'],
   emptyCart: ['إفراغ البيع', 'Empty the sale', 'بەتاڵکردنەوەی فرۆشتن'],
   linesN: ['{n} سطر', '{n} lines', '{n} دێڕ'],
   phoneNote: ['من تطبيق قاصة على الهاتف', 'From the Qasa phone app', 'لە ئەپی قاسەی مۆبایلەوە'],

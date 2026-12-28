@@ -73,6 +73,7 @@ export function CustomerScreen({ id }: { id: string }) {
   const { t, lang } = useLook();
   const { api, go, nav, explain, can } = useApp();
   const lists = useLists();
+  const { busy: onItsWay } = useSending('cart');
   const load = useLoad(() => api.customer(id), [id]);
   const c = load.data;
   const back = () => nav({ type: 'back' });
@@ -93,7 +94,11 @@ export function CustomerScreen({ id }: { id: string }) {
         {can('share') && <Button icon="share" kind="secondary" label={t('shrInvoices')} onPress={() => go({ name: 'invoices', partyId: c.id })} />}
         {can('collect') && <Button icon="cash" label={t('collect')} onPress={() => go({ name: 'collect', id: c.id })} />}
         {(can('sale') || can('order')) && (
-          <Button icon="cart" kind="secondary" label={t('newSale')} onPress={() => { lists.setCustomer(c); nav({ type: 'open', tab: 'sell' }); }} />
+          <Button icon="cart" kind="secondary" label={t('newSale')} onPress={() => {
+            // (one on its way isn't put aside: it would go a second time)
+            if (onItsWay) lists.setCustomer(c); else lists.newSaleFor(c);
+            nav({ type: 'open', tab: 'sell' });
+          }} />
         )}
       </View>
     </Screen>

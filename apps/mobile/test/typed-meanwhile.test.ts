@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { afterSale, NEW_SALE, nextBegun, NO_SALE, saleEmptied, takeUp, unlessChosen, type Sale } from '../src/lists';
+import { afterSale, NEW_SALE, newSaleFor, nextBegun, NO_SALE, saleEmptied, takeUp, unlessChosen, type Sale } from '../src/lists';
 
 // 1.3: an expense typed while the last one was still on its way was wiped when that one was answered
 
@@ -51,22 +51,34 @@ it('what is left of a sale in two currencies keeps its customer, and is never pu
   const [tikka, tray, dolma] = [line('tikka'), line('tray'), line('dolma')];
   const whole = [tray, tikka];
   const gone: Sale = { cart: [tikka], customer: las, saleAs: credit };
-  // nothing begun: the dollars are the same sale's still
-  expect(afterSale({ cart: whole, customer: las, saleAs: credit }, gone, whole)).toEqual({ cart: [tray], customer: las, saleAs: credit });
-  // the next one begun: they wait apart
-  const next = afterSale({ cart: [dolma, ...whole], customer: raz, saleAs: credit }, gone, whole);
   const waits = { cart: [tray], customer: las, saleAs: credit };
+  // nothing begun yet: they wait apart all the same. The customer list may be open at that moment, and whoever is tapped
+  // next would get them
+  const alone = afterSale({ cart: whole, customer: las, saleAs: credit }, gone, whole);
+  expect(alone).toMatchObject({ cart: [], customer: null, rest: [waits] });
+  expect({ ...alone, customer: raz }).toMatchObject({ cart: [], customer: raz, rest: [waits] });
+  // how the next one is paid, tapped meanwhile, isn't theirs
+  expect(afterSale({ cart: whole, customer: las, saleAs: { ...NEW_SALE } }, gone, whole).rest).toEqual([waits]);
+  const next = afterSale({ cart: [dolma, ...whole], customer: raz, saleAs: credit }, gone, whole);
   expect(next).toEqual({ cart: [dolma], customer: raz, saleAs: credit, rest: [waits] });
   // another of the same item scanned for the next one: one each
   expect(afterSale({ cart: [line('tray', 2), tikka], customer: raz, saleAs: credit }, gone, whole)).toMatchObject({ cart: [{ item: { id: 'tray' }, qty: 1 }], customer: raz, rest: [waits] });
   // only the next customer chosen
   expect(afterSale({ cart: whole, customer: raz, saleAs: credit }, gone, whole)).toEqual({ cart: [], customer: raz, saleAs: credit, rest: [waits] });
-  // that one sent, or emptied: what waited is on the screen again, with its customer
-  expect(afterSale(next, { cart: [dolma], customer: raz, saleAs: credit }, next.cart)).toEqual(waits);
-  expect(saleEmptied(next)).toEqual(waits);
+  // that one sent, or emptied (the bin tapped twice): what waited still waits
+  expect(afterSale(next, { cart: [dolma], customer: raz, saleAs: credit }, next.cart)).toMatchObject({ cart: [], customer: null, rest: [waits] });
+  expect(saleEmptied(saleEmptied(next))).toEqual({ ...NO_SALE, rest: [waits] });
   expect(saleEmptied({ cart: [dolma], customer: raz, saleAs: credit })).toEqual(NO_SALE);
-  // or taken up before: the other one waits, and nothing is lost
-  expect(takeUp(next, next.rest![0]!)).toEqual({ ...waits, rest: [{ cart: [dolma], customer: raz, saleAs: credit }] });
+  // opened: the other one waits, nothing is lost, and "Open" tapped twice doesn't make two of it
+  const opened = takeUp(next, next.rest![0]!);
+  expect(opened).toEqual({ ...waits, rest: [{ cart: [dolma], customer: raz, saleAs: credit }] });
+  expect(takeUp(opened, next.rest![0]!)).toBe(opened);
+  expect(takeUp({ ...NO_SALE, rest: next.rest! }, next.rest![0]!)).toEqual(waits);
+  // "New sale" on the page of Raz while Las's isn't sent yet
+  expect(newSaleFor({ cart: [tray], customer: las, saleAs: credit }, raz)).toEqual({ cart: [], customer: raz, saleAs: NEW_SALE, rest: [waits] });
+  expect(newSaleFor({ cart: [tray], customer: null, saleAs: NEW_SALE }, raz)).toEqual({ cart: [tray], customer: raz, saleAs: NEW_SALE });
+  expect(newSaleFor({ cart: [tray], customer: las, saleAs: credit }, { ...las })).toEqual(waits);
+  expect(read('customers.tsx')).toContain('if (onItsWay) lists.setCustomer(c); else lists.newSaleFor(c);');
   // while the last of them is on its way a third is begun: all three stay apart
   expect(afterSale({ ...next, cart: [line('tea'), dolma], customer: null }, { cart: [dolma], customer: raz, saleAs: credit }, [dolma])).toEqual({ cart: [line('tea')], customer: null, saleAs: credit, rest: [waits] });
   // not while a sale is on its way: it would be waiting and sent

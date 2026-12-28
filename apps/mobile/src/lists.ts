@@ -28,7 +28,9 @@ export function useNextBegun(...form: unknown[]): () => boolean {
 
 /**
  * The sale being made: its lines, whom it is for and how it goes. `rest`: other sales still to be sent, each with its own
- * customer: what is left of one in two currencies (each currency goes on its own) once the next sale was begun.
+ * customer: what is left of one in two currencies (each currency goes on its own), or one another customer's was begun
+ * before. One comes back to the screen only when it is opened (takeUp), never by itself: whoever is choosing the next
+ * customer at that moment would give it to them.
  */
 export interface Sale { cart: CartLine[]; customer: Party | null; saleAs: SaleAs; rest?: Sale[] }
 export const NO_SALE: Sale = { cart: [], customer: null, saleAs: NEW_SALE };
@@ -43,8 +45,8 @@ const withRest = (sale: Sale, rest: readonly Sale[]): Sale => (rest.length ? { .
  * What the sale's screen holds once `gone` has been sent (a slow office answers long after): what was added and chosen
  * for the next sale stays. How that one goes stays as the screen showed it, also when it wasn't tapped again: a next
  * sale begun under "On credit" asks for its customer, and never turns into a cash sale by itself. `whole`: the lines as
- * they were when it was sent. Those in the other currency are still of the same sale: they keep its customer, and wait
- * apart when the next one was begun, never on that one's invoice.
+ * they were when it was sent. Those in the other currency are still of the same sale: they wait apart with its customer,
+ * never on the next one's invoice.
  */
 export function afterSale(now: Sale, gone: Sale, whole: readonly CartLine[] = gone.cart): Sale {
   const left = leftAfter(now.cart, gone.cart);
@@ -53,20 +55,25 @@ export function afterSale(now: Sale, gone: Sale, whole: readonly CartLine[] = go
   const waiting = now.rest ?? [];
   // (the same customer chosen anew is chosen for the next one)
   const begun = added.length > 0 || now.customer !== gone.customer;
-  if (still.length && !begun) return withRest({ cart: still, customer: gone.customer, saleAs: now.saleAs }, waiting);
-  if (!begun && waiting.length) return saleEmptied(now);
   return withRest(
     { cart: added, customer: unlessChosen(gone.customer, null)(now.customer), saleAs: begun ? now.saleAs : unlessChosen(gone.saleAs, NEW_SALE)(now.saleAs) },
     still.length ? [...waiting, { cart: still, customer: gone.customer, saleAs: gone.saleAs }] : waiting
   );
 }
 
-/** No line is left: the next sale begins with nothing of this one, or one that waited takes its place. */
-export const saleEmptied = ({ rest: [next, ...others] = [] }: Sale): Sale => (next ? withRest(next, others) : NO_SALE);
+/** No line is left: the next sale begins with nothing of this one. */
+export const saleEmptied = (now: Sale): Sale => withRest(NO_SALE, now.rest ?? []);
+
+/** "New sale" on a customer's page: what is on the screen for another customer waits, and isn't given to this one. */
+export const newSaleFor = (now: Sale, customer: Party): Sale => (now.cart.length && now.customer && now.customer.id !== customer.id
+  ? withRest({ cart: [], customer, saleAs: NEW_SALE }, [...(now.rest ?? []), { cart: now.cart, customer: now.customer, saleAs: now.saleAs }])
+  : { ...now, customer });
 
 /** One that waits is taken up; the one on the screen, when it has a line, waits instead. */
 export function takeUp(now: Sale, waiting: Sale): Sale {
-  const others = (now.rest ?? []).filter((s) => s !== waiting);
+  // (tapped twice: it is on the screen already)
+  if (!now.rest?.includes(waiting)) return now;
+  const others = now.rest.filter((s) => s !== waiting);
   return withRest(waiting, now.cart.length ? [...others, { cart: now.cart, customer: now.customer, saleAs: now.saleAs }] : others);
 }
 
@@ -91,6 +98,8 @@ export interface Lists {
   /** the sales that wait for their own sending, and one of them taken up (takeUp) */
   rest?: Sale[];
   takeUp(waiting: Sale): void;
+  /** "New sale" on a customer's page (newSaleFor); not while a sale is on its way */
+  newSaleFor(customer: Party): void;
   count: CountLine[];
   setCount: SetList<CountLine>;
   /** the warehouse picked for sales and counts (the first active one until the user picks) */
