@@ -6,6 +6,7 @@ import { useI18n, type I18n } from '../i18n.ts';
 import {
   realEstateApi, UNIT_KINDS, type ReProjectDetail, type ReProjectView, type ReSummary, type ReUnitInput, type ReUnitView, type UnitKind, type UnitStatus
 } from '../industry/real-estate-api.ts';
+import { ownSafe } from '../industry/quick-voucher.ts';
 import { go, href } from '../router.ts';
 import { UnitDeposits } from '../industry/RealEstateDeposits.tsx';
 import { PlanNote } from '../plan-note.tsx';
@@ -613,17 +614,17 @@ function ReleaseModal({ unit: u, onClose, onDone }: { unit: ReUnitView; onClose(
   );
 }
 
-function SellModal({ unit: u, project: p, onClose, onDone }: { unit: ReUnitView; project: ReProjectDetail; onClose(): void; onDone(): void }) {
+export function SellModal({ unit: u, project: p, onClose, onDone }: { unit: ReUnitView; project: ReProjectDetail; onClose(): void; onDone(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings } = useData();
+  const { accounts, settings } = useData();
   const customers = useCustomers();
   const guarantors = useLoad(() => api.guarantors().catch(() => [] as GuarantorView[]), []);
   const [partyId, setPartyId] = useState(u.party?.id ?? '');
   const [date, setDate] = useState(todayIso());
   const [price, setPrice] = useState<number | null>(u.price);
   const [payment, setPayment] = useState<'cash' | 'installments'>('cash');
-  const [cashAccount, setCashAccount] = useState(settings?.postingAccounts.cash ?? '');
+  const [cashAccount, setCashAccount] = useState(ownSafe(accounts, settings?.postingAccounts.cash));
   const [rate, setRate] = useState(settings ? String(rateFromX100(settings.defaultRateX100)) : '');
   const [down, setDown] = useState<number | null>(0);
   const [months, setMonths] = useState('24');
@@ -636,7 +637,7 @@ function SellModal({ unit: u, project: p, onClose, onDone }: { unit: ReUnitView;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  useEffect(() => { if (!cashAccount && settings) setCashAccount(settings.postingAccounts.cash); }, [settings, cashAccount]);
+  useEffect(() => { if (!cashAccount && settings && accounts.length) setCashAccount(ownSafe(accounts, settings.postingAccounts.cash)); }, [settings, accounts, cashAccount]);
   useEffect(() => { if (!rate && settings) setRate(String(rateFromX100(settings.defaultRateX100))); }, [settings, rate]);
 
   const monthsN = Number(toWesternDigits(months)) || 0;

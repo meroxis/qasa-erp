@@ -4,6 +4,7 @@ import { roundCash, todayIso } from '@qasa/core';
 import { buildApp } from './app.ts';
 import { openDatabase, type Db } from './db.ts';
 import { resetLoginThrottle, type Actor } from './auth.ts';
+import { loadAccounts } from './accounts.ts';
 import { removePin, resetDisplayTries, resetPinFailures, setPin } from './till-rules.ts';
 import { allowCardPaymentsForTests } from './pos.ts';
 
@@ -517,6 +518,46 @@ describe('the open-price item', () => {
     expect((await post(`/api/pos/shifts/${las.id}/sales`, { currency: 'IQD', discount: 0, notes: 'bag', lines: [line(5_000)] }, who.las!)).statusCode).toBe(201);
     const raz = await openShift(who.raz!, 'R');
     expect((await post(`/api/pos/shifts/${raz.id}/sales`, { currency: 'IQD', discount: 0, notes: 'bag', lines: [line(5_000)] }, who.raz!)).json()).toMatchObject({ details: [{ code: 'pos_misc_not_allowed' }] });
+    // two of them in one basket are two lines, each at its own amount
+    const two = await post(`/api/pos/shifts/${las.id}/sales`, { currency: 'IQD', discount: 0, notes: 'bag · ice', lines: [line(2_000), line(5_000)] }, who.las!);
+    expect(two.statusCode, two.body).toBe(201);
+    expect(two.json().invoice).toMatchObject({ total: 7_000, lines: [{ unitPrice: 2_000 }, { unitPrice: 5_000 }] });
+  });
+
+  it('a dollar sale of it is held to the most in dinars, at the rate of the sale (2.1)', async () => {
+    expect((await put('/api/pos/rules', { misc: { itemId: miscId, max: 10_000, users: null } })).statusCode).toBe(200);
+    const shift = await openShift();
+    const sell = (cents: number, rateX100 = 142_000, qtyMilli = 1000) =>
+      post(`/api/pos/shifts/${shift.id}/sales`, { currency: 'USD', rateX100, discount: 0, notes: 'bag', lines: [{ itemId: miscId, qtyMilli, unitPrice: cents }] });
+    // 5,000 dinars at 1,420 are $3.52; the 5,000 sent as cents by an older till would be 71,000 dinars
+    expect((await sell(352)).statusCode).toBe(201);
+    expect((await sell(5_000)).json()).toMatchObject({ details: [{ code: 'pos_misc_over_max' }] });
+    // 10,000 dinars at 1,450 are $6.896…: the $6.90 the till makes of them is 10,005 dinars, and still sold
+    const most = await sell(690, 145_000);
+    expect(most.statusCode, most.body).toBe(201);
+    expect((await sell(691, 145_000)).json()).toMatchObject({ details: [{ code: 'pos_misc_over_max' }] });
+    // the line's value, not one unit's: three times $3.52 are 14,995 dinars
+    expect((await sell(352, 142_000, 3000)).json()).toMatchObject({ details: [{ code: 'pos_misc_over_max' }] });
+  });
+
+  it('tells an admin who may sell it and where the rounding goes, so saving the card changes neither; a cashier is not told', async () => {
+    const who = await signIn({ las: ['pos'], raz: ['pos'] });
+    const lasId = (await get('/api/users', who.admin!)).json().find((u: { username: string }) => u.username === 'las').id;
+    const account = loadAccounts(db).find((a) => a.postable && a.code.startsWith('4'))!.code;
+    expect((await put('/api/pos/rules', { roundingAccount: account, misc: { itemId: miscId, max: 10_000, users: [lasId] } }, who.admin!)).statusCode).toBe(200);
+    const read = (await get('/api/pos/rules', who.admin!)).json();
+    expect(read).toMatchObject({ roundingAccount: account, misc: { users: [lasId] } });
+    // the card in Settings as it saves: every rule as it was read, one of them changed
+    const saved = await put('/api/pos/rules', {
+      rounding: { step: 250, mode: 'nearest' }, roundingAccount: read.roundingAccount, blindClose: read.blindClose, supervisor: read.supervisor,
+      misc: { itemId: read.misc.itemId, max: read.misc.max, users: read.misc.users }, display: read.display
+    }, who.admin!);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await get('/api/pos/rules', who.admin!)).json()).toMatchObject({ rounding: { step: 250 }, roundingAccount: account, misc: { users: [lasId] } });
+    expect((await get('/api/pos/rules', who.raz!)).json().misc.allowed).toBe(false);
+    const till = (await get('/api/pos/rules', who.las!)).json();
+    expect(till).not.toHaveProperty('roundingAccount');
+    expect(till.misc).not.toHaveProperty('users');
   });
 });
 
@@ -576,6 +617,20 @@ describe('gift vouchers', () => {
 });
 
 describe('the customer screen on another device', () => {
+  it('shows the basket when the company or an item has the longest name it may have', async () => {
+    const long = 'x'.repeat(200);
+    expect((await post('/api/items', { code: 'LONG', name: { ar: long, en: long, ku: long }, unit: 'piece', salePrice: 1_000, saleCurrency: 'IQD' })).statusCode).toBe(201);
+    const tillId = (await post('/api/pos/tills', { name: 'Front', cashAccountCode: '1811', warehouseId, customerDisplay: true })).json().id;
+    const { code } = (await post('/api/pos/display/code', { tillId })).json();
+    await post('/api/pos/shifts', { tillId, register: 'x', cashAccountCode: '1811', warehouseId, openingCash: 0 });
+    const state = { dir: 'ltr', lang: 'en', company: long, welcome: 'Welcome', totalLabel: 'Total', lines: [{ name: long, qty: '1', amount: '1,000' }], total: '1,000' };
+    const sent = await post('/api/pos/display/state', { tillId, state });
+    expect(sent.statusCode, sent.body).toBe(200);
+    const key = (await app.inject({ method: 'POST', url: '/api/pos/display/pair', payload: { code } })).json().key as string;
+    expect((await app.inject({ url: `/api/pos/display/feed?key=${key}` })).json().state).toEqual(state);
+    expect((await post('/api/pos/display/state', { tillId, state: { ...state, company: `${long}x` } })).statusCode).toBe(400);
+  });
+
   it('pairs with a code, reads only that till, and shuts out guessing', async () => {
     const tillRes = await post('/api/pos/tills', { name: 'Front', cashAccountCode: '1811', warehouseId, customerDisplay: true });
     const tillId = tillRes.json().id;

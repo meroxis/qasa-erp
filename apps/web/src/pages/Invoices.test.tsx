@@ -33,6 +33,8 @@ const fixture = vi.hoisted(() => ({
   // how many steps had been taken when it was asked
   askedAfter: [] as number[],
   parties: [] as object[],
+  // the accounts as the server sends them: for someone limited to a branch, without the safes of the others
+  accounts: [{ code: '1811', postable: true }],
   licencePolicy: 'off',
   rx: new Set<string>(),
   // a draft saved earlier, as the server gives it to the editor
@@ -104,7 +106,7 @@ vi.mock('../api.ts', () => ({
 vi.mock('../components.tsx', () => ({
   AccountCombo: 'AccountCombo', AmountInput: 'AmountInput', ErrorBox: 'ErrorBox', Icon: 'Icon', InvoiceStatusChip: 'InvoiceStatusChip',
   Modal: 'Modal', QtyInput: 'QtyInput', SearchCombo: 'SearchCombo', SplitButton: 'SplitButton',
-  useData: () => ({ settings: { companyName: fixture.item.name, defaultRateX100: 142000, postingAccounts: { cash: '1811' } }, reloadAccounts: async () => {}, permissions: fixture.permissions, userKey: 'name:Mer' }),
+  useData: () => ({ accounts: fixture.accounts, settings: { companyName: fixture.item.name, defaultRateX100: 142000, postingAccounts: { cash: '1811' } }, reloadAccounts: async () => {}, permissions: fixture.permissions, userKey: 'name:Mer' }),
   useLoad: (fn: () => unknown) => ({ data: fn(), reload: () => { fixture.reloads++; } }), usePageNav: () => {}, useLandHome: () => false,
   useToast: () => (m: string) => { fixture.toasts.push(m); }
 }));
@@ -145,7 +147,7 @@ beforeEach(() => {
   fixture.states = []; fixture.cursor = 0; fixture.first = true; fixture.effects = [];
   fixture.permissions = undefined; fixture.steps = []; fixture.kept = 0; fixture.forgotten = 0; fixture.toasts = []; fixture.reloads = 0;
   fixture.checked = []; fixture.askOnOpen = []; fixture.promptFor = []; fixture.waits = []; fixture.focused = [];
-  fixture.asked = []; fixture.askedAfter = []; fixture.answer = []; fixture.parties = []; fixture.licencePolicy = 'off'; fixture.rx = new Set();
+  fixture.asked = []; fixture.askedAfter = []; fixture.answer = []; fixture.parties = []; fixture.accounts = [{ code: '1811', postable: true }]; fixture.licencePolicy = 'off'; fixture.rx = new Set();
   vi.clearAllMocks();
 });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -651,6 +653,30 @@ describe('a bonus: goods given or received free with a line (2.1)', () => {
   });
 });
 
+describe('the safe a cash invoice starts with', () => {
+  const safeIn = (nodes: Node[]) => nodes.find((n) => n.type === 'AccountCombo')!.props.value;
+
+  it('is the company\'s own for someone who has it', () => {
+    open();
+    expect(safeIn(render())).toBe('1811');
+  });
+
+  it('is their branch\'s for someone who is not sent the company\'s, and is what the invoice is saved with', async () => {
+    fixture.accounts = [{ code: '18', postable: false }, { code: '1812', postable: true }, { code: '1831', postable: true }];
+    open();
+    expect(safeIn(render())).toBe('1812');
+    pickSample();
+    await invoke(saveButton().props.onRun, 'draft');
+    expect(api.createInvoice).toHaveBeenCalledWith(expect.objectContaining({ payment: 'cash', cashAccountCode: '1812' }));
+  });
+
+  it('waits for the accounts to arrive, instead of taking a safe that may not be theirs', () => {
+    fixture.accounts = [];
+    open();
+    expect(safeIn(render())).toBe('');
+  });
+});
+
 describe('the invoice\'s own page', () => {
   const line = (lineNo: number, extra: object) => ({ lineNo, itemId: 'sample', itemCode: 'I1', itemName: fixture.item.name, unit: 'piece', trackStock: true, qtyMilli: 10_000, unitPrice: 1_500, amount: 15_000, description: '', sourceLine: null, lineUnit: null, unitFactorMilli: null, unitQtyMilli: null, batchNo: null, expiry: null, batchId: null, returnedQtyMilli: 0, returnedAmount: 0, ...extra });
   const view = (extra: object = {}) => ({
@@ -711,6 +737,20 @@ describe('the invoice\'s own page', () => {
     expect(picks[0]!.props.value).toBe('');
     const options = flatten(picks[0]!.props.children).filter((n) => n.type === 'option');
     expect(options.map((o) => [o.props.value, text(o)])).toEqual([['', 'ex_backAuto'], ['a', 'A · 2 piece · ex_held'], ['b', 'B · 4 piece']]);
+  });
+
+  it('gives cash back from the safe the sale went into, or the person\'s own when that one is not theirs', () => {
+    const safe = (v: object) => {
+      leavePage();
+      const modal = page(v, true).find((n) => typeof n.type === 'function' && (n.type as { name: string }).name === 'ReturnModal')!;
+      fixture.cursor = 100;
+      return flatten((modal.type as (p: unknown) => unknown)(modal.props)).find((n) => n.type === 'AccountCombo')!.props.value;
+    };
+    const walkIn = { partyId: null, payment: 'cash', cashAccountCode: '1813' };
+    fixture.accounts = [{ code: '1811', postable: true }, { code: '1813', postable: true }];
+    expect(safe(view(walkIn))).toBe('1813');
+    fixture.accounts = [{ code: '1812', postable: true }];
+    expect(safe(view(walkIn))).toBe('1812');
   });
 
   it('asks about a draft\'s controlled medicines before posting it, and stops when the question is closed', async () => {

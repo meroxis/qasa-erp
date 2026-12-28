@@ -34,7 +34,7 @@ import { askForLines } from '../industry/controlled-ask.ts';
 import { askControlledOnOpen, RxTick, useControlledBefore, useControlledPrompt, usePharmacyOn, useRxItems } from '../industry/PharmacyPrompts.tsx';
 import { invoiceRows } from '../industry/bonus-api.ts';
 import { QuickVoucherButton } from '../industry/QuickVoucher.tsx';
-import { invoiceOpen } from '../industry/quick-voucher.ts';
+import { invoiceOpen, ownSafe } from '../industry/quick-voucher.ts';
 import { DocAmount } from '../Amount.tsx';
 import { ClothingGridButton, linesIn } from '../industry/ClothingTools.tsx';
 import { sendReturn } from '../industry/returns-api.ts';
@@ -192,7 +192,7 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
-  const { settings, reloadAccounts, permissions, userKey } = useData();
+  const { accounts, settings, reloadAccounts, permissions, userKey } = useData();
   const [kind, setKind] = useState<InvoiceKind>(initialKind ?? 'sale');
   const [savedId, setSavedId] = useState<string | undefined>(id);
   const [ready, setReady] = useState(!id);
@@ -245,10 +245,10 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
   const [lineCategory, setLineCategory] = useState('');
 
   useEffect(() => {
-    if (id) return;
-    if (!rateText && settings) setRateText(String(rateFromX100(settings.defaultRateX100)));
-    if (!cashAccount && settings) setCashAccount(settings.postingAccounts.cash);
-  }, [id, settings, rateText, cashAccount]);
+    if (!id && !rateText && settings) setRateText(String(rateFromX100(settings.defaultRateX100)));
+    // (a draft opened again keeps its own safe; one on credit has none)
+    if (ready && !cashAccount && settings && accounts.length) setCashAccount(ownSafe(accounts, settings.postingAccounts.cash));
+  }, [id, ready, settings, accounts, rateText, cashAccount]);
 
   useEffect(() => {
     if (!warehouseId && warehouses.data?.[0]) setWarehouseId(warehouses.data.find((w) => w.active)?.id ?? warehouses.data[0].id);
@@ -265,7 +265,7 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
       setCurrency(v.currency);
       setRateText(String(rateFromX100(v.currency === 'USD' ? v.rateX100 : settings?.defaultRateX100 ?? 142000)));
       setPayment(v.payment);
-      setCashAccount(v.cashAccountCode ?? settings?.postingAccounts.cash ?? '');
+      setCashAccount(v.cashAccountCode ?? '');
       // what was typed: the offers' part is worked out again (1.7)
       setDiscount((v.discount - (v.offerDiscount ?? 0)) || null);
       setNotes(v.notes);
@@ -1155,11 +1155,11 @@ function ReturnModal({ invoice: v, onClose }: { invoice: InvoiceView; onClose():
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
-  const { settings, reloadAccounts } = useData();
+  const { accounts, settings, reloadAccounts } = useData();
   const today = todayIso();
   const [date, setDate] = useState(today < v.date ? v.date : today);
   const [payment, setPayment] = useState<PaymentMode>(v.partyId ? 'credit' : 'cash');
-  const [cashAccount, setCashAccount] = useState(v.cashAccountCode ?? settings?.postingAccounts.cash ?? '');
+  const [cashAccount, setCashAccount] = useState(ownSafe(accounts, v.cashAccountCode ?? settings?.postingAccounts.cash));
   const [notes, setNotes] = useState('');
   const [qty, setQty] = useState<Record<number, number | null>>({});
   // lines sold in another unit: typed in the base unit instead (single tablets of a box)

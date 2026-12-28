@@ -66,7 +66,7 @@ export const CATALOG_TEXT = {
   md_fCategory: ['التصنيف', 'Category', 'پۆل'],
   md_fSubcategory: ['التصنيف الفرعي', 'Subcategory', 'پۆلی لاوەکی'],
   md_fBrand: ['الماركة', 'Brand', 'براند'],
-  md_fPurchasePrice: ['سعر الشراء', 'Purchase price', 'نرخی کڕین'],
+  md_fPurchasePrice: ['سعر الشراء (بعملة الصف)', 'Purchase price (in the row’s currency)', 'نرخی کڕین (بە دراوی ڕیزەکە)'],
   md_fOpeningQty: ['كمية أول المدة', 'Opening quantity', 'بڕی سەرەتای کۆگا'],
   err_md_subcategory_without_category: ['الصف {n}: تصنيف فرعي بلا تصنيف رئيسي.', 'Row {n}: a subcategory without its category.', 'ڕیزی {n}: پۆلی لاوەکی بێ پۆلی سەرەکی.'],
   err_md_item_has_moves: [

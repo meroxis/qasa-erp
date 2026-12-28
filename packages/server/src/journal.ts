@@ -27,7 +27,7 @@ import { audit } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
 import { loadAccounts } from './accounts.ts';
 import { isPeriodLocked, readSetting, writeSetting } from './settings.ts';
-import { entryInBranchSql } from './branches.ts';
+import { entryInBranchSql, visibleEntrySql } from './branches.ts';
 import { foldedLike, likeFolded } from './search-sql.ts';
 
 interface EntryRow {
@@ -777,6 +777,8 @@ export interface EntryFilters {
   limit?: number | undefined;
   /** 1.4: only the receipt and payment vouchers this user prepared (someone who does not keep the books: cost-view.ts) */
   ownVouchersOf?: string | undefined;
+  /** a user limited to branches: the entries they may see only (null: every entry) */
+  branch?: { warehouses: readonly string[]; accounts: readonly string[] } | null | undefined;
 }
 
 /** Whether this is a receipt or payment voucher this user prepared (and nobody else has prepared again since). */
@@ -812,6 +814,11 @@ export function listEntries(db: Db, f: EntryFilters = {}): EntrySummary[] {
     where.push(`(${foldedLike('e.description')} OR ${foldedLike("IFNULL(e.party, '')")} OR ${foldedLike("IFNULL(e.number, '')")})`);
     const like = likeFolded(f.q);
     params.push(like, like, like);
+  }
+  if (f.branch) {
+    const [visible, p] = visibleEntrySql('e', f.branch);
+    where.push(visible);
+    params.push(...p);
   }
   const sql = `SELECT e.*, (SELECT SUM(debit) FROM entry_lines WHERE entry_id = e.id) AS total,
                       (SELECT SUM(base_debit) FROM entry_lines WHERE entry_id = e.id) AS base_total, ${APPROVAL_COLUMNS},

@@ -74,7 +74,7 @@ describe('text stays inside its box', () => {
     const rules = read('./pos/TillRulesSettings.tsx');
     expect(rules).toContain('data-setting="pos-rules">\n      <div className="setting with-form">');
     expect(rules).toContain('data-setting="pos-screen">\n      <div className="setting with-form">');
-    const card = rules.slice(rules.indexOf('\nfunction RulesCard('), rules.indexOf('\nfunction ', rules.indexOf('\nfunction RulesCard(') + 1));
+    const card = rules.slice(rules.indexOf('\nexport function RulesCard('), rules.indexOf('\nfunction ', rules.indexOf('\nexport function RulesCard(') + 1));
     expect(card.split('<fieldset')).toHaveLength(5);
     expect(rules.split('<fieldset')).toHaveLength(5);
   });

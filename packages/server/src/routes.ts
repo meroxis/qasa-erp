@@ -342,7 +342,7 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
     'POST /api/invoices/:id/cancel': (req) => invoicePermission(kindOf(idOf(req))),
     'POST /api/invoices/:id/returns': (req) => invoicePermission(kindOf(idOf(req))),
     'POST /api/stock-docs': 'stock', 'PUT /api/stock-docs/:id': 'stock', 'DELETE /api/stock-docs/:id': 'stock',
-    'POST /api/stock-docs/:id/post': 'stock', 'POST /api/stock-docs/:id/cancel': 'stock',
+    'POST /api/stock-docs/:id/post': 'stock', 'POST /api/stock-docs/:id/cancel': 'stock', 'GET /api/warehouses/destinations': 'stock',
     'GET /api/audit': 'admin', 'GET /api/users': 'admin', 'GET /api/auth/recovery-code': 'admin', 'GET /api/auth/hello-reset': 'admin'
   };
   for (const extension of [...BUILT_IN_FEATURES, ...(options.extensions ?? [])]) Object.assign(RULES, extension.rules ?? {});
@@ -478,7 +478,7 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
   // 1.4: someone who does not keep the books reads the vouchers they prepared themselves, and no other entry (cost-view.ts)
   app.get('/api/entries', async (req) => {
     const mine = ownVouchersOnly(actorOf(req));
-    return listEntries(db, { ...parse(entryFilters, req.query), ...(mine ? { ownVouchersOf: mine } : {}) });
+    return listEntries(db, { ...parse(entryFilters, req.query), ...(mine ? { ownVouchersOf: mine } : {}), branch: branchOfUser(req) });
   });
   app.get('/api/entries/:id', async (req) => {
     const { id } = parse(z.object({ id: z.string() }), req.params);
@@ -588,6 +588,9 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
   // warehouses, items & stock
   const warehousesOfUser = (req: ApiRequest) => branchOfUser(req)?.warehouses ?? null;
   app.get('/api/warehouses', async () => listWarehouses(db));
+  // 2.1: where a transfer may go: any active warehouse, also for a user limited to branches, whose own list above has
+  // only theirs (branches.ts checkBranchRequest). By name alone: no stock account and no value
+  app.get('/api/warehouses/destinations', async () => listWarehouses(db).filter((w) => w.active).map(({ id, code, name }) => ({ id, code, name })));
   app.post('/api/warehouses', async (req, reply) => {
     const body = parse(z.object({ code: z.string().max(12), name: names }), req.body);
     return reply.status(201).send(createWarehouse(db, body, userOf(req)));
@@ -665,7 +668,7 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
       kind: z.enum(['sale', 'purchase', 'sale_return', 'purchase_return']).optional(), status: z.enum(['draft', 'posted', 'cancelled']).optional(),
       partyId: z.string().max(64).optional(), from: isoDate.optional(), to: isoDate.optional(), q: z.string().max(100).optional()
     }), req.query);
-    return listInvoices(db, q);
+    return listInvoices(db, { ...q, warehouses: warehousesOfUser(req) });
   });
   app.get('/api/invoices/:id', async (req) => getInvoice(db, parse(idParam, req.params).id, branchOfUser(req)));
   app.post('/api/invoices', async (req, reply) => {
@@ -726,7 +729,7 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
   // stock documents: opening stock and transfers between warehouses
   app.get('/api/stock-docs', async (req) => {
     const q = parse(z.object({ kind: z.enum(['opening', 'transfer']).optional(), status: z.enum(['draft', 'posted', 'cancelled']).optional() }), req.query);
-    return listStockDocs(db, q);
+    return listStockDocs(db, { ...q, warehouses: warehousesOfUser(req) });
   });
   app.get('/api/stock-docs/:id', async (req) => getStockDoc(db, parse(idParam, req.params).id));
   app.post('/api/stock-docs', async (req, reply) => {

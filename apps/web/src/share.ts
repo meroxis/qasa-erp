@@ -21,7 +21,7 @@ export function whatsappNumber(phone: string | null | undefined): string | null 
   // an Iraqi number that is no mobile (a landline): WhatsApp has none
   if (d.startsWith('964')) return null;
   // another country's number written in full
-  if (/^[1-9]\d{9,14}$/.test(d) && phone.trim().startsWith('+')) return d;
+  if (/^[1-9]\d{9,14}$/.test(d) && western.replace(/[^\d+]/g, '').startsWith('+')) return d;
   return null;
 }
 

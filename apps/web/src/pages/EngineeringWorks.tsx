@@ -3,6 +3,7 @@ import { amountInWords, lineAmount, rateFromX100, todayIso, toBase, toWesternDig
 import { api, ApiError } from '../api.ts';
 import { EmptyState, AccountCombo, AmountInput, ErrorBox, Icon, Modal, QtyInput, SearchCombo, useData, useLoad, useMay, usePageNav, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
+import { ownSafe } from '../industry/quick-voucher.ts';
 import { ReceiptApproval, receiptDoneText, type ApprovalOf } from '../industry/ReceiptApproval.tsx';
 import {
   COST_CATEGORIES, JOB_CATEGORIES, JOB_FLOW, LINE_UNITS, worksApi, type CostCategory, type JobCategory, type JobFilter, type JobInput, type JobLineInput,
@@ -642,13 +643,13 @@ function useRate(): [string, (v: string) => void, () => number] {
   return [rate, setRate, () => Math.round(Number(toWesternDigits(rate).replace(/,/g, '')) * 100)];
 }
 
-function DepositModal({ job: j, onClose, onDone }: { job: JobView; onClose(): void; onDone(receipt: (ApprovalOf & { number: string | null }) | undefined): void }) {
+export function DepositModal({ job: j, onClose, onDone }: { job: JobView; onClose(): void; onDone(receipt: (ApprovalOf & { number: string | null }) | undefined): void }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings } = useData();
+  const { accounts, settings } = useData();
   const [date, setDate] = useState(todayIso());
   const [amount, setAmount] = useState<number | null>(null);
-  const [cashAccount, setCashAccount] = useState(settings?.postingAccounts.cash ?? '');
+  const [cashAccount, setCashAccount] = useState(ownSafe(accounts, settings?.postingAccounts.cash));
   const [rate, setRate, rateX100] = useRate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -685,6 +686,10 @@ function DepositModal({ job: j, onClose, onDone }: { job: JobView; onClose(): vo
   );
 }
 
+/** The documents loaded, and after them those a search found that are not among them. */
+export const withFound = (docs: readonly LinkableDocView[], found: readonly LinkableDocView[]): LinkableDocView[] =>
+  [...docs, ...found.filter((d) => !docs.some((x) => x.id === d.id))];
+
 function CostModal({ job: j, onClose, onDone }: { job: JobView; onClose(): void; onDone(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -695,13 +700,27 @@ function CostModal({ job: j, onClose, onDone }: { job: JobView; onClose(): void;
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // the server gives the newest 200: what is typed is looked for there too, and what it finds is added to the list
+  // (never in its place, or the box would lose the document just picked)
   const docs = useLoad(() => worksApi.linkable(kind), [kind]);
+  const [typed, setTyped] = useState('');
+  const [found, setFound] = useState<LinkableDocView[]>([]);
+  useEffect(() => {
+    const q = typed.trim().slice(0, 100);
+    if (!q) return;
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      worksApi.linkable(kind, q).then((more) => { if (alive) setFound((had) => withFound(had, more)); }, (e: unknown) => { if (alive) setError(e); });
+    }, 250);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [typed, kind]);
+  const all = withFound(docs.data ?? [], found.filter((d) => d.kind === kind));
   const linked = new Set((j.costLines ?? []).map((c) => c.document.id));
-  const options: PickOption[] = (docs.data ?? []).filter((d) => !linked.has(d.id)).map((d: LinkableDocView) => ({
+  const options: PickOption[] = all.filter((d) => !linked.has(d.id)).map((d: LinkableDocView) => ({
     id: d.id, code: d.number ?? '', label: [d.party, d.description].filter(Boolean).join(' — ') || i18n.date(d.date),
     hint: i18n.money(d.free, 'IQD'), search: d.date
   }));
-  const picked = docs.data?.find((d) => d.id === docId);
+  const picked = all.find((d) => d.id === docId);
 
   async function submit() {
     setBusy(true);
@@ -722,12 +741,12 @@ function CostModal({ job: j, onClose, onDone }: { job: JobView; onClose(): void;
       <div className="stack">
         <p className="muted small" style={{ margin: 0 }}>{t('ew_costsHelp')}</p>
         <div className="track" role="group" aria-label={t('ew_chooseDoc')}>
-          <button type="button" aria-pressed={kind === 'invoice'} onClick={() => { setKind('invoice'); setDocId(''); setCategory('materials'); }}>{t('ew_doc_invoice')}</button>
-          <button type="button" aria-pressed={kind === 'entry'} onClick={() => { setKind('entry'); setDocId(''); setCategory('labour'); }}>{t('ew_doc_entry')}</button>
+          <button type="button" aria-pressed={kind === 'invoice'} onClick={() => { setKind('invoice'); setDocId(''); setTyped(''); setCategory('materials'); }}>{t('ew_doc_invoice')}</button>
+          <button type="button" aria-pressed={kind === 'entry'} onClick={() => { setKind('entry'); setDocId(''); setTyped(''); setCategory('labour'); }}>{t('ew_doc_entry')}</button>
         </div>
         <div className="field">
           <span>{t('ew_chooseDoc')}</span>
-          <SearchCombo value={docId} options={options} onChange={setDocId} placeholder={t('ew_chooseDoc')} ariaLabel={t('ew_chooseDoc')} />
+          <SearchCombo value={docId} options={options} onChange={setDocId} onQuery={setTyped} placeholder={t('ew_chooseDoc')} ariaLabel={t('ew_chooseDoc')} />
           {docs.data && options.length === 0 && <span className="small muted">{t('ew_noDocs')}</span>}
           {picked && <span className="small muted num">{t('ew_free', { a: i18n.money(picked.free, 'IQD') })}</span>}
         </div>
@@ -740,7 +759,7 @@ function CostModal({ job: j, onClose, onDone }: { job: JobView; onClose(): void;
           <label className="field"><span>{t('ew_amountIqd')}</span><AmountInput value={amount} currency="IQD" onChange={setAmount} ariaLabel={t('ew_amountIqd')} /><span className="small muted">{t('ew_amountAll')}</span></label>
         </div>
         <label className="field"><span>{t('notes')}</span><input className="input" maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-        <ErrorBox error={error} />
+        <ErrorBox error={docs.error ?? error} />
         <div className="row">
           <button type="button" className="btn primary" disabled={busy || !docId} onClick={() => void submit()}><Icon name="check" size={16} />{t('ew_addCost')}</button>
           <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>

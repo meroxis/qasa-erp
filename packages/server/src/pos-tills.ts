@@ -184,6 +184,8 @@ export interface TillSummaryRow {
   difference: Money;
   /** drawer openings with no sale */
   noSale: number;
+  /** the sums are left out (0): this user closes blind */
+  blind?: true;
 }
 
 /**
@@ -202,7 +204,7 @@ export function tillSummary(db: Db, from: string, to: string, actor: Actor | nul
     // someone who closes blind reads their tills' shifts without what tells the cash expected (till-settings.ts)
     const s = blind ? blindShift(getShift(db, r.id, actor)) : getShift(db, r.id, actor);
     const key = r.till_id ?? `name:${r.register.trim().toLowerCase()}`;
-    const row = out.get(key) ?? { tillId: r.till_id, register: s.register, shifts: 0, sales: { IQD: 0, USD: 0 }, count: 0, methods: {}, difference: { IQD: 0, USD: 0 }, noSale: 0 };
+    const row = out.get(key) ?? { tillId: r.till_id, register: s.register, shifts: 0, sales: { IQD: 0, USD: 0 }, count: 0, methods: {}, difference: { IQD: 0, USD: 0 }, noSale: 0, ...(blind ? { blind: true as const } : {}) };
     row.shifts++;
     row.sales.IQD += s.sales.IQD;
     row.sales.USD += s.sales.USD;

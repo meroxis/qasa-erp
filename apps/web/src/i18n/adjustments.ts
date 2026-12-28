@@ -78,7 +78,11 @@ export const ADJ_TEXT = {
   adj_onlyDiff: ['الفروقات فقط', 'Differences only', 'تەنها جیاوازی'],
   adj_full: ['جرد كامل: المواد غير المعدودة تُعتبر صفراً', 'Full count: items not counted are taken as zero', 'جەردی تەواو: کاڵای نەژمێردراو بە سفر دادەنرێت'],
   adj_paste: ['لصق أو استيراد', 'Paste or import', 'لکاندن یان هاوردە'],
-  adj_pasteHelp: ['سطر لكل مادة: الرمز أو الباركود، ثم الكمية (مثل: PIPE-1, 12).', 'One line per item: code or barcode, then quantity (e.g. PIPE-1, 12).', 'هەر کاڵایەک یەک دێڕ: کۆد یان بارکۆد، پاشان بڕ (وەک: PIPE-1, 12).'],
+  adj_pasteHelp: [
+    'سطر لكل مادة: الرمز أو الباركود، ثم الكمية (مثل: PIPE-1, 12). أو ورقة الجرد التي نزّلتها بعد تعبئتها: ما تتركه فارغاً فيها يبقى غير معدود.',
+    'One line per item: code or barcode, then quantity (e.g. PIPE-1, 12). Or the count sheet you downloaded, filled in: what you leave empty stays not counted.',
+    'هەر کاڵایەک یەک دێڕ: کۆد یان بارکۆد، پاشان بڕ (وەک: PIPE-1, 12). یان ئەو پەڕەی جەردەی داتگرتووە، دوای پڕکردنەوەی: ئەوەی بە بەتاڵی بەجێی دەهێڵیت، نەژمێردراو دەمێنێتەوە.'
+  ],
   adj_importCsv: ['استيراد ملف CSV', 'Import a CSV file', 'هاوردەکردنی فایلی CSV'],
   adj_apply: ['تطبيق', 'Apply', 'جێبەجێکردن'],
   adj_badRow: ['السطر {n} غير مفهوم.', 'Line {n} could not be read.', 'دێڕی {n} نەخوێندرایەوە.'],

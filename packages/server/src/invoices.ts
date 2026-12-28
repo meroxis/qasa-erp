@@ -34,7 +34,7 @@ import { assertValid, insertEntry, nextNumber, reverseEntryInternal } from './jo
 import { getParty } from './parties.ts';
 import { addStockMove, stockOf } from './items.ts';
 import { getPostingAccounts, isPeriodLocked, readSetting } from './settings.ts';
-import { entryInBranchSql } from './branches.ts';
+import { entryInBranchSql, inWarehousesSql } from './branches.ts';
 import { postedRevaluations } from './fx.ts';
 import { cancelLoyalty, invoiceLoyalty, planRedemption, recordSaleLoyalty, type InvoiceLoyaltyView } from './loyalty.ts';
 import { resolveLines } from './item-units.ts';
@@ -197,6 +197,8 @@ export interface InvoiceView extends InvoiceSummary {
   settlement: InvoiceSettlement | null;
   /** 1.4: a till's cash sale: the cash handed over and the change given back (only when it was typed at the till) */
   tender?: { paid: number; change: number };
+  /** 2.1: a till's sale: what its dinar rounding put on the cash (below 0: took off it) and what gift vouchers paid (only with either) */
+  tillPaid?: { rounding: number; vouchers: number };
   /** 1.7: the part of `discount` that offers gave (the rest is the discount typed), and the offers themselves */
   offerDiscount: number;
   offers: InvoiceOfferView[];
@@ -355,6 +357,7 @@ export function getInvoice(db: Db, id: string, branch: ReaderBranch = null): Inv
     loyalty: r.status === 'posted' && (r.kind === 'sale' || r.kind === 'sale_return') ? invoiceLoyalty(db, id, r.party_id) : null,
     settlement: invoiceSettlement(db, r, branch),
     ...tenderOf(db, r),
+    ...tillPaidOf(db, r),
     ...offlineRefOf(db, id),
     offerDiscount: Number(r.offer_discount ?? 0),
     offers
@@ -530,6 +533,14 @@ function tenderOf(db: Db, r: Pick<InvoiceRow, 'id' | 'kind' | 'payment' | 'total
   return due > 0 && paid > due ? { tender: { paid, change: paid - due } } : {};
 }
 
+/** What a till's sale rounded its cash by and what gift vouchers paid of it: { tillPaid }, or nothing. */
+function tillPaidOf(db: Db, r: Pick<InvoiceRow, 'id' | 'kind'>): { tillPaid?: { rounding: number; vouchers: number } } {
+  if (r.kind !== 'sale') return {};
+  const row = db.prepare('SELECT rounding, voucher_paid FROM pos_sales WHERE invoice_id = ?').get(r.id) as { rounding: number | null; voucher_paid: number | null } | undefined;
+  const paid = { rounding: Number(row?.rounding ?? 0), vouchers: Number(row?.voucher_paid ?? 0) };
+  return paid.rounding || paid.vouchers ? { tillPaid: paid } : {};
+}
+
 /** A till's sale made offline keeps the reference on its receipt (pos.ts): { offlineRef }, or nothing. */
 function offlineRefOf(db: Db, invoiceId: string): { offlineRef?: string } {
   const row = db.prepare('SELECT reference FROM pos_offline_sales WHERE invoice_id = ?').get(invoiceId) as { reference: string } | undefined;
@@ -555,6 +566,8 @@ export interface InvoiceFilters {
   to?: string | undefined;
   q?: string | undefined;
   limit?: number | undefined;
+  /** a user limited to branches: their warehouses' invoices only (null: every warehouse) */
+  warehouses?: readonly string[] | null | undefined;
 }
 
 export function listInvoices(db: Db, f: InvoiceFilters = {}): InvoiceSummary[] {
@@ -565,6 +578,7 @@ export function listInvoices(db: Db, f: InvoiceFilters = {}): InvoiceSummary[] {
   if (f.partyId) { where.push('v.party_id = ?'); params.push(f.partyId); }
   if (f.from) { where.push('v.date >= ?'); params.push(f.from); }
   if (f.to) { where.push('v.date <= ?'); params.push(f.to); }
+  if (f.warehouses) { where.push(inWarehousesSql('v.warehouse_id', f.warehouses)); params.push(...f.warehouses); }
   const limit = f.limit ?? 500;
   const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const order = 'ORDER BY v.date DESC, v.created_at DESC';

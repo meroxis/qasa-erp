@@ -19,7 +19,7 @@ import { controlledAtPostSchema, type ControlledAtPost } from './medicine-rules.
 import { loyaltyPaidFor, planRedemption } from './loyalty.ts';
 import { readSetting, writeSetting } from './settings.ts';
 import { seesBooks, signInRequired, type Actor } from './auth.ts';
-import { scopeOf, userBranchLists } from './branches.ts';
+import { inWarehousesSql, scopeOf, userBranchLists } from './branches.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 import { onceOnly } from './idempotency.ts';
 
@@ -661,15 +661,21 @@ function readsShift(db: Db, row: ShiftRow, actor: Actor | null): boolean {
 /**
  * The shifts, newest first. A closed shift here comes without its other cash (`cashMoves`): what it expected is kept
  * from its closing, and looking the documents up again for a hundred closed shifts is work no list shows. The shift
- * itself (getShift, its X/Z report, the day close) has them.
+ * itself (getShift, its X/Z report, the day close) has them. `branch`: a user limited to branches gets the shifts of
+ * their warehouses and safes only.
  */
-export function listShifts(db: Db, f: { status?: 'open' | 'closed' | undefined; limit?: number | undefined } = {},
-  actor: Actor | null = null): ShiftListView[] {
+export function listShifts(db: Db, f: {
+  status?: 'open' | 'closed' | undefined; limit?: number | undefined; branch?: { warehouses: readonly string[]; accounts: readonly string[] } | null | undefined
+} = {}, actor: Actor | null = null): ShiftListView[] {
   const limit = f.limit ?? 100;
   const ownOnly = !!actor && !seesBooks(actor);
+  const where: string[] = [];
+  const params: string[] = [];
+  if (f.status) { where.push('status = ?'); params.push(f.status); }
+  if (f.branch) { where.push(inWarehousesSql('warehouse_id', f.branch.warehouses), inWarehousesSql('cash_account', f.branch.accounts)); params.push(...f.branch.warehouses, ...f.branch.accounts); }
   // someone who reads only their own shifts gets up to `limit` of theirs, not of everyone's
-  const rows = (db.prepare(`SELECT * FROM pos_shifts ${f.status ? 'WHERE status = ?' : ''} ORDER BY opened_at DESC${ownOnly ? '' : ' LIMIT ?'}`)
-    .all(...(f.status ? [f.status] : []), ...(ownOnly ? [] : [limit])) as unknown as ShiftRow[])
+  const rows = (db.prepare(`SELECT * FROM pos_shifts ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY opened_at DESC${ownOnly ? '' : ' LIMIT ?'}`)
+    .all(...params, ...(ownOnly ? [] : [limit])) as unknown as ShiftRow[])
     .filter((r) => !ownOnly || readsShift(db, r, actor));
   return rows.slice(0, limit).map((r) => shiftViewOf(db, r, actor, false));
 }
@@ -877,8 +883,14 @@ export function sell(db: Db, shiftId: string, input: SaleInput, actor: Actor, op
   if (vouchers.length && input.currency !== 'IQD') errors.push({ code: 'gv_dinar_only' });
   const misc = rules.misc.itemId ? input.lines.filter((l) => l.itemId === rules.misc.itemId) : [];
   if (misc.length) {
+    // the most is in dinars: a dollar line is worth its cents at the sale's rate. The till turned the dinars typed into
+    // whole cents, so half a cent a unit is let go: an amount at the very maximum may come out a little above it
+    const worth = (l: (typeof misc)[number]) => {
+      const qty = l.unitQtyMilli ?? l.qtyMilli ?? 1000;
+      return input.currency === 'IQD' ? Math.round((qty * l.unitPrice) / 1000) : (qty * (l.unitPrice - 0.5) * (input.rateX100 ?? 0)) / 1e7;
+    };
     if (!maySellMisc(rules.misc, actor)) errors.push({ code: 'pos_misc_not_allowed' });
-    else if (misc.some((l) => Math.round(((l.unitQtyMilli ?? l.qtyMilli ?? 1000) * l.unitPrice) / 1000) > rules.misc.max)) errors.push({ code: 'pos_misc_over_max' });
+    else if (misc.some((l) => worth(l) > rules.misc.max)) errors.push({ code: 'pos_misc_over_max' });
     if (!input.notes?.trim()) errors.push({ code: 'pos_misc_note_required' });
   }
   if (errors.length) throw invalid(errors);
@@ -1186,8 +1198,8 @@ export const posApi: ApiExtension = {
       {
         method: 'GET', path: '/api/pos/shifts',
         handler: async (req) => {
-          const f = parse(z.object({ status: z.enum(['open', 'closed']).optional(), limit: z.coerce.number().int().min(1).max(500).optional() }), req.query);
           const who = actor(req);
+          const f = { ...parse(z.object({ status: z.enum(['open', 'closed']).optional(), limit: z.coerce.number().int().min(1).max(500).optional() }), req.query), branch: userBranchLists(db, who) };
           // 2.0: a cashier who closes blind never reads the cash expected (till-settings.ts)
           return closesBlind(db, who) ? listShifts(db, f, who).map(blindShift) : listShifts(db, f, who);
         }

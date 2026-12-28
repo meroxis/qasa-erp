@@ -512,7 +512,7 @@ export function comboRows(options: readonly PickOption[], query: string, opts: {
   return q && found.length === 0 ? [add] : [...rows, add];
 }
 
-export function SearchCombo({ value, options, onChange, placeholder, ariaLabel, invalid, emptyLabel, add, inputRef }: {
+export function SearchCombo({ value, options, onChange, placeholder, ariaLabel, invalid, emptyLabel, add, inputRef, onQuery }: {
   value: string;
   options: PickOption[];
   onChange(id: string): void;
@@ -525,6 +525,8 @@ export function SearchCombo({ value, options, onChange, placeholder, ariaLabel, 
   add?: ComboAdd | undefined;
   /** The box itself, for a page that puts the cursor in it. */
   inputRef?: RefObject<HTMLInputElement | null> | undefined;
+  /** What is being typed, for a page whose options are only the newest: it looks for older ones and adds them. */
+  onQuery?: ((typed: string) => void) | undefined;
 }) {
   const i18n = useI18n();
   const listId = useId();
@@ -564,7 +566,7 @@ export function SearchCombo({ value, options, onChange, placeholder, ariaLabel, 
         value={open ? query : selected ? `${selected.code} — ${selected.label}` : ''}
         onFocus={() => { setOpen(true); setQuery(''); setActive(0); }}
         onBlur={() => window.setTimeout(() => setOpen(false), 150)}
-        onChange={(e) => { setQuery(e.target.value); setActive(0); setOpen(true); }}
+        onChange={(e) => { setQuery(e.target.value); setActive(0); setOpen(true); onQuery?.(e.target.value); }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, matches.length - 1)); }
           // with an "add" row at the end, Up from the first row reaches it

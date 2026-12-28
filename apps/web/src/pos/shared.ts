@@ -1,11 +1,12 @@
-import { todayIso } from '@qasa/core';
+import { todayIso, type CurrencyCode } from '@qasa/core';
 import { isNetworkError, type ItemView } from '../api.ts';
 import type { I18n } from '../i18n.ts';
 import { posApi, type Money2 } from '../industry/pos-api.ts';
 import { thisTill } from '../industry/till.ts';
 import { outboxClient, outboxWho, whoKey } from '../industry/outbox.ts';
 import { rememberTill, tillCache } from '../industry/offline-till.ts';
-import type { LineUnit } from '../industry/units.ts';
+import { salePriceFor, type LineUnit } from '../industry/units.ts';
+import { priceIn } from '../pages/pos-logic.ts';
 
 /**
  * What the till's parts share (2.0: the till is split into the files of this folder; pages/Pos.tsx is the page).
@@ -18,10 +19,22 @@ export const remember = (v: string) => { try { localStorage.setItem(REGISTER_KEY
 /**
  * qtyMilli: in the line's unit (null: the item's base unit); unitPrice: per that unit. batchId: the batch picked by
  * hand ('' automatic); rxSeen: a pharmacy's "prescription seen" tick (a reminder; 2.1: for a controlled medicine it
- * starts the tick of the question before the sale, and that one is sent and kept in the register).
+ * starts the tick of the question before the sale, and that one is sent and kept in the register). openNo: a line of
+ * the open-price item, by a number of its own (two amounts in one basket are two lines); note: what was sold on it;
+ * dinars: the amount typed for it, which is in dinars whatever the sale is in (its unitPrice is made from it).
  */
-export interface CartLine { item: ItemView; qtyMilli: number; unitPrice: number; unit: LineUnit; batchId?: string; rxSeen?: boolean }
-export const lineKey = (l: Pick<CartLine, 'item' | 'unit'>) => `${l.item.id}|${l.unit ?? ''}`;
+export interface CartLine { item: ItemView; qtyMilli: number; unitPrice: number; unit: LineUnit; batchId?: string; rxSeen?: boolean; openNo?: number; note?: string; dinars?: number }
+export const lineKey = (l: Pick<CartLine, 'item' | 'unit' | 'openNo'>) => `${l.item.id}|${l.unit ?? ''}${l.openNo ? `|${l.openNo}` : ''}`;
+
+/** A line put in the basket: more of the one with its key (the same item and unit), else a line of its own at the end. */
+export function addToCart(cart: readonly CartLine[], line: CartLine): CartLine[] {
+  const key = lineKey(line);
+  return cart.some((l) => lineKey(l) === key) ? cart.map((l) => (lineKey(l) === key ? { ...l, qtyMilli: l.qtyMilli + line.qtyMilli } : l)) : [...cart, line];
+}
+
+/** What the open-price lines are, as the sale's notes say it (the server takes 500 letters). */
+export const openNotes = (cart: readonly CartLine[], name: (l: CartLine) => string): string =>
+  cart.flatMap((l) => (l.note ? [`${name(l)}: ${l.note}`] : [])).join(' · ').slice(0, 500);
 
 /** How much of each item the basket has, by item: in the unit it is sold in when every line of it has the same one, else in its base unit. */
 export function cartCounts(cart: readonly CartLine[], base: (l: CartLine) => number): Map<string, number> {
@@ -37,6 +50,24 @@ export function cartCounts(cart: readonly CartLine[], base: (l: CartLine) => num
 }
 
 export const lineTotal = (l: CartLine) => Math.round((l.qtyMilli * l.unitPrice) / 1000);
+
+/** An item's list price per the line's unit, in this currency at this rate: the unit's own price when it has one. */
+export function listPriceIn(item: ItemView, unit: LineUnit, currency: CurrencyCode, rateX100: number): number {
+  const own = unit ? item.units.find((u) => u.unit === unit)?.salePrice ?? null : null;
+  return salePriceFor(item, unit, priceIn(item, currency, rateX100), { own: own !== null ? priceIn({ salePrice: own, saleCurrency: item.saleCurrency }, currency, rateX100) : null });
+}
+
+/**
+ * A line's price in dinars, for what is in dinars whatever the till is on (a delivery order). On dollars: the dinars
+ * typed for it or its list price in them, not its cents turned back (a dinar or two off); a price changed by hand is
+ * what its cents are worth.
+ */
+export function dinarPriceOf(l: CartLine, currency: CurrencyCode, rateX100: number): number {
+  if (currency === 'IQD') return l.unitPrice;
+  const listed = l.dinars ?? listPriceIn(l.item, l.unit, 'IQD', rateX100);
+  const asSold = l.dinars !== undefined ? priceIn({ salePrice: l.dinars, saleCurrency: 'IQD' }, currency, rateX100) : listPriceIn(l.item, l.unit, currency, rateX100);
+  return asSold === l.unitPrice ? listed : priceIn({ salePrice: l.unitPrice, saleCurrency: currency }, 'IQD', rateX100);
+}
 
 /**
  * 2.1: the basket as the question about controlled medicines reads it (PharmacyPrompts useControlledBefore). A line's

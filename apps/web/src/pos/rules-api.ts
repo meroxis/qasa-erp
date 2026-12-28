@@ -40,7 +40,10 @@ export interface TillRulesView {
   rounding: CashRounding;
   blindClose: boolean;
   supervisor: SupervisorRules;
-  misc: { itemId: string | null; max: number; allowed: boolean };
+  /** (an admin) the account the rounding goes to; null: the default ones */
+  roundingAccount?: string | null;
+  /** `users` (an admin): who may sell the open-price item; null: every cashier */
+  misc: { itemId: string | null; max: number; allowed: boolean; users?: string[] | null };
   display: DisplayRules;
   mayApprove: boolean;
   hasPin: boolean;

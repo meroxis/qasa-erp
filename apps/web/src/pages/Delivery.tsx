@@ -8,6 +8,7 @@ import { whatsappUrl } from '../share.ts';
 import { askForLines } from '../industry/controlled-ask.ts';
 import { DeliveryOrderForm, draftOf, emptyDraft } from '../industry/DeliveryOrderForm.tsx';
 import { deliveryMessage } from '../industry/market-messages.ts';
+import { ownSafe } from '../industry/quick-voucher.ts';
 import { deliveryApi, type DeliveryOrderSummary, type DeliveryStatus, type Driver, type DriverInput } from '../industry/market-extras-api.ts';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
 import { useControlledBefore, usePharmacyOn } from '../industry/PharmacyPrompts.tsx';
@@ -69,7 +70,8 @@ function Board({ available, sales }: { available: boolean; sales: boolean }) {
   const { settings } = useData();
   const open = useLoad(() => deliveryApi.orders({ status: 'open' }), []);
   const today = todayIso();
-  const done = useLoad(() => deliveryApi.orders({ from: today, to: today }), []);
+  // what finished today, also an order taken before midnight
+  const done = useLoad(() => deliveryApi.orders({ finishedOn: today }), [today]);
   const drivers = useLoad(() => deliveryApi.drivers(), []);
   const [editing, setEditing] = useState<{ id: string | null } | null>(null);
   const [draftFor, setDraftFor] = useState<ReturnType<typeof emptyDraft> | null>(null);
@@ -328,9 +330,10 @@ function Drivers({ admin }: { admin: boolean }) {
   );
 }
 
-function Handovers({ available }: { available: boolean }) {
+export function Handovers({ available }: { available: boolean }) {
   const i18n = useI18n();
   const { t } = i18n;
+  const { accounts } = useData();
   const toast = useToast();
   const drivers = useLoad(() => deliveryApi.drivers(), []);
   const list = useLoad(() => deliveryApi.handovers(), []);
@@ -366,7 +369,7 @@ function Handovers({ available }: { available: boolean }) {
               <tr key={d.id}>
                 <td>{d.name}</td><td className="num"><strong>{i18n.money(d.holding, 'IQD')}</strong></td>
                 <td className="no-print">
-                  {available && d.holding > 0 && <button type="button" className="btn small primary" onClick={() => setForm({ driver: d, amount: d.holding, account: '1811' })}>{t('mx_handover')}</button>}
+                  {available && d.holding > 0 && <button type="button" className="btn small primary" onClick={() => setForm({ driver: d, amount: d.holding, account: ownSafe(accounts.filter((a) => a.code !== d.cashAccount), '1811') })}>{t('mx_handover')}</button>}
                 </td>
               </tr>
             ))}

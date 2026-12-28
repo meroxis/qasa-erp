@@ -421,6 +421,8 @@ export interface InvoiceSummary {
   createdAt: string;
   /** 1.1: online payments recorded on it (a website order) */
   paidOnline?: number;
+  /** a sale in a list, for someone who closes blind: its sums are left out (zero); the invoice by itself has them */
+  blind?: true;
 }
 
 /** Money taken for an invoice outside its own cash or credit: POS parts and online payments (1.1). */
@@ -463,6 +465,8 @@ export interface InvoiceView extends InvoiceSummary {
     batches?: { id?: string | null; number: string; expiry: string | null; qtyMilli: number; backMilli?: number; held?: boolean }[];
     /** 1.7: the discount offers gave this line (older servers leave it out) */
     offerDiscount?: number;
+    /** 1.7: the line's own part of the invoice's discount (null: shared out by the lines' amounts) */
+    discountShare?: number | null;
   }[];
   actions: InvoiceAction[];
   returnOfNumber: string | null;
@@ -491,6 +495,8 @@ export interface InvoiceView extends InvoiceSummary {
   } | null;
   /** 1.4: a till's cash sale: the cash handed over and the change given back, when it was typed at the till */
   tender?: { paid: number; change: number };
+  /** 2.1: a till's sale: what its dinar rounding put on the cash (below 0: took off it) and what gift vouchers paid (only with either) */
+  tillPaid?: { rounding: number; vouchers: number };
   /** 1.7: the part of `discount` offers gave (the rest is the discount typed), and the offers (older servers leave both out) */
   offerDiscount?: number;
   offers?: { offerId: string; code: string; names: Names; discount: number; lines: { lineNo: number; qtyMilli: number; discount: number }[] }[];
@@ -1003,6 +1009,9 @@ export const api = {
   partyStatement: (id: string, from?: string, to?: string, currency?: CurrencyCode) => request<PartyStatement>('GET', `/api/parties/${id}/statement` + qs({ from, to, currency })),
 
   warehouses: () => request<WarehouseView[]>('GET', '/api/warehouses'),
+  /** 2.1: where a transfer may go: every active warehouse of the company, by name (an older office PC has no such list: the person's own). */
+  transferDestinations: (): Promise<Pick<WarehouseView, 'id' | 'code' | 'name'>[]> =>
+    request<Pick<WarehouseView, 'id' | 'code' | 'name'>[]>('GET', '/api/warehouses/destinations').catch(async () => (await api.warehouses()).filter((w) => w.active)),
   createWarehouse: (input: { code: string; name: Names }) => request<WarehouseView>('POST', '/api/warehouses', input),
   updateWarehouse: (id: string, input: { name: Names; active?: boolean }) => request<WarehouseView>('PUT', `/api/warehouses/${id}`, input),
   items: (f: { q?: string; warehouseId?: string; active?: 'true' | 'false'; categoryId?: string; brandId?: string; removed?: 'true' } = {}, options: SendOptions = {}) => request<ItemView[]>('GET', '/api/items' + qs(f), undefined, options),

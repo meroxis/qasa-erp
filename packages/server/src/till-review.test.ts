@@ -183,7 +183,8 @@ describe('6 · a blind close', () => {
     expect(report.invoices.map((i: { total: number }) => i.total)).toEqual([0]);
     expect(report.items.map((i: { amount: { IQD: number } }) => i.amount.IQD)).toEqual([0]);
     const summary = (await get('/api/pos/tills/summary', who.las!)).json();
-    expect(summary.rows[0]).toMatchObject({ sales: { IQD: 0 }, methods: {} });
+    // (marked, so the page says they are hidden instead of a day without sales)
+    expect(summary.rows[0]).toMatchObject({ sales: { IQD: 0 }, methods: {}, blind: true });
     const brief = (await get('/api/brief', who.las!)).json();
     expect(brief).toMatchObject({ blind: true, sales: { today: 0, month: 0 }, topItems: [] });
     expect((await get('/api/brief/dashboard', who.las!)).json()).toMatchObject({ blind: true, salesMonth: 0 });

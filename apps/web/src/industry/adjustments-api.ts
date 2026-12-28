@@ -1,5 +1,6 @@
-import type { Lang, Names, UnitCode } from '@qasa/core';
+import { parseQty, type Lang, type Names, type UnitCode } from '@qasa/core';
 import { qs, request } from '../api.ts';
+import { csvRows, isBlankRow } from '../csv.ts';
 import type { CountChange, CountSessionView } from './count-session.ts';
 import { sendOnce } from './send-once.ts';
 
@@ -110,13 +111,46 @@ export const adjustmentsApi = {
   discardCount: (id: string) => request<void>('DELETE', `/api/adjustments/counts/${encodeURIComponent(id)}`)
 };
 
-/** Reads pasted or imported count lines: "code,qty", "code;qty", "code<TAB>qty" or "code qty"; a header row is skipped. */
+/** The headings of the count sheet to download (its quantity in the books beside an empty column for what is counted). */
+export const COUNT_SHEET_HEADINGS = ['code', 'barcode', 'name', 'books', 'counted'] as const;
+
+/**
+ * The count sheet, filled in and brought back: read by its headings, so a row left empty under "counted" is not counted
+ * (never the books' own quantity beside it). Null when the text isn't the sheet.
+ */
+function parseCountSheet(text: string): { code: string; countedMilli: number }[] | { badRow: number } | null {
+  const rows = csvRows(text);
+  const top = rows.findIndex((r) => !isBlankRow(r));
+  const headings = (rows[top] ?? []).map((h) => h.trim().toLowerCase());
+  const [codeAt, countedAt] = [headings.indexOf('code'), headings.indexOf('counted')];
+  if (codeAt < 0 || countedAt < 0) return null;
+  const out: { code: string; countedMilli: number }[] = [];
+  for (let i = top + 1; i < rows.length; i++) {
+    const counted = (rows[i]![countedAt] ?? '').trim();
+    if (!counted) continue;
+    const code = (rows[i]![codeAt] ?? '').trim();
+    const countedMilli = parseQty(counted);
+    if (!code || countedMilli === null) return { badRow: i + 1 };
+    out.push({ code, countedMilli });
+  }
+  return out;
+}
+
+/**
+ * Reads pasted or imported count lines: the count sheet filled in (parseCountSheet), or "code,qty", "code;qty",
+ * "code<TAB>qty" or "code qty"; a header row is skipped.
+ */
 export function parseCountText(text: string): { code: string; countedMilli: number }[] | { badRow: number } {
+  const sheet = parseCountSheet(text);
+  if (sheet) return sheet;
   const out: { code: string; countedMilli: number }[] = [];
   const rows = text.replace(/^﻿/, '').split(/\r?\n/);
   for (let i = 0; i < rows.length; i++) {
     const raw = rows[i]!.trim();
     if (!raw) continue;
+    // rows copied from the count sheet without its headings: books filled in and counted left empty is not counted
+    const cells = csvRows(rows[i]!)[0] ?? [];
+    if (cells.length === COUNT_SHEET_HEADINGS.length && !cells[4]!.trim() && /^-?\d+(\.\d+)?$/.test(cells[3]!.trim())) continue;
     const parts = raw.split(/[,;\t]|\s+/).map((p) => p.trim().replace(/^"|"$/g, '')).filter(Boolean);
     const code = parts[0] ?? '';
     // Eastern Arabic digits too (٠١٢٣٤٥٦٧٨٩ and ۰۱۲۳۴۵۶۷۸۹)

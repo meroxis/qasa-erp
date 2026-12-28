@@ -50,8 +50,6 @@ export interface SlowStockRow {
   firstIn: string | null;
 }
 
-export const MAX_SLOW_ROWS = 2000;
-
 const num = (v: unknown) => Number(v ?? 0);
 const marks = (list: readonly string[]) => (list.length ? list.map(() => '?').join(', ') : 'NULL');
 
@@ -100,7 +98,8 @@ export function slowStock(db: Db, q: SlowStockQuery, branch: BranchFilter = null
     });
   }
   const total = out.reduce((t, r) => ({ items: t.items + 1, qtyMilli: t.qtyMilli + r.qtyMilli, value: t.value + r.value }), { items: 0, qtyMilli: 0, value: 0 });
-  return { rows: out.slice(0, MAX_SLOW_ROWS), total };
+  // every one of them: the page draws them a few hundred at a time, the print and the Excel file hold them all
+  return { rows: out, total };
 }
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((s) => !Number.isNaN(Date.parse(s + 'T00:00:00Z')));

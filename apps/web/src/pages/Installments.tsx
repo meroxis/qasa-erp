@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { amountInWords, rateFromX100, todayIso, toWesternDigits, type CurrencyCode } from '@qasa/core';
 import {
   api, ApiError, type AgingBucket, type ContractState, type ContractSummaryView, type ContractView, type GuarantorInput, type GuarantorView,
@@ -10,6 +10,7 @@ import { ReceiptApproval, receiptDoneText, type ApprovalOf } from '../industry/R
 import { go, href } from '../router.ts';
 import { collectInstallmentOnce } from '../industry/returns-api.ts';
 import { PartyPicker } from '../industry/PartyPicker.tsx';
+import { ownSafe } from '../industry/quick-voucher.ts';
 import { printDocument } from '../industry/printing.ts';
 import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { PlanNote } from '../plan-note.tsx';
@@ -300,10 +301,10 @@ export function InstallmentDetail({ id }: { id: string }) {
 function CollectModal({ contract: c, onClose, onDone }: { contract: ContractView; onClose(): void; onDone(receipt: (ApprovalOf & { number: string | null }) | undefined): void }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings } = useData();
+  const { accounts, settings } = useData();
   const [date, setDate] = useState(todayIso());
   const [amount, setAmount] = useState<number | null>(c.next?.amount ?? c.remaining);
-  const [cashAccount, setCashAccount] = useState(settings?.postingAccounts.cash ?? '');
+  const [cashAccount, setCashAccount] = useState(ownSafe(accounts, settings?.postingAccounts.cash));
   const [rate, setRate] = useState(String(rateFromX100(settings?.defaultRateX100 ?? 142000)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -428,7 +429,7 @@ const nextMonth = (iso: string) => {
 export function InstallmentEditor({ invoiceId: fromInvoice }: { invoiceId?: string }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings } = useData();
+  const { accounts, settings } = useData();
   const toast = useToast();
   const [summary, setSummary] = useState<InstallmentsSummaryView | null>(null);
   const [absent, setAbsent] = useState(false);
@@ -437,6 +438,9 @@ export function InstallmentEditor({ invoiceId: fromInvoice }: { invoiceId?: stri
   const [partyId, setPartyId] = useState('');
   const [source, setSource] = useState<'invoice' | 'balance'>('invoice');
   const [invoiceId, setInvoiceId] = useState(fromInvoice ?? '');
+  // the sale chosen now: an answer about one chosen before it changes nothing
+  const chosen = useRef(invoiceId);
+  chosen.current = invoiceId;
   const [sales, setSales] = useState<InvoiceSummary[]>([]);
   const [date, setDate] = useState(todayIso());
   const [description, setDescription] = useState('');
@@ -444,7 +448,7 @@ export function InstallmentEditor({ invoiceId: fromInvoice }: { invoiceId?: stri
   const [total, setTotal] = useState<number | null>(null);
   const [down, setDown] = useState<number | null>(0);
   const [collectDown, setCollectDown] = useState(true);
-  const [cashAccount, setCashAccount] = useState(settings?.postingAccounts.cash ?? '');
+  const [cashAccount, setCashAccount] = useState('');
   const [months, setMonths] = useState('12');
   const [firstDue, setFirstDue] = useState(nextMonth(todayIso()));
   const [guarantorMode, setGuarantorMode] = useState<'new' | 'existing' | 'none'>('new');
@@ -458,7 +462,7 @@ export function InstallmentEditor({ invoiceId: fromInvoice }: { invoiceId?: stri
   useEffect(() => {
     api.installmentsSummary().then(setSummary, (e) => { if (e instanceof ApiError && e.status === 404) setAbsent(true); });
   }, []);
-  useEffect(() => { if (!cashAccount && settings) setCashAccount(settings.postingAccounts.cash); }, [settings, cashAccount]);
+  useEffect(() => { if (!cashAccount && settings && accounts.length) setCashAccount(ownSafe(accounts, settings.postingAccounts.cash)); }, [settings, accounts, cashAccount]);
 
   // from an invoice: its customer, currency, amount, date and what was sold
   useEffect(() => {
@@ -481,11 +485,17 @@ export function InstallmentEditor({ invoiceId: fromInvoice }: { invoiceId?: stri
 
   function pickInvoice(id: string) {
     setInvoiceId(id);
+    chosen.current = id;
     const v = sales.find((s) => s.id === id);
     if (!v) return;
     setCurrency(v.currency);
-    setTotal(v.total);
-    api.invoice(id).then((full) => setDescription(full.lines.map((l) => i18n.name(l.itemName)).join(i18n.lang === 'en' ? ', ' : '، ')), () => undefined);
+    // someone who closes blind gets the list without its totals (zeros): then it is the invoice's own, unless one was typed
+    setTotal(v.blind ? null : v.total);
+    api.invoice(id).then((full) => {
+      if (chosen.current !== id) return;
+      if (v.blind) setTotal((typed) => typed ?? full.total);
+      setDescription(full.lines.map((l) => i18n.name(l.itemName)).join(i18n.lang === 'en' ? ', ' : '، '));
+    }, () => undefined);
   }
 
   const monthsN = Number(toWesternDigits(months)) || 0;
@@ -523,7 +533,7 @@ export function InstallmentEditor({ invoiceId: fromInvoice }: { invoiceId?: stri
 
   const customerOptions: PickOption[] = (customers.data ?? []).map((p: PartyView) => ({ id: p.id, code: p.code, label: p.name, search: p.phone }));
   const guarantorOptions: PickOption[] = (guarantors.data ?? []).map((x) => ({ id: x.id, code: '', label: x.name, search: `${x.phone} ${x.idNumber}` }));
-  const saleOptions: PickOption[] = sales.map((v) => ({ id: v.id, code: v.number ?? '', label: i18n.date(v.date), hint: i18n.money(v.total, v.currency) }));
+  const saleOptions: PickOption[] = sales.map((v) => ({ id: v.id, code: v.number ?? '', label: i18n.date(v.date), ...(v.blind ? {} : { hint: i18n.money(v.total, v.currency) }) }));
 
   return (
     <div className="stack" style={{ maxWidth: 980 }}>

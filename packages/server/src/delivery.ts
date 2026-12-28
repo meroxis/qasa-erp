@@ -15,7 +15,7 @@ import { controlledAtPostSchema, type ControlledAtPost } from './medicine-rules.
 import { assertMayReverseFeatureEntry, createJournalEntry, deleteFeatureDraft, reverseEntryInternal, voucherPendingSql } from './journal.ts';
 import { preparerOf } from './quick-vouchers.ts';
 import { saleOffers } from './offers.ts';
-import { userBranchLists } from './branches.ts';
+import { inSafesSql, userBranchLists } from './branches.ts';
 import { seesBooks, type Actor } from './auth.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 
@@ -217,7 +217,8 @@ export function getDeliveryOrder(db: Db, id: string): DeliveryOrderView {
   };
 }
 
-export interface DeliveryFilters { status?: DeliveryStatus | 'open' | undefined; from?: string | undefined; to?: string | undefined; driverId?: string | undefined }
+/** from, to: the days the orders were taken; finishedOn (2.1): the day they were delivered or cancelled, whenever they were taken */
+export interface DeliveryFilters { status?: DeliveryStatus | 'open' | undefined; from?: string | undefined; to?: string | undefined; finishedOn?: string | undefined; driverId?: string | undefined }
 export type DeliveryOrderSummary = Omit<DeliveryOrderView, 'lines'> & { lineCount: number };
 
 export function listDeliveryOrders(db: Db, f: DeliveryFilters = {}, warehouses: readonly string[] | null = null): DeliveryOrderSummary[] {
@@ -228,6 +229,8 @@ export function listDeliveryOrders(db: Db, f: DeliveryFilters = {}, warehouses: 
   // the days are this PC's: from the moment the first one starts to the moment the last one ends
   if (f.from) { where.push('o.created_at >= ?'); params.push(dayStart(f.from)); }
   if (f.to) { where.push('o.created_at < ?'); params.push(dayStart(addDays(f.to, 1))); }
+  // (a delivered or cancelled order never changes again, so its last change is the moment it finished)
+  if (f.finishedOn) { where.push("o.status IN ('delivered', 'cancelled') AND o.updated_at >= ? AND o.updated_at < ?"); params.push(dayStart(f.finishedOn), dayStart(addDays(f.finishedOn, 1))); }
   if (f.driverId) { where.push('o.driver_id = ?'); params.push(f.driverId); }
   if (warehouses) { where.push(`o.warehouse_id IN (${warehouses.length ? warehouses.map(() => '?').join(', ') : 'NULL'})`); params.push(...warehouses); }
   const ids = db.prepare(`SELECT o.id FROM delivery_orders o ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY o.created_at DESC LIMIT 500`).all(...params) as { id: string }[];
@@ -483,9 +486,14 @@ export function cancelHandover(db: Db, id: string, actor: Actor, date?: string):
   return { cancelled: true, reversalId };
 }
 
-export function listHandovers(db: Db, driverId?: string): HandoverView[] {
+/** `safes`: a user limited to branches gets the handovers of the drivers whose cash account is theirs (or who have none). */
+export function listHandovers(db: Db, driverId?: string, safes?: readonly string[] | null): HandoverView[] {
+  const where: string[] = [];
+  const params: string[] = [];
+  if (driverId) { where.push('h.driver_id = ?'); params.push(driverId); }
+  if (safes) { where.push(inSafesSql('d.cash_account', safes)); params.push(...safes); }
   const rows = db.prepare(`SELECT h.*, d.name AS driver_name FROM delivery_handovers h JOIN delivery_drivers d ON d.id = h.driver_id
-                           ${driverId ? 'WHERE h.driver_id = ?' : ''} ORDER BY h.created_at DESC LIMIT 200`).all(...(driverId ? [driverId] : [])) as {
+                           ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY h.created_at DESC LIMIT 200`).all(...params) as {
     id: string; driver_id: string; driver_name: string; amount: number; entry_id: string; created_by: string; created_at: string;
   }[];
   return rows.map((r) => {
@@ -544,7 +552,7 @@ export const deliveryApi: ApiExtension = {
       {
         method: 'GET', path: '/api/delivery/orders',
         handler: async (req) => {
-          const q = parse(z.object({ status: z.enum([...DELIVERY_STATUSES, 'open']).optional(), from: day.optional(), to: day.optional(), driverId: id.optional() }), req.query ?? {});
+          const q = parse(z.object({ status: z.enum([...DELIVERY_STATUSES, 'open']).optional(), from: day.optional(), to: day.optional(), finishedOn: day.optional(), driverId: id.optional() }), req.query ?? {});
           return { available: deliveryAvailable(db), orders: listDeliveryOrders(db, q, scope(req)) };
         }
       },
@@ -598,7 +606,7 @@ export const deliveryApi: ApiExtension = {
         method: 'GET', path: '/api/delivery/handovers',
         handler: async (req) => {
           if (!seesBooks(actor(req))) throw new AppError(403, 'forbidden');
-          return listHandovers(db, parse(z.object({ driverId: id.optional() }), req.query ?? {}).driverId);
+          return listHandovers(db, parse(z.object({ driverId: id.optional() }), req.query ?? {}).driverId, userBranchLists(db, actor(req))?.accounts);
         }
       },
       {

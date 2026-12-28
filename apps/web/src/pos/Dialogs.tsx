@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { todayIso } from '@qasa/core';
 import { AmountInput, ErrorBox, Icon, Modal, useData } from '../components.tsx';
@@ -109,10 +109,16 @@ export function MiscDialog({ max, onDone, onClose }: { max: number; onDone(amoun
   const { t } = i18n;
   const [amount, setAmount] = useState<number | null>(null);
   const [note, setNote] = useState('');
+  const form = useRef<HTMLFormElement>(null);
+  // a tap on the item's tile puts the keyboard back in the search box behind this window; the amount is what comes next
+  useEffect(() => {
+    const timer = window.setTimeout(() => form.current?.querySelector('input')?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
   const ok = amount !== null && amount > 0 && amount <= max && note.trim().length > 0;
   return (
     <Modal title={t('tu_misc')} onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ok) onDone(amount!, note.trim()); }}>
+      <form ref={form} className="stack" onSubmit={(e) => { e.preventDefault(); if (ok) onDone(amount!, note.trim()); }}>
         <label className="field"><span>{t('tu_miscAmount')} <span className="muted small">{t('tu_miscMax', { n: i18n.money(max, 'IQD') })}</span></span>
           <AmountInput value={amount} currency="IQD" onChange={setAmount} ariaLabel={t('tu_miscAmount')} />
         </label>

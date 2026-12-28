@@ -346,16 +346,18 @@ export function Users({ me, onMeChanged }: { me: Me; onMeChanged(me: Me | null):
  * 2.0 (security review): who may reset an admin's password with Windows Hello on this PC. Bound to the Windows account
  * signed in now, only that account can; with none bound, only a member of this PC's Administrators group can.
  */
-function HelloResetCard() {
+export function HelloResetCard() {
   const { t, dateTime } = useI18n();
   const { data, reload } = useLoad(() => request<{ bound: boolean; account?: string; at?: string }>('GET', '/api/auth/hello-reset').catch(() => null), []);
   const [error, setError] = useState<unknown>(null);
+  // the card's own words (ErrorBox has words for the server's answers only)
+  const [notice, setNotice] = useState('');
   const desktop = (window as unknown as { qasaDesktop?: { windowsAccount?: () => Promise<unknown> } }).qasaDesktop;
   if (!data || !desktop?.windowsAccount) return null;
   const bind = async () => {
-    setError(null);
+    setError(null); setNotice('');
     const who = await desktop.windowsAccount!() as { sid: string; account: string } | null;
-    if (!who) { setError(new Error(t('helloBindNoAccount'))); return; }
+    if (!who) { setNotice(t('helloBindNoAccount')); return; }
     try { await request('PUT', '/api/auth/hello-reset', { sid: who.sid, account: who.account }); reload(); } catch (e) { setError(e); }
   };
   return (
@@ -366,6 +368,7 @@ function HelloResetCard() {
         <button type="button" className="btn" onClick={() => void bind()}>{t('helloBindMe')}</button>
         {data.bound && <button type="button" className="btn" onClick={() => void request('DELETE', '/api/auth/hello-reset').then(reload, setError)}>{t('helloUnbind')}</button>}
       </div>
+      {notice && <div className="alert bad" role="alert">{notice}</div>}
       <ErrorBox error={error} />
     </div>
   );

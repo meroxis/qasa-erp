@@ -27,6 +27,8 @@ export interface ImportResult {
   documents: { type: 'stock_doc' | 'entry'; id: string; currency?: CurrencyCode }[];
   /** the same opening stock or balances already imported for this date (not cancelled) */
   importedBefore?: { type: 'stock_doc' | 'entry'; id: string; currency?: CurrencyCode }[];
+  /** items: the dollar rate the opening stock's dollar purchase prices were valued at (absent: none was, or an older server) */
+  rateX100?: number;
 }
 
 export const mediaApi = {

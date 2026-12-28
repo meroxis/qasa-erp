@@ -86,6 +86,10 @@ export const GOLD_TEXT = {
   gd_post: ['ترحيل', 'Post', 'تۆمارکردن'],
   gd_cancel: ['إلغاء المستند', 'Cancel the document', 'هەڵوەشاندنەوەی بەڵگەنامە'],
   gd_noDocs: ['لا مستندات بعد', 'No documents yet', 'هێشتا هیچ بەڵگەنامەیەک نییە'],
+  gd_olderDocs: ['توجد مستندات أقدم لم تُعرض بعد', 'Older documents are not shown yet', 'بەڵگەنامەی کۆنتر هەن کە هێشتا پیشان نەدراون'],
+  // what a piece's movements call the document that brought it in
+  src_gold_receipt: ['استلام ذهب من مجهز', 'Gold received from a supplier', 'وەرگرتنی زێڕ لە دابینکەر'],
+  src_gold_receipt_cancel: ['إلغاء استلام ذهب من مجهز', 'Gold receipt cancelled', 'هەڵوەشاندنەوەی وەرگرتنی زێڕ لە دابینکەر'],
   gd_stockPieces: ['مصوغات', 'Pieces', 'خشڵ'],
   gd_stockScrap: ['كسر', 'Old gold', 'شکاو'],
   gd_stockTotal: ['المجموع بالذهب الصافي', 'All of it as pure gold', 'هەمووی بە زێڕی پوخت'],

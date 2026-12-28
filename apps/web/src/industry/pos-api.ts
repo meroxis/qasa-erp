@@ -100,6 +100,8 @@ export interface TillView {
 export interface TillInput { name: string; cashAccountCode: string; warehouseId: string; drawer?: 'off' | 'cash'; customerDisplay?: boolean; active?: boolean }
 export interface TillSummaryRow {
   tillId: string | null; register: string; shifts: number; sales: Money2; count: number; methods: Record<string, number>; difference: Money2; noSale: number;
+  /** the sums are left out: this user closes blind (an older server doesn't say) */
+  blind?: true;
 }
 export type PosAccounts = Partial<Record<'card' | 'fib' | 'zaincash' | 'qi', string>>;
 

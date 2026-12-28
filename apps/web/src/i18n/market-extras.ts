@@ -229,5 +229,6 @@ export const MKX_TEXT = {
   mx_pcAskStaff: ['اسأل أحد العاملين، وشكراً لك.', 'Please ask a member of staff. Thank you.', 'تکایە لە یەکێک لە کارمەندان بپرسە. سوپاس.'],
   mx_pcOfferNow: ['عرض اليوم', 'Offer today', 'ئۆفەری ئەمڕۆ'],
   mx_pcIdle: ['مرّر أي مادة لترى سعرها', 'Scan any item to see its price', 'هەر کاڵایەک بخوێنەوە بۆ بینینی نرخەکەی'],
-  mx_pcOffline: ['لا اتصال بالبرنامج الآن…', 'Can’t reach the app right now…', 'ئێستا پەیوەندی بە بەرنامەکەوە نییە…']
+  mx_pcOffline: ['لا اتصال بالبرنامج الآن…', 'Can’t reach the app right now…', 'ئێستا پەیوەندی بە بەرنامەکەوە نییە…'],
+  mx_pcPlanEnded: ['فحص الأسعار ليس ضمن خطة الشركة الآن. أخبر المدير.', 'Price check is not in the company’s plan now. Tell the admin.', 'پشکنینی نرخ ئێستا لە پلانی کۆمپانیادا نییە. بە بەڕێوەبەر بڵێ.']
 };

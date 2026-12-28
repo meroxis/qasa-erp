@@ -6,7 +6,7 @@ import { nextSequence, transaction } from './db.ts';
 import { audit } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
 import { createInvoice } from './invoices.ts';
-import { defaultWarehouseId, userBranchLists } from './branches.ts';
+import { defaultWarehouseId, inWarehousesSql, userBranchLists } from './branches.ts';
 import { getSettings } from './settings.ts';
 import type { Actor } from './auth.ts';
 import type { ApiExtension } from './routes.ts';
@@ -257,7 +257,8 @@ function isOverdue(r: { status: PoStatus; expected_date: string | null }): boole
   return (r.status === 'sent' || r.status === 'partial') && Boolean(r.expected_date) && r.expected_date! < todayIso();
 }
 
-export function listPurchaseOrders(db: Db, f: { status?: PoStatus | 'open'; partyId?: string; q?: string } = {}): PoSummaryView[] {
+/** `warehouses`: a user limited to branches gets the orders for one of theirs, and those with no warehouse yet (no branch's). */
+export function listPurchaseOrders(db: Db, f: { status?: PoStatus | 'open'; partyId?: string; q?: string; warehouses?: readonly string[] | null } = {}): PoSummaryView[] {
   const open = db.prepare("SELECT id FROM purchase_orders WHERE status IN ('sent', 'partial', 'received')").all() as { id: string }[];
   for (const o of open) syncStatus(db, o.id);
   const where: string[] = [];
@@ -270,6 +271,7 @@ export function listPurchaseOrders(db: Db, f: { status?: PoStatus | 'open'; part
     where.push(`(${foldedLike('o.number')} OR ${foldedLike('p.name')} OR ${foldedLike("COALESCE(o.notes, '')")})`);
     args.push(like, like, like);
   }
+  if (f.warehouses) { where.push(`(o.warehouse_id IS NULL OR ${inWarehousesSql('o.warehouse_id', f.warehouses)})`); args.push(...f.warehouses); }
   const rows = db.prepare(`
     SELECT o.id, o.number, o.date, o.party_id, p.name AS party_name, o.currency, o.expected_date, o.status
     FROM purchase_orders o JOIN parties p ON p.id = o.party_id
@@ -284,11 +286,7 @@ export function listPurchaseOrders(db: Db, f: { status?: PoStatus | 'open'; part
 
 /** `warehouses`: a user limited to branches counts only orders with no warehouse yet or for one of theirs. */
 export function purchaseOrdersSummary(db: Db, warehouses: readonly string[] | null = null): { draft: number; open: number; partial: number; overdue: number } {
-  const elsewhere = warehouses
-    ? new Set((db.prepare('SELECT id, warehouse_id FROM purchase_orders WHERE warehouse_id IS NOT NULL').all() as { id: string; warehouse_id: string }[])
-      .filter((o) => !warehouses.includes(o.warehouse_id)).map((o) => o.id))
-    : null;
-  const all = listPurchaseOrders(db, { status: 'open' }).filter((o) => !elsewhere?.has(o.id));
+  const all = listPurchaseOrders(db, { status: 'open', warehouses });
   return {
     draft: all.filter((x) => x.status === 'draft').length,
     open: all.filter((x) => x.status === 'sent' || x.status === 'partial').length,
@@ -603,7 +601,7 @@ export const purchasingApi: ApiExtension = {
         method: 'GET', path: '/api/purchase-orders',
         handler: async (req) => {
           const f = parse(z.object({ status: z.enum(['draft', 'sent', 'partial', 'received', 'cancelled', 'open']).optional(), partyId: id.optional(), q: z.string().max(100).optional() }), req.query);
-          return listPurchaseOrders(db, { status: f.status, partyId: f.partyId, q: f.q?.trim() || undefined });
+          return listPurchaseOrders(db, { status: f.status, partyId: f.partyId, q: f.q?.trim() || undefined, warehouses: userBranchLists(db, actorOf(req))?.warehouses ?? null });
         }
       },
       { method: 'GET', path: '/api/purchase-orders/:id', handler: async (req) => getPurchaseOrder(db, parse(idParam, req.params).id, actorOf(req)) },

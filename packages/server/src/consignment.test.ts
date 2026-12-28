@@ -217,6 +217,12 @@ describe('goods on consignment', () => {
     expect(cancelled.status).toBe('cancelled');
     expect(stock(breadId)).toMatchObject({ q: 0, v: 0 });
     expect(balanceOf('268')).toBe(0);
+    // the item's card names the receipt and its cancelling by the document's number, the sale by the invoice's
+    const { moves } = await ok('GET', `/api/items/${breadId}`) as { moves: { sourceType: string; sourceId: string; sourceNumber: string | null }[] };
+    expect(moves.map((m) => [m.sourceType, m.sourceNumber])).toEqual([
+      ['consignment_receipt', first.number], ['sale', sale.number], ['sale_cancel', sale.number], ['consignment_receipt_cancel', first.number]
+    ]);
+    expect(first.number).toBeTruthy();
   });
 
   it('charges a customer return to the supplier whose goods were sold, after the item changed supplier (accounting review #10)', async () => {

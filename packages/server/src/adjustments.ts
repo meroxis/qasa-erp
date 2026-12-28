@@ -10,6 +10,7 @@ import { loadAccounts } from './accounts.ts';
 import { assertValid, insertEntry, nextNumber, reverseEntryInternal } from './journal.ts';
 import { addStockMove, stockOf } from './items.ts';
 import { isPeriodLocked, readSetting, writeSetting } from './settings.ts';
+import { inWarehousesSql, userBranchLists } from './branches.ts';
 import type { Actor } from './auth.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 import { onceOnly } from './idempotency.ts';
@@ -282,12 +283,16 @@ export function getAdjustment(db: Db, id: string): AdjustmentView {
   };
 }
 
-export function listAdjustments(db: Db, f: { status?: AdjustmentStatus | undefined; warehouseId?: string | undefined; reason?: AdjustmentReason | undefined; limit?: number | undefined } = {}): AdjustmentSummary[] {
+/** `warehouses`: a user limited to branches gets the adjustments of theirs only. */
+export function listAdjustments(db: Db, f: {
+  status?: AdjustmentStatus | undefined; warehouseId?: string | undefined; reason?: AdjustmentReason | undefined; limit?: number | undefined; warehouses?: readonly string[] | null | undefined
+} = {}): AdjustmentSummary[] {
   const where: string[] = [];
   const params: string[] = [];
   if (f.status) { where.push('a.status = ?'); params.push(f.status); }
   if (f.warehouseId) { where.push('a.warehouse_id = ?'); params.push(f.warehouseId); }
   if (f.reason) { where.push('a.reason = ?'); params.push(f.reason); }
+  if (f.warehouses) { where.push(inWarehousesSql('a.warehouse_id', f.warehouses)); params.push(...f.warehouses); }
   const limit = Math.min(f.limit ?? 200, 1000);
   const rows = db.prepare(`${SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY a.date DESC, a.created_at DESC LIMIT ${limit}`)
     .all(...params) as unknown as Row[];
@@ -1007,7 +1012,7 @@ export const adjustmentsApi: ApiExtension = {
             status: z.enum(['draft', 'posted', 'cancelled']).optional(), warehouseId: id.optional(), reason: z.enum(ADJUSTMENT_REASONS).optional(),
             limit: z.coerce.number().int().min(1).max(1000).optional()
           }), req.query);
-          return listAdjustments(db, f);
+          return listAdjustments(db, { ...f, warehouses: userBranchLists(db, actor(req))?.warehouses });
         }
       },
       { method: 'GET', path: '/api/adjustments/settings', handler: async () => ({ accounts: adjustmentAccounts(db), defaults: DEFAULT_ADJUSTMENT_ACCOUNTS }) },

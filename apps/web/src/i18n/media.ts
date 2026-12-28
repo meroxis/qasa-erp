@@ -26,9 +26,9 @@ export const MEDIA_TEXT = {
   md_hSuppliers: ['الاسم والهاتف والعنوان', 'Name, phone and address', 'ناو، تەلەفۆن و ناونیشان'],
   md_kItems: ['المواد', 'Items', 'کاڵاکان'],
   md_hItems: [
-    'الرمز والاسم بثلاث لغات والوحدة والسعر والباركود، والتصنيف والفرعي والماركة (يُنشأ الجديد منها)، وكمية أول المدة بسعر الشراء',
-    'Code, name in three languages, unit, price and barcode; category, subcategory and brand (new ones are made); and an opening quantity at the purchase price',
-    'کۆد، ناو بە سێ زمان، یەکە، نرخ و بارکۆد؛ پۆل و پۆلی لاوەکی و براند (نوێکان دروست دەکرێن)؛ و بڕی سەرەتای کۆگا بە نرخی کڕین'
+    'الرمز والاسم بثلاث لغات والوحدة والباركود، وسعر البيع وسعر الشراء بعملة الصف (يُحفظان على المادة)، والتصنيف والفرعي والماركة (يُنشأ الجديد منها)، وكمية أول المدة تُحسب بسعر الشراء بالدينار (والدولار بسعر الدولار في الشركة)',
+    'Code, name in three languages, unit and barcode; sale price and purchase price in the row’s currency (kept on the item); category, subcategory and brand (new ones are made); and an opening quantity, valued in dinars at the purchase price (dollars at the company’s dollar rate)',
+    'کۆد، ناو بە سێ زمان، یەکە و بارکۆد؛ نرخی فرۆشتن و نرخی کڕین بە دراوی ڕیزەکە (لەسەر کاڵاکە تۆمار دەکرێن)؛ پۆل و پۆلی لاوەکی و براند (نوێکان دروست دەکرێن)؛ و بڕی سەرەتای کۆگا، بە دینار هەژمار دەکرێت بە نرخی کڕین (دۆلار بە نرخی دۆلاری کۆمپانیا)'
   ],
   md_kOpeningStock: ['بضاعة أول المدة', 'Opening stock', 'کاڵای سەرەتای ماوە'],
   md_hOpeningStock: ['كمية كل مادة وكلفتها عند البدء بقاصة', 'How much of each item you have, and its cost, when you start with Qasa', 'بڕ و تێچووی هەر کاڵایەک کاتێک بە قاسە دەست پێدەکەیت'],
@@ -59,6 +59,12 @@ export const MEDIA_TEXT = {
   md_checkOk: ['الملف سليم: سيُضاف {n}، ويُترك {s} موجود مسبقاً.', 'The file is fine: {n} will be added, and {s} already there will be left unchanged.', 'فایلەکە باشە: {n} زیاد دەکرێت، و {s} کە پێشتر هەن وەک خۆیان دەمێننەوە.'],
   md_skippedRows: ['صفوف موجودة مسبقاً أو بلا رصيد', 'Rows already there or with no balance', 'ئەو ڕیزانەی پێشتر هەن یان ڕەسیدیان نییە'],
   md_draftNote: ['يُنشأ مستند مسودة تراجعه ثم ترحّله كالمعتاد.', 'It makes a draft document, which you check and post as usual.', 'بەڵگەیەکی ڕەشنووس دروست دەکات، کە وەک هەمیشە پێیدا دەچیتەوە و تۆماری دەکەیت.'],
+  // after the check: how the opening quantities of the rows in dollars were valued
+  md_dollarCostsAt: [
+    'أسعار الشراء بالدولار محسوبة بالدينار في بضاعة أول المدة: 1 دولار = {r} دينار.',
+    'Dollar purchase prices are valued in dinars in the opening stock: $1 = {r} IQD.',
+    'نرخەکانی کڕین بە دۆلار، لە کاڵای سەرەتای ماوەدا بە دینار هەژمار کراون: 1 دۆلار = {r} دینار.'
+  ],
   md_importedBefore: ['استُورد هذا من قبل لنفس التاريخ ولم يُلغَ. استيراده مرة أخرى يضاعف الأرصدة عند اعتماد المستندين — راجع المستند الموجود أولاً.', 'This was already imported for the same date and not cancelled. Importing it again doubles the balances once both are approved — check the existing document first.', 'ئەمە پێشتر بۆ هەمان بەروار هاوردە کراوە و هەڵنەوەشێنراوەتەوە. ئەگەر دووبارە هاوردەی بکەیت، کاتێک هەردوو بەڵگەکە پەسەند دەکرێن ڕەسیدەکان دوو هێندە دەبن — سەرەتا بەڵگە هەبووەکە ببینە.'],
   md_importAgain: ['نعم، استورده مرة أخرى', 'Yes, import it again', 'بەڵێ، دووبارە هاوردەی بکە'],
   err_md_imported_before: ['استُورد هذا من قبل لنفس التاريخ. افحص الملف مرة أخرى وأكّد إن كنت تريد استيراده ثانية.', 'This was already imported for the same date. Check the file again and confirm if you want to import it a second time.', 'ئەمە پێشتر بۆ هەمان بەروار هاوردە کراوە. فایلەکە دووبارە بپشکنە و پشتڕاستی بکەرەوە ئەگەر دەتەوێت جارێکی تر هاوردەی بکەیت.'],
@@ -104,6 +110,11 @@ export const MEDIA_TEXT = {
   err_md_item_not_stocked: ['الصف {n}: هذه المادة خدمة لا مخزون لها.', 'Row {n}: that item is a service, with no stock.', 'ڕیزی {n}: ئەمە خزمەتگوزارییە و بڕی کۆگای نییە.'],
   err_md_qty_invalid: ['الصف {n}: الكمية غير صحيحة.', 'Row {n}: the quantity isn’t valid.', 'ڕیزی {n}: بڕەکە دروست نییە.'],
   err_md_cost_invalid: ['الصف {n}: الكلفة غير صحيحة.', 'Row {n}: the cost isn’t valid.', 'ڕیزی {n}: تێچووەکە دروست نییە.'],
+  err_md_item_rate_required: [
+    'الصف {n}: سعر الشراء بالدولار، ولا يوجد سعر دولار في الشركة لحساب كمية أول المدة بالدينار. أدخله في صفحة «سعر الدولار» ثم افحص الملف مرة أخرى.',
+    'Row {n}: the purchase price is in dollars, and the company has no dollar rate to value the opening quantity in dinars. Enter it on the Dollar rate page, then check the file again.',
+    'ڕیزی {n}: نرخی کڕینەکە بە دۆلارە، و کۆمپانیا هیچ نرخێکی دۆلاری نییە بۆ هەژمارکردنی بڕی سەرەتا بە دینار. لە پەڕەی «نرخی دۆلار» تۆماری بکە، پاشان فایلەکە دووبارە بپشکنە.'
+  ],
   err_md_party_not_found: ['الصف {n}: لا يوجد زبون أو مجهز بهذا الرمز أو الاسم.', 'Row {n}: no customer or supplier has that code or name.', 'ڕیزی {n}: هیچ کڕیار یان دابینکەرێک ئەو کۆد یان ناوەی نییە.'],
   err_md_rate_required: ['اكتب سعر الدولار للأرصدة بالدولار.', 'Enter the dollar rate for the dollar balances.', 'نرخی دۆلار بۆ ڕەسیدە دۆلارییەکان بنووسە.'],
   err_md_party_type_required: ['اختر: أرصدة الزبائن أم المجهزين.', 'Choose whose balances these are: customers or suppliers.', 'هەڵبژێرە ئەم ڕەسیدانە هی کێن: کڕیاران یان دابینکەران.']

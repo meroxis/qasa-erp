@@ -180,11 +180,13 @@ describe('the Offers page', () => {
 
 describe('the gold shop’s documents', () => {
   it('name the Delete button of a draft, and of a piece on a new receipt', () => {
-    loaded.data = [{
+    const rows = [{
       partyId: 'p1', name: 'Mer', basisKarat: 21, basisMg: 0, fineMg: 0, value: 0,
       id: 'd1', kind: 'delivery', number: null, date: '2026-12-25', status: 'draft', partyName: 'Mer', customerName: null,
       currency: 'IQD', karat: 21, weightMg: 1000, amount: 0, lines: []
     }];
+    // the suppliers' list, and the documents with whether there are more of them
+    loaded.data = Object.assign(rows, { rows, more: false });
     try {
       for (const lang of LANGS) {
         const { t } = makeI18n(lang, 'western', () => {}, () => {});

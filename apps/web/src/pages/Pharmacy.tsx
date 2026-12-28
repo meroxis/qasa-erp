@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { formatQty } from '@qasa/core';
 import { api, type ControlledPolicy } from '../api.ts';
 import { EmptyState, ErrorBox, Icon, Modal, SearchCombo, downloadCsv, useData, useLoad, useMay, useToast, type PickOption } from '../components.tsx';
@@ -6,6 +6,7 @@ import { isKey, useI18n, type Key } from '../i18n.ts';
 import { go, href } from '../router.ts';
 import { DOSAGE_FORMS, pharmacyApi, type ControlledLine, type ControlledRegister, type DosageForm, type MedicineView, type PharmaDetails, type RegisterRow } from '../industry/pharmacy-api.ts';
 import type { BatchReportRow } from '../industry/batches-api.ts';
+import { MoreRows, ROWS_AT_ONCE } from '../industry/LongList.tsx';
 import { printDocument } from '../industry/printing.ts';
 import { CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { ExpiryChip } from './Expiry.tsx';
@@ -52,7 +53,8 @@ export function Pharmacy({ admin = false, sales = false }: { admin?: boolean; sa
 
 const formKey = (f: DosageForm) => `ph_form_${f}` as Key;
 
-function MedicineTable({ rows, onEdit }: { rows: MedicineView[]; onEdit?(m: MedicineView): void }) {
+/** `more`: the row after the last one that says how many are not shown yet. */
+function MedicineTable({ rows, more, onEdit }: { rows: MedicineView[]; more?: ReactNode; onEdit?(m: MedicineView): void }) {
   const i18n = useI18n();
   const { t } = i18n;
   return (
@@ -81,12 +83,13 @@ function MedicineTable({ rows, onEdit }: { rows: MedicineView[]; onEdit?(m: Medi
             {onEdit && <td><button type="button" className="btn icon ghost" aria-label={t('actEdit')} title={t('actEdit')} onClick={() => onEdit(m)}><Icon name="edit" size={16} /></button></td>}
           </tr>
         ))}
+        {more}
       </tbody>
     </table>
   );
 }
 
-function Medicines() {
+export function Medicines() {
   const i18n = useI18n();
   const { t } = i18n;
   const [q, setQ] = useState('');
@@ -94,7 +97,9 @@ function Medicines() {
   const [editing, setEditing] = useState<string | null>(null);
   const [pick, setPick] = useState('');
   const can = useMay()('medicine');
-  const list = useLoad(() => pharmacyApi.medicines({ ...(q.trim() ? { q: q.trim() } : {}), ...(form ? { form } : {}) }), [q, form]);
+  // a pharmacy has thousands of medicines: the first few hundred, the others when asked for
+  const [count, setCount] = useState(ROWS_AT_ONCE);
+  const list = useLoad(() => pharmacyApi.firstMedicines({ ...(q.trim() ? { q: q.trim() } : {}), ...(form ? { form } : {}) }, count), [q, form, count]);
   const items = useLoad(() => api.items({ active: 'true' }), []);
   const options: PickOption[] = (items.data ?? []).filter((it) => it.trackStock).map((it) => ({ id: it.id, code: it.code, label: i18n.name(it.name), search: `${it.name.ar} ${it.name.en} ${it.name.ku} ${it.barcode}` }));
   return (
@@ -106,15 +111,17 @@ function Medicines() {
           </div>
         )}
         <span className="spacer" />
-        <select className="input" style={{ width: 160 }} value={form} onChange={(e) => setForm(e.target.value as DosageForm | '')} aria-label={t('ph_form')}>
+        <select className="input" style={{ width: 160 }} value={form} onChange={(e) => { setForm(e.target.value as DosageForm | ''); setCount(ROWS_AT_ONCE); }} aria-label={t('ph_form')}>
           <option value="">{t('all')}</option>
           {DOSAGE_FORMS.map((f) => <option key={f} value={f}>{t(formKey(f))}</option>)}
         </select>
-        <input className="input" style={{ width: 220 }} type="search" placeholder={t('search')} aria-label={t('search')} value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input" style={{ width: 220 }} type="search" placeholder={t('search')} aria-label={t('search')} value={q} onChange={(e) => { setQ(e.target.value); setCount(ROWS_AT_ONCE); }} />
       </div>
       <ErrorBox error={list.error} />
       <div className="card">
-        {list.data && (list.data.items.length ? <MedicineTable rows={list.data.items} {...(can ? { onEdit: (m: MedicineView) => setEditing(m.itemId) } : {})} /> : <EmptyState compact icon="pill" title={t('ph_noDetails')} text="" />)}
+        {list.data && (list.data.items.length ? <MedicineTable rows={list.data.items}
+          more={<MoreRows hidden={list.data.total - list.data.items.length} columns={can ? 9 : 8} onMore={() => setCount((n) => n + ROWS_AT_ONCE)} onAll={() => setCount(Number.POSITIVE_INFINITY)} />}
+          {...(can ? { onEdit: (m: MedicineView) => setEditing(m.itemId) } : {})} /> : <EmptyState compact icon="pill" title={t('ph_noDetails')} text="" />)}
       </div>
       {editing && <MedicineForm itemId={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
     </div>
@@ -423,13 +430,14 @@ const toWhom = (r: Pick<RegisterRow, 'patient' | 'partyLicence'>, licenceLabel: 
   r.patient ?? (r.partyLicence ? `${licenceLabel}: ${r.partyLicence}` : '');
 
 /** 2.1: the register of one controlled medicine: pick it and a period; Excel and print. */
-function ControlledRegisterView() {
+export function ControlledRegisterView() {
   const i18n = useI18n();
   const { t } = i18n;
   const [itemId, setItemId] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const medicines = useLoad(() => pharmacyApi.medicines({ controlled: '1', limit: '500' }), []);
+  // (every one of them: the box finds a medicine only among those it has)
+  const medicines = useLoad(() => pharmacyApi.firstMedicines({ controlled: '1' }, Number.POSITIVE_INFINITY), []);
   const options: PickOption[] = (medicines.data?.items ?? []).map((m) => ({ id: m.itemId, code: m.code, label: i18n.name(m.name), search: `${m.name.ar} ${m.name.en} ${m.name.ku} ${m.genericName} ${m.barcode}` }));
   const register = useLoad(() => (itemId ? pharmacyApi.register({ itemId, ...(from ? { from } : {}), ...(to ? { to } : {}) }) : Promise.resolve(null)), [itemId, from, to]);
   const data = itemId ? register.data : null;

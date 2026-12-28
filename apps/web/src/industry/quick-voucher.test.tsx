@@ -12,7 +12,7 @@ import { QuickVoucherForm } from './QuickVoucher.tsx';
 import { ApprovalNote, approvalStateOf, OwnVoucherButtons } from './VoucherApproval.tsx';
 import {
   againPreset, amountAfterCurrency, amountInIqd, balanceAfter, boardRateFills, formBalance, formBalanceAfter, invoiceNote, invoiceOpen, invoicePrefill, mayQuickVoucher, mayWithdrawOwn, overInvoice,
-  parseRateText, quickNotice, quickOutcome, type QuickVoucherPreset
+  ownSafe, parseRateText, quickNotice, quickOutcome, type QuickVoucherPreset
 } from './quick-voucher.ts';
 import { chosenMethod, creditNeedsCustomer, pickAfterLink, salePayments, tillMethods, type TillMethod } from '../pages/pos-logic.ts';
 
@@ -50,6 +50,28 @@ const receiptOf = (over: Partial<EntryView> = {}): EntryView => ({
     { lineNo: 2, accountCode: '1612', debit: 0, credit: 40_000, baseDebit: 0, baseCredit: 40_000, description: '', partyId: 'p-raz', partyName: 'Raz' }
   ] as unknown as EntryView['lines'],
   actions: [], invoiceId: null, stockDocId: null, ...over
+});
+
+describe('the safe the short form starts with', () => {
+  const all = [{ code: '18', postable: false }, { code: '1811', postable: true }, { code: '1812', postable: true }, { code: '1831', postable: true }];
+  const branch = all.filter((a) => a.code !== '1811');
+
+  it('is the company\'s, or the first safe of someone who is not sent it (never a bank, never one they do not have)', () => {
+    expect(ownSafe(all, '1811')).toBe('1811');
+    expect(ownSafe(branch, '1811')).toBe('1812');
+    expect(ownSafe(branch.filter((a) => a.code !== '1812'), '1811')).toBe('');
+    // a company whose own safe is a bank account keeps it
+    expect(ownSafe(all, '1831')).toBe('1831');
+    // the accounts are not here yet, or the settings
+    expect(ownSafe([], '1811')).toBe('1811');
+    expect(ownSafe(all, undefined)).toBe('');
+  });
+
+  it('shows in the form of a branch\'s cashier', () => {
+    const named = branch.map((a) => ({ ...a, name: { ar: a.code, en: `Safe ${a.code}`, ku: a.code } }));
+    const html = page(<QuickVoucherForm kind="receipt" preset={{ partyId: 'p-raz' }} onClose={() => {}} onDone={() => {}} />, 'en', { accounts: named });
+    expect(html).toContain('value="1812 — Safe 1812"');
+  });
 });
 
 describe('receive payment: the balance before and what is left after', () => {

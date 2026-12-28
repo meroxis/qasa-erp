@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatQty, normalizeForSearch, parseQty, RS_STATIONS, type RsStation, type RsTicketMode, type UnitCode } from '@qasa/core';
-import { api } from '../api.ts';
-import { EmptyState, ErrorBox, errorMessages, Icon, Modal, SearchCombo, useLoad, useToast, type PickOption } from '../components.tsx';
+import { api, type ItemView } from '../api.ts';
+import { EmptyState, ErrorBox, errorMessages, Icon, Modal, SearchCombo, useData, useLoad, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { categoriesApi } from '../industry/categories-api.ts';
 import { keepPrintsPhones, kitchenPc } from '../industry/kitchen-pc.ts';
+import { MoreItems, useRowsShown } from '../industry/LongList.tsx';
 import { unitLabel } from '../industry/units.ts';
-import { restaurantApi, type KitchenSettings, type KitchenTicketView, type RecipeView } from '../industry/restaurant-api.ts';
+import { restaurantApi, type KitchenSettings, type KitchenTicketView, type RecipePartView, type RecipeView } from '../industry/restaurant-api.ts';
+import { priceIn } from './pos-logic.ts';
 import type { RestaurantPeople } from './Restaurant.tsx';
 import '../pos.css';
 
@@ -262,6 +264,20 @@ export function marginOf(price: number, cost: number | null | undefined): number
   return Math.round(((price - cost) / price) * 100);
 }
 
+/** The same for a dish on the menu, whose price may be in dollars while its ingredients cost dinars (null too: no rate to turn it into dinars). */
+export const dishMargin = (dish: Pick<ItemView, 'salePrice' | 'saleCurrency'>, cost: number | null | undefined, rateX100: number): number | null =>
+  marginOf(priceIn(dish, 'IQD', rateX100), cost);
+
+/**
+ * An ingredient's name in the recipe. One switched off (or removed) since is not in the items any more: its name comes
+ * with the recipe, marked, so it is clear which one to take out (the server saves no recipe with it).
+ */
+export function IngredientName({ item, was }: { item: Pick<ItemView, 'name'> | undefined; was: Pick<RecipePartView, 'name'> | undefined }) {
+  const i18n = useI18n();
+  if (item) return <>{i18n.name(item.name)}</>;
+  return was ? <>{i18n.name(was.name)} <span className="chip warn small">{i18n.t('inactive')}</span></> : <>—</>;
+}
+
 /** A dish in the list, with how many ingredients its recipe has; the open one is marked by more than its line's colour, and said to a screen reader. */
 export function DishButton({ name, parts, open, onOpen }: { name: string; parts: number | null; open: boolean; onOpen(): void }) {
   const i18n = useI18n();
@@ -278,12 +294,15 @@ export function Recipes({ who }: { who: RestaurantPeople }) {
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
+  const { settings } = useData();
   const items = useLoad(() => api.items({ active: 'true' }), []);
   const recipes = useLoad(() => restaurantApi.recipes(), []);
   const [q, setQ] = useState('');
   const [dishId, setDishId] = useState<string | null>(null);
   const [parts, setParts] = useState<PartDraft[]>([]);
   const [error, setError] = useState<unknown>(null);
+  // the page's own words (ErrorBox has words for the server's answers only)
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const editable = who.admin || who.stock;
 
@@ -297,16 +316,16 @@ export function Recipes({ who }: { who: RestaurantPeople }) {
 
   const open = (id: string) => {
     setDishId(id);
-    setError(null);
+    setError(null); setNotice('');
     const r = recipeOf.get(id);
     setParts(r ? r.parts.map((p) => ({ ingredientId: p.ingredientId, qty: formatQty(p.qtyMilli) })) : []);
   };
   const save = async (list: PartDraft[]) => {
     if (!dishId) return;
+    setError(null); setNotice('');
     const bad = list.findIndex((p) => partMilli(p.qty) === null);
-    if (bad >= 0) { setError(new Error(t('rs_recipeQtyBad', { n: i18n.int(bad + 1) }))); return; }
+    if (bad >= 0) { setNotice(t('rs_recipeQtyBad', { n: i18n.int(bad + 1) })); return; }
     setBusy(true);
-    setError(null);
     try {
       await restaurantApi.saveRecipe(dishId, list.map((p) => ({ ingredientId: p.ingredientId, qtyMilli: partMilli(p.qty)! })));
       recipes.reload();
@@ -314,11 +333,16 @@ export function Recipes({ who }: { who: RestaurantPeople }) {
     } catch (e) { setError(e); } finally { setBusy(false); }
   };
 
+  const found = useMemo(() => {
+    const query = normalizeForSearch(q);
+    return dishes.filter((d) => !query || normalizeForSearch(`${d.code} ${d.name.ar} ${d.name.en} ${d.name.ku}`).includes(query));
+  }, [dishes, q]);
+  const rows = useRowsShown(found, { reset: q });
+
   if (items.error && !items.data) return <ErrorBox error={items.error} />;
-  const query = normalizeForSearch(q);
-  const shown = dishes.filter((d) => !query || normalizeForSearch(`${d.code} ${d.name.ar} ${d.name.en} ${d.name.ku}`).includes(query)).slice(0, 300);
   const dish = dishId ? byId.get(dishId) : undefined;
   const saved: RecipeView | undefined = dishId ? recipeOf.get(dishId) : undefined;
+  const margin = dish ? dishMargin(dish, saved?.cost, settings?.defaultRateX100 ?? 0) : null;
   return (
     <div className="rs-recipes">
       <section className="card pad stack" aria-label={t('rs_dishes')}>
@@ -326,9 +350,10 @@ export function Recipes({ who }: { who: RestaurantPeople }) {
         <input className="input" type="search" placeholder={t('rs_searchMenu')} aria-label={t('rs_searchMenu')} value={q} onChange={(e) => setQ(e.target.value)} />
         {items.data && dishes.length === 0 ? <EmptyState icon="cup" title={t('rs_dishes')} text={t('rs_noDishes')} /> : (
           <ul className="rs-dish-list">
-            {shown.map((d) => (
+            {rows.shown.map((d) => (
               <li key={d.id}><DishButton name={i18n.name(d.name)} parts={recipeOf.get(d.id)?.parts.length ?? null} open={dishId === d.id} onOpen={() => open(d.id)} /></li>
             ))}
+            <MoreItems hidden={rows.hidden} onMore={rows.more} onAll={rows.all} />
           </ul>
         )}
       </section>
@@ -344,14 +369,16 @@ export function Recipes({ who }: { who: RestaurantPeople }) {
                   {parts.map((p, i) => {
                     const it = byId.get(p.ingredientId);
                     const was = saved?.parts.find((x) => x.ingredientId === p.ingredientId);
+                    const name = it?.name ?? was?.name;
+                    const unit = it?.unit ?? was?.unit;
                     return (
                       <tr key={p.ingredientId}>
-                        <td>{it ? i18n.name(it.name) : p.ingredientId}</td>
+                        <td><IngredientName item={it} was={was} /></td>
                         <td>
                           <span className="row" style={{ gap: 4 }}>
-                            <input className="input num" style={{ width: 90 }} inputMode="decimal" aria-label={`${t('rs_perDish')} — ${it ? i18n.name(it.name) : ''}`} value={p.qty} disabled={!editable}
+                            <input className="input num" style={{ width: 90 }} inputMode="decimal" aria-label={`${t('rs_perDish')} — ${name ? i18n.name(name) : ''}`} value={p.qty} disabled={!editable}
                               aria-invalid={partMilli(p.qty) === null} onChange={(e) => setParts((list) => list.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))} />
-                            <span className="muted small">{it ? unitLabel(i18n, it.unit as UnitCode) : ''}</span>
+                            <span className="muted small">{unit ? unitLabel(i18n, unit as UnitCode) : ''}</span>
                           </span>
                         </td>
                         <td className="num">{was ? formatQty(was.stockMilli) : '—'}</td>
@@ -370,9 +397,10 @@ export function Recipes({ who }: { who: RestaurantPeople }) {
             {saved?.cost !== undefined && saved.cost !== null && (
               <div className="row small" style={{ justifyContent: 'space-between' }}>
                 <span>{t('rs_plateCost', { c: i18n.money(saved.cost, 'IQD') })}</span>
-                {marginOf(dish.salePrice, saved.cost) !== null && <strong>{t('rs_margin', { p: i18n.int(marginOf(dish.salePrice, saved.cost)!) })}</strong>}
+                {margin !== null && <strong>{t('rs_margin', { p: i18n.int(margin) })}</strong>}
               </div>
             )}
+            {notice && <div className="alert bad" role="alert">{notice}</div>}
             {error !== null && <ErrorBox error={error} />}
             {editable && (
               <div className="row" style={{ gap: 8 }}>

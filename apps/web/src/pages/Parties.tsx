@@ -392,7 +392,11 @@ export function InvoicesTable({ invoices, showParty = true }: { invoices: Invoic
   if (invoices.length === 0) return <p className="muted" style={{ padding: '14px 16px', margin: 0 }}>{t('noInvoices')}</p>;
   // 1.4: purchase invoices reach someone who may not read the books without their money: no total column then
   const priced = invoices.some((v) => v.total !== undefined);
+  // someone who closes blind gets the sales without their totals: a dash in each, and why
+  const blind = invoices.some((v) => v.blind);
   return (
+    <>
+    {blind && <p className="muted small" style={{ padding: '10px 16px 0', margin: 0 }}>{t('dc_blindSales')}</p>}
     <table className="table">
       <thead>
         <tr>
@@ -414,11 +418,12 @@ export function InvoicesTable({ invoices, showParty = true }: { invoices: Invoic
             <td className="num">{i18n.date(v.date)}</td>
             {showParty && <td className="bidi">{v.partyName ?? <span className="muted">{t('walkIn')}</span>}</td>}
             <td>{v.payment === 'cash' ? t('payCash') : t('payCredit')}</td>
-            {priced && <td className="amount"><DocAmount value={v.total} currency={v.currency} date={v.date} /></td>}
+            {priced && <td className="amount">{v.blind ? '—' : <DocAmount value={v.total} currency={v.currency} date={v.date} />}</td>}
             <td><InvoiceStatusChip status={v.status} />{(v.paidOnline ?? 0) > 0 && <span className="chip ok" style={{ marginInlineStart: 6 }}>{t('pay_paidOnline')}</span>}</td>
           </tr>
         ))}
       </tbody>
     </table>
+    </>
   );
 }

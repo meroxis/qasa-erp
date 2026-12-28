@@ -57,7 +57,8 @@ export const CartLines = memo(function CartLines({ cart, currency, warehouseId, 
                 {onPrice ? (
                   <button type="button" className="link-btn small num" title={t('tu_priceEdit')} onClick={() => onPrice(key)}>{i18n.money(l.unitPrice, currency)}</button>
                 ) : <span className="muted small num">{i18n.money(l.unitPrice, currency)}</span>}
-                {l.item.units.length > 0 && (
+                {/* (an open-price amount is for what was typed, not per unit) */}
+                {l.item.units.length > 0 && !l.openNo && (
                   <button type="button" className="chip" title={t('unit')} aria-label={`${t('unit')}: ${unitLabel(i18n, l.unit ?? l.item.unit)}`} onClick={() => onUnit(key)}>
                     {unitLabel(i18n, l.unit ?? l.item.unit)}
                   </button>

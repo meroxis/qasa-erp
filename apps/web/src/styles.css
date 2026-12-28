@@ -1620,8 +1620,8 @@ a.fx-chip:focus-visible { outline: 2px solid var(--focus-outer); outline-offset:
 .print-part-paper .num { text-align: end; }
 
 /* 2.0.0: a long table's "not shown yet" row (industry/LongList.tsx) */
-.more-rows td { text-align: center; padding-block: 10px; }
-.more-rows td > * + * { margin-inline-start: 10px; }
+.more-rows td, li.more-rows { text-align: center; padding-block: 10px; }
+.more-rows td > * + *, li.more-rows > * + * { margin-inline-start: 10px; }
 
 /* 2.1: restaurants and cafés (pages/Restaurant.tsx) */
 .rs-floor-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }

@@ -41,20 +41,23 @@ export interface ControlledRegister {
   openingMilli: number; rows: RegisterRow[]; closingMilli: number;
 }
 
-/** Every item id of the medicines a filter finds, a page of 500 at a time. */
-async function medicineIds(filter: { rx?: '1'; controlled?: '1' }): Promise<string[]> {
-  const ids: string[] = [];
-  for (let offset = 0; offset < 20_000; offset += 500) {
-    const page = await pharmacyApi.medicines({ ...filter, limit: '500', offset: String(offset) });
-    ids.push(...page.items.map((m) => m.itemId));
-    if (page.items.length < 500 || ids.length >= page.total) break;
+/** The first `count` medicines a filter finds (by code), a page of 500 at a time, and how many it finds in all. */
+async function firstMedicines(filter: { q?: string; form?: DosageForm; rx?: '1'; controlled?: '1' }, count: number): Promise<{ items: MedicineView[]; total: number }> {
+  const items: MedicineView[] = [];
+  for (;;) {
+    const page = await pharmacyApi.medicines({ ...filter, limit: String(Math.min(500, count - items.length)), offset: String(items.length) });
+    items.push(...page.items);
+    if (page.items.length === 0 || items.length >= Math.min(count, page.total)) return { items, total: page.total };
   }
-  return ids;
 }
+
+/** Every item id of the medicines a filter finds. */
+const medicineIds = async (filter: { rx?: '1'; controlled?: '1' }): Promise<string[]> => (await firstMedicines(filter, 20_000)).items.map((m) => m.itemId);
 
 export const pharmacyApi = {
   status: () => request<{ available: boolean; forms: DosageForm[] }>('GET', '/api/pharmacy'),
   medicines: (f: { q?: string; form?: DosageForm; rx?: '0' | '1'; controlled?: '0' | '1'; limit?: string; offset?: string } = {}) => request<{ items: MedicineView[]; total: number }>('GET', '/api/pharmacy/items' + qs(f)),
+  firstMedicines,
   /** Every prescription-only medicine's item id (for the Rx badge on sale lines), a page of 500 at a time. */
   rxItemIds: (): Promise<string[]> => medicineIds({ rx: '1' }),
   /** 2.1: every controlled medicine's item id (for the question before a sale), the same way. */

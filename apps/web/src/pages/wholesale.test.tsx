@@ -9,10 +9,12 @@ import { I18nContext, isKey, makeI18n } from '../i18n.ts';
 import { NAV } from '../nav.ts';
 import { WHOLESALE_TEXT } from '../i18n/wholesale.ts';
 import { BatchPick } from '../industry/BatchFields.tsx';
+import { fxApi } from '../industry/fx-api.ts';
+import { pricesApi } from '../industry/prices-api.ts';
 import { wholesaleApi, type OrderLineView, type OrderView, type RepView, type ShortDatedLine } from '../industry/wholesale-api.ts';
 import {
-  DeliverWindow, FreeQuantities, LicenceChip, licenceState, lineBatches, OrderActions, OrderForm, orderLines, orderReady, orderRows, OrderWindow, Settings, ShortDatedWindow, shortDatedLines,
-  splitState, vanMoveBody, VanMoveForm, wholesaleTabsFor, WHOLESALE_TABS
+  CollectForm, DeliverWindow, FreeQuantities, HandOverForm, LicenceChip, licenceState, lineBatches, OrderActions, OrderForm, orderLines, orderPrice, orderReady, orderRows, OrderWindow, Settings,
+  ShortDatedWindow, shortDatedLines, splitState, vanMoveBody, VanMoveForm, Vans, wholesaleTabsFor, WHOLESALE_TABS
 } from './Wholesale.tsx';
 
 // There is no browser here. A window is either rendered to plain markup, or worked by hand: while `hand.on` the hooks
@@ -68,10 +70,10 @@ function flatten(value: unknown): Node[] {
   if (!value || typeof value !== 'object' || !('props' in value)) return [];
   return [value as Node, ...flatten((value as Node).props.children)];
 }
-/** Works a component by hand: `see()` is what it shows now, in English. */
-function open<P>(component: (props: P) => unknown, props: P) {
+/** Works a component by hand: `see()` is what it shows now, in English. `who`: what the company and the person signed in are. */
+function open<P>(component: (props: P) => unknown, props: P, who: object = data) {
   hand.state = [];
-  hand.contexts = new Map<unknown, unknown>([[I18nContext, i18n.en], [DataContext, data]]);
+  hand.contexts = new Map<unknown, unknown>([[I18nContext, i18n.en], [DataContext, who]]);
   const see = () => {
     hand.on = true;
     hand.at = 0;
@@ -92,8 +94,8 @@ const order = (patch: Partial<OrderView>): OrderView => ({
   createdAt: '2026-11-20T08:00:00.000Z', lines: [line({})], actions: ['deliver', 'cancel'], partyLicenceNo: null, partyLicenceExpiry: null, licence: 'ok', ...patch
 });
 const withFree = [line({}), line({ lineNo: 2, qtyMilli: 2_000, unitPrice: 0, amount: 0 })];
-const med = { id: 'med', code: 'MED', name: name('Medicine'), unit: 'box', units: [{ unit: 'carton', factorMilli: 10_000, salePrice: 40_000 }], salePrice: 4_000, trackBatches: true, barcode: '' };
-const tea = { id: 'tea', code: 'TEA', name: name('Tea'), unit: 'box', units: [], salePrice: 2_000, trackBatches: false, barcode: '' };
+const med = { id: 'med', code: 'MED', name: name('Medicine'), unit: 'box', units: [{ unit: 'carton', factorMilli: 10_000, salePrice: 40_000 }], salePrice: 4_000, saleCurrency: 'IQD', trackBatches: true, barcode: '' };
+const tea = { id: 'tea', code: 'TEA', name: name('Tea'), unit: 'box', units: [], salePrice: 2_000, saleCurrency: 'IQD', trackBatches: false, barcode: '' };
 
 beforeEach(() => {
   hand.on = false;
@@ -193,6 +195,171 @@ describe('a quantity given free with a line (2.1)', () => {
     expect(box().props.value).toBe(3_000);
     await form.press('Save');
     expect(saved.mock.calls[0]![1].lines).toEqual([{ itemId: 'med', qtyMilli: 10_000, unitPrice: 4_000 }, { itemId: 'med', qtyMilli: 3_000, unitPrice: 0 }]);
+  });
+});
+
+describe('the prices and the dollar rate of an order (2.1, faults 16, 17 and 22)', () => {
+  // $90.00 a box, and its carton of 10 has no price of its own; `med` is 4,000 dinars, its carton 40,000
+  const serum = { id: 'serum', code: 'SER', name: name('Serum'), unit: 'box', units: [{ unit: 'carton', factorMilli: 10_000, salePrice: null }], salePrice: 9_000, saleCurrency: 'USD', trackBatches: false, barcode: '' };
+  const company = { accounts: [], permissions: ['admin'], plan: null, settings: { defaultRateX100: 130_000 } };
+  const settle = () => new Promise((done) => setTimeout(done));
+  /** A form worked by hand, each change with its answers from the server. */
+  const form = async <P,>(component: (props: P) => unknown, props: P, who: object = company) => {
+    const f = open(component, props, who);
+    const show = async () => { f.see(); await settle(); };
+    await show();
+    const by = (key: string, value: string, at = 0) => f.see().filter((n) => n.props[key] === value)[at]!;
+    const change = async (n: Node, value: unknown) => { (n.props.onChange as (v: unknown) => void)(value); await show(); };
+    const select = (value: string) => f.see().filter((n) => n.type === 'select').find((n) => n.props.value === value)!;
+    const rate = () => f.see().find((n) => n.type === 'input' && n.props.inputMode === 'decimal');
+    return {
+      ...f, by, change, select, rate,
+      item: (id: string, at = 0) => change(by('placeholder', 'Item', at), id),
+      unit: (at: number, unit: string) => change(f.see().filter((n) => n.type === 'select' && flatten(n.props.children).some((o) => o.props.value === 'carton'))[at]!, { target: { value: unit } }),
+      price: (at = 0) => by('ariaLabel', 'Price', at).props.value,
+      write: (price: number, at = 0) => change(by('ariaLabel', 'Price', at), price),
+      qty: (qty: number, at = 0) => change(by('ariaLabel', 'Qty', at), qty),
+      choose: (from: string, to: string) => change(select(from), { target: { value: to } }),
+      writeRate: (text: string) => change(rate()!, { target: { value: text } })
+    };
+  };
+  const newOrder = { reps: [], licencePolicy: 'off' as const, partyId: 'shop', date: '2026-11-20', onClose: () => {} };
+
+  beforeEach(() => {
+    hand.data = { items: [med, serum], parties: [{ id: 'shop', code: '1', name: 'Shop B', phone: '' }], warehouses: [{ id: 'main', code: 'WH1', name: name('Main'), active: true }, { id: 'van', code: 'VAN1', name: name('Van 1'), active: true }] };
+    // the board: 1,310 dinars a dollar on the 20th, 1,320 from the 21st; the shop buys medicine at 3,500 a box
+    vi.spyOn(fxApi, 'rateOn').mockImplementation(async (day) => ({ date: day!, rateX100: day! > '2026-11-20' ? 132_000 : 131_000, source: 'board' }) as never);
+    vi.spyOn(pricesApi, 'priceFor').mockImplementation(async (itemId) => (itemId === 'med'
+      ? { itemId, price: 3_500, currency: 'IQD', list: 'wholesale', source: 'item_prices', converted: false } : { itemId, price: 9_000, currency: 'USD', list: 'wholesale', source: 'retail', converted: false }));
+  });
+
+  it('starts a line as a sales invoice does: in the order’s currency, a carton too, at the customer’s own price', () => {
+    const own = { price: 3_500, source: 'item_prices' } as const;
+    // a dollar item in dinars: the box, and the carton of ten boxes (not 90,000, its cents)
+    expect([orderPrice(serum as never, '', undefined, 'IQD', 131_000), orderPrice(serum as never, 'carton', undefined, 'IQD', 131_000)]).toEqual([117_900, 1_179_000]);
+    // the carton's own price for who buys at the item's price; ten times the customer's for who has a list
+    expect([orderPrice(med as never, 'carton', undefined, 'IQD', 0), orderPrice(med as never, 'carton', { price: 4_000, source: 'retail' }, 'IQD', 0), orderPrice(med as never, 'carton', own, 'IQD', 0)]).toEqual([40_000, 40_000, 35_000]);
+    // a dinar item in dollars, and the carton's own price in dollars
+    expect([orderPrice(med as never, '', undefined, 'USD', 160_000), orderPrice(med as never, 'carton', undefined, 'USD', 160_000)]).toEqual([250, 2_500]);
+    // no rate yet: no price, never the same digits in the other currency
+    expect([orderPrice(serum as never, '', undefined, 'IQD', 0), orderPrice(med as never, '', undefined, 'USD', 0)]).toEqual([null, null]);
+  });
+
+  it('starts a dollar order at the day’s rate, and prices follow the unit, the currency and the rate', async () => {
+    const f = await form(OrderForm, newOrder);
+    await f.item('med');
+    expect(f.price()).toBe(3_500);
+    await f.unit(0, 'carton');
+    expect(f.price()).toBe(35_000);
+    await f.press('Add a line');
+    await f.item('serum', 1);
+    // at the company's rate: a dinar order has none of its own
+    expect(f.price(1)).toBe(117_000);
+    await f.choose('IQD', 'USD');
+    expect(f.rate()!.props.value).toBe('1310');
+    expect([f.price(0), f.price(1)]).toEqual([2_670, 9_000]);
+    // a rate of one's own, also with the digits of an Arabic keyboard
+    await f.writeRate('١٤٠٠');
+    expect([f.price(0), f.price(1)]).toEqual([2_500, 9_000]);
+    await f.qty(2_000);
+    await f.qty(1_000, 1);
+    const made = vi.spyOn(wholesaleApi, 'createOrder').mockResolvedValue(order({}));
+    await f.press('Save');
+    expect(made.mock.calls[0]![0]).toMatchObject({
+      currency: 'USD', rateX100: 140_000, lines: [{ itemId: 'med', unit: 'carton', unitQtyMilli: 2_000, unitPrice: 2_500 }, { itemId: 'serum', qtyMilli: 1_000, unitPrice: 9_000 }]
+    });
+  });
+
+  it('keeps a price written by hand, whatever the rate and the customer become', async () => {
+    const f = await form(OrderForm, { ...newOrder, partyId: undefined });
+    await f.item('med');
+    await f.choose('IQD', 'USD');
+    await f.write(250);
+    await f.writeRate('1500');
+    await f.change(f.by('placeholder', 'Shop'), 'shop');
+    expect(f.price()).toBe(250);
+    // in the other currency it is that price at the company's rate, and exactly itself again when turned back
+    await f.choose('USD', 'IQD');
+    expect(f.price()).toBe(3_250);
+    await f.choose('IQD', 'USD');
+    expect(f.price()).toBe(250);
+    // another item, or unit, starts again from its own price
+    await f.unit(0, 'carton');
+    expect(f.price()).toBe(2_330);
+  });
+
+  it('opens a saved order at its own rate and prices; only the dollar at 1.00 of before the update gets the day’s', async () => {
+    const saved = (rateX100: number) => ({ ...newOrder, order: order({ status: 'draft', currency: 'USD', rateX100, lines: [line({ unitPrice: 275 })] }) });
+    const f = await form(OrderForm, saved(125_000));
+    expect([f.rate()!.props.value, f.price()]).toEqual(['1250', 275]);
+    expect(fxApi.rateOn).not.toHaveBeenCalled();
+    const old = await form(OrderForm, saved(100));
+    expect([old.rate()!.props.value, old.price()]).toEqual(['1310', 275]);
+  });
+
+  it('fills the rate of a collection and of a handover in the same way, and sends it as written', async () => {
+    const collected = vi.spyOn(wholesaleApi, 'collect').mockResolvedValue({} as never);
+    const f = await form(CollectForm, { repId: 'raz', partyId: 'shop', date: '2026-11-21', onClose: () => {} });
+    await f.choose('IQD', 'USD');
+    expect(f.rate()!.props.value).toBe('1320');
+    await f.writeRate('1,310.5');
+    (f.see().find((n) => n.props.currency === 'USD')!.props.onChange as (v: number) => void)(5_000);
+    await f.press('Save');
+    expect(collected.mock.calls[0]![0]).toMatchObject({ currency: 'USD', rateX100: 131_050, amount: 5_000 });
+
+    const handed = vi.spyOn(wholesaleApi, 'handOver').mockResolvedValue({} as never);
+    const h = await form(HandOverForm, { repId: 'raz', settings: { officeCashAccount: '1811', overdueDays: 30, limitMode: 'warn' } as never, onClose: () => {} });
+    await h.choose('IQD', 'USD');
+    expect(h.rate()!.props.value).toBe('1320');
+    await h.press('Hand cash to the office');
+    expect(handed.mock.calls[0]![0]).toMatchObject({ currency: 'USD', rateX100: 132_000, toAccount: '1811' });
+  });
+
+  it('says in every language why a dollar at 1.00 is refused', () => {
+    const refused = new ApiError(400, 'validation', [{ code: 'rate_invalid', field: 'dollar' }]);
+    const said = LANGS.map((l) => errorMessages(refused, i18n[l]).join());
+    expect(said[1]).toBe('The dollar rate can’t be 1. Enter how many dinars one dollar is, for example 1310.');
+    expect(new Set(said).size).toBe(3);
+    for (const text of said) expect(text).toContain('1310');
+  });
+
+  it('delivers from the warehouse its box shows: the first for the office, a rep’s own van for the rep', async () => {
+    const reps = [{ id: 'raz', userId: 'u1', name: 'Raz', warehouseId: 'van', loadWarehouseId: 'main' }] as RepView[];
+    for (const [who, from] of [[company, 'main'], [{ ...company, permissions: ['sales'], seesBooks: false, userKey: 'user:u1' }, 'van']] as const) {
+      const made = vi.spyOn(wholesaleApi, 'createOrder').mockResolvedValue(order({}));
+      made.mockClear();
+      const f = await form(OrderForm, { ...newOrder, reps }, who);
+      expect(f.select(from), from).toBeDefined();
+      await f.item('med');
+      await f.qty(1_000);
+      await f.press('Save');
+      expect(made.mock.calls[0]![0].warehouseId).toBe(from);
+      // another one chosen is the one sent
+      await f.choose(from, from === 'van' ? 'main' : 'van');
+      await f.press('Save');
+      expect(made.mock.calls[1]![0].warehouseId).toBe(from === 'van' ? 'main' : 'van');
+    }
+  });
+});
+
+describe('the van’s count (2.1, fault 30)', () => {
+  it('is written by the rep and by the stock team, and only read by who has neither', () => {
+    const reps = [{ id: 'raz', userId: 'u1', name: 'Raz', warehouseId: 'van', loadWarehouseId: 'main' }] as RepView[];
+    const row = { itemId: 'med', code: 'MED', name: name('Medicine'), opening: 0, loaded: 48_000, unloaded: 0, sold: 0, returned: 0, other: 0, expected: 48_000, counted: 47_000 };
+    hand.data = { vanDay: { repId: 'raz', date: '2026-11-20', status: 'open', adjustmentId: null, rows: [row] }, vanMoves: [] };
+    const shown = (permissions: string[]) => {
+      const van = open(Vans, { reps }, { ...(data as object), permissions });
+      van.see();
+      return [!!van.button('Save the count'), !!van.see().find((n) => n.props.ariaLabel === 'Counted'), !!van.button('Close the count')];
+    };
+    expect(shown(['admin'])).toEqual([true, true, true]);
+    expect(shown(['stock'])).toEqual([true, true, true]);
+    expect(shown(['sales'])).toEqual([true, true, false]);
+    // (the Viewer role: the server refuses it)
+    expect(shown(['books'])).toEqual([false, false, false]);
+    const viewer = open(Vans, { reps }, { ...(data as object), permissions: ['books'] });
+    viewer.see();
+    expect(viewer.see().filter((n) => n.type === 'td').map((n) => n.props.children)).toContain(i18n.en.qty(47_000));
   });
 });
 

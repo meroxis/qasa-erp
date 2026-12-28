@@ -32,7 +32,8 @@ export interface DriverInput { name: string; phone?: string; userId?: string | n
 export interface Handover { id: string; driverId: string; driverName: string; amount: number; entryId: string; entryNumber: string; entryStatus: string; createdBy: string; createdAt: string }
 
 export const deliveryApi = {
-  orders: (f: { status?: DeliveryStatus | 'open'; from?: string; to?: string; driverId?: string } = {}) =>
+  /** from, to: when they were taken; finishedOn (2.1): the day they were delivered or cancelled */
+  orders: (f: { status?: DeliveryStatus | 'open'; from?: string; to?: string; finishedOn?: string; driverId?: string } = {}) =>
     request<{ available: boolean; orders: DeliveryOrderSummary[] }>('GET', '/api/delivery/orders' + qs(f)),
   order: (id: string) => request<DeliveryOrder>('GET', `/api/delivery/orders/${id}`),
   // what books money or stock goes with a key held until the server answers (send-once.ts): a second tap, or a retry

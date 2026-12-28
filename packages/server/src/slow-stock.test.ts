@@ -3,6 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { openDatabase, type Db } from './db.ts';
 import { buildApp } from './app.ts';
 import { slowStock } from './slow-stock.ts';
+import { transaction } from './db.ts';
+import { addStockMove, createItem } from './items.ts';
 
 let db: Db;
 let app: FastifyInstance;
@@ -89,6 +91,25 @@ describe('dead stock', () => {
     if (ret.json().status !== 'posted') expect((await post(`/api/invoices/${ret.json().id}/post`)).statusCode).toBe(200);
     const after = slowStock(db, { asOf: DAY, days: 30, mode: 'dead', coverDays: 180 });
     expect(after.rows.map((x) => x.code).sort()).toEqual(['RICE', 'SOAP', 'TEA']);
+  });
+});
+
+describe('a big shop', () => {
+  it('gets every item in the report, as many as its total says', async () => {
+    transaction(db, () => {
+      for (let i = 1; i <= 2_100; i++) {
+        const code = `OLD-${String(i).padStart(4, '0')}`;
+        const { id } = createItem(db, { code, name: one(code), unit: 'piece', salePrice: 1_000, saleCurrency: 'IQD' }, 'Mer');
+        addStockMove(db, { itemId: id, warehouseId, date: '2026-05-01', qtyMilli: 1_000, value: i, sourceType: 'opening', sourceId: 'opening' });
+      }
+    });
+    const r = (await get(`/api/brief/reports/slow-stock?date=${DAY}&days=90&mode=dead`)).json();
+    // (the rice too: nothing of it sold in the window)
+    expect(r.total.items).toBe(2_101);
+    expect(r.rows).toHaveLength(r.total.items);
+    // the one of least value is not left out
+    expect(r.rows.at(-1)).toMatchObject({ code: 'OLD-0001', value: 1 });
+    expect(r.rows.reduce((t: number, x: { value: number }) => t + x.value, 0)).toBe(r.total.value);
   });
 });
 

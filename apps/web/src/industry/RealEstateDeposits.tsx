@@ -7,6 +7,7 @@ import { ReceiptApproval } from './ReceiptApproval.tsx';
 import { href } from '../router.ts';
 import { realEstateApi, type DepositStatus, type ReDepositView, type ReUnitView } from './real-estate-api.ts';
 import { useFxRate } from './fx-prefill.ts';
+import { ownSafe } from './quick-voucher.ts';
 import { ReverseModal } from './ReverseModal.tsx';
 
 /**
@@ -111,17 +112,17 @@ export function UnitDeposits({ unit, currency, onChanged }: { unit: ReUnitView; 
 
 const rateValue = (s: string) => rateToX100(Number(toWesternDigits(s)));
 
-function TakeModal({ unit: u, currency, onClose, onDone }: { unit: ReUnitView; currency: CurrencyCode; onClose(): void; onDone(waits: boolean): void }) {
+export function TakeModal({ unit: u, currency, onClose, onDone }: { unit: ReUnitView; currency: CurrencyCode; onClose(): void; onDone(waits: boolean): void }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings } = useData();
+  const { accounts, settings } = useData();
   const customers = useLoad(() => api.parties({ type: 'customer', active: 'true' }), []);
   const options: PickOption[] = (customers.data ?? []).map((p: PartyView) => ({ id: p.id, code: p.code, label: p.name, search: p.phone }));
   const [partyId, setPartyId] = useState(u.party?.id ?? '');
   const [amount, setAmount] = useState<number | null>(null);
   const [date, setDate] = useState(todayIso());
   const [until, setUntil] = useState(u.reservedUntil ?? '');
-  const [cash, setCash] = useState(settings?.postingAccounts.cash ?? '');
+  const [cash, setCash] = useState(ownSafe(accounts, settings?.postingAccounts.cash));
   const [rate, setRate] = useFxRate(currency, date);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -166,12 +167,12 @@ function TakeModal({ unit: u, currency, onClose, onDone }: { unit: ReUnitView; c
   );
 }
 
-function RefundModal({ unit: u, deposit: d, onClose, onDone }: { unit: ReUnitView; deposit: ReDepositView; onClose(): void; onDone(): void }) {
+export function RefundModal({ unit: u, deposit: d, onClose, onDone }: { unit: ReUnitView; deposit: ReDepositView; onClose(): void; onDone(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings } = useData();
+  const { accounts, settings } = useData();
   const [date, setDate] = useState(todayIso());
-  const [cash, setCash] = useState(settings?.postingAccounts.cash ?? '');
+  const [cash, setCash] = useState(ownSafe(accounts, settings?.postingAccounts.cash));
   const [rate, setRate] = useFxRate(d.currency, date);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);

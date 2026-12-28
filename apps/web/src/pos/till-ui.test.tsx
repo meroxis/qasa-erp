@@ -10,6 +10,7 @@ import { PaymentPanel, type PaySummary } from './PaymentPanel.tsx';
 import { askBeforeClear, ClearDialog, Keypad, ShortcutsHelp, TILL_KEYS } from './Dialogs.tsx';
 import { protectTill, tillProtected, type SupervisorRules } from './rules-api.ts';
 import { CartLines } from './Cart.tsx';
+import { openNotes } from './shared.ts';
 import { TILL_UI_TEXT } from '../i18n/till-ui.ts';
 import { tillPart, tillSource } from '../till-source.ts';
 import type { ItemView } from '../api.ts';
@@ -119,6 +120,17 @@ describe('the cart', () => {
     const html = wrap(<CartLines cart={[{ item: tea, qtyMilli: 1000, unitPrice: 1000, unit: null }, { item: sugar, qtyMilli: 1000, unitPrice: 500, unit: null }]} currency="IQD" warehouseId="w"
       offerByLine={{}} offerNames={{}} flash={null} rxItems={new Set()} onQty={() => {}} onUnit={() => {}} onLine={() => {}} onRemove={() => {}} onPrice={null} />);
     expect(html).toMatch(/pos-line-n num">1<.*Tea.*pos-line-n num">2<.*Sugar/);
+  });
+
+  it('shows no unit to change on an open-price line (its amount is for what was typed), and keeps the notes within what the server takes', () => {
+    const boxed = { ...tea, units: [{ unit: 'box', factorMilli: 12_000, salePrice: null }] } as unknown as ItemView;
+    const line = { item: boxed, qtyMilli: 1000, unitPrice: 2000, unit: null };
+    const cart = (l: typeof line & { openNo?: number }) => wrap(<CartLines cart={[l]} currency="IQD" warehouseId="w" offerByLine={{}} offerNames={{}} flash={null} rxItems={new Set()}
+      onQty={() => {}} onUnit={() => {}} onLine={() => {}} onRemove={() => {}} onPrice={null} />);
+    expect(cart(line)).toContain('title="Unit"');
+    expect(cart({ ...line, openNo: 1 })).not.toContain('title="Unit"');
+    expect(openNotes([{ ...line, openNo: 1, note: 'bag' }, line, { ...line, openNo: 2, note: 'ice' }], (l) => l.item.code)).toBe('TEA: bag · TEA: ice');
+    expect(openNotes(Array.from({ length: 9 }, (_, i) => ({ ...line, openNo: i + 1, note: 'x'.repeat(120) })), () => 'Tea')).toHaveLength(500);
   });
 
   it('says so when empty', () => {

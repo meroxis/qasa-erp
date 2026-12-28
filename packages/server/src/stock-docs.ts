@@ -11,6 +11,7 @@ import { assertValid, insertEntry, nextNumber, reverseEntryInternal } from './jo
 import { addStockMove, stockOf } from './items.ts';
 import { isPeriodLocked, readSetting } from './settings.ts';
 import { resolveLines } from './item-units.ts';
+import { inWarehousesSql } from './branches.ts';
 import {
   addTaken, allocateOut, assertReversible, batchColumns, batchTracking, cancelBatchMoves, inboundBatch, lineBatchErrors, writeBatchMoves,
   type BatchError, type BatchMove
@@ -159,11 +160,16 @@ export function getStockDoc(db: Db, id: string): StockDocView {
   };
 }
 
-export function listStockDocs(db: Db, f: { kind?: StockDocKind | undefined; status?: StockDocStatus | undefined } = {}): StockDocSummary[] {
+/** `warehouses`: a user limited to branches gets the documents of theirs, and the transfers sent to them. */
+export function listStockDocs(db: Db, f: { kind?: StockDocKind | undefined; status?: StockDocStatus | undefined; warehouses?: readonly string[] | null | undefined } = {}): StockDocSummary[] {
   const where: string[] = [];
   const params: string[] = [];
   if (f.kind) { where.push('d.kind = ?'); params.push(f.kind); }
   if (f.status) { where.push('d.status = ?'); params.push(f.status); }
+  if (f.warehouses) {
+    where.push(`(${inWarehousesSql('d.warehouse_id', f.warehouses)} OR ${inWarehousesSql('d.to_warehouse_id', f.warehouses)})`);
+    params.push(...f.warehouses, ...f.warehouses);
+  }
   return (db.prepare(`${SELECT_DOC} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY d.date DESC, d.created_at DESC LIMIT 500`).all(...params) as unknown as DocRow[])
     .map(toSummary);
 }

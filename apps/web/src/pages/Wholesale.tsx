@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { bonusQtyText, isExpired, pairBonus, todayIso, type BonusRow, type CurrencyCode, type UnitCode } from '@qasa/core';
+import { bonusQtyText, isExpired, pairBonus, rateFromX100, todayIso, type BonusRow, type CurrencyCode, type UnitCode } from '@qasa/core';
 import { api, ApiError, type ControlledAtPost, type ItemView, type LicencePolicy, type PartyView } from '../api.ts';
 import { AccountCombo, AmountInput, EmptyState, ErrorBox, Modal, QtyInput, SearchCombo, useData, useLoad, usePageNav, useToast, type PickOption } from '../components.tsx';
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { href } from '../router.ts';
-import { unitLabel } from '../industry/units.ts';
-import { pricesApi } from '../industry/prices-api.ts';
+import { salePriceFor, unitLabel } from '../industry/units.ts';
+import { pricesApi, type PriceQuote } from '../industry/prices-api.ts';
+import { useRatePrefill } from '../industry/fx-prefill.ts';
+import { parseRateText } from '../industry/quick-voucher.ts';
 import { BatchPick } from '../industry/BatchFields.tsx';
 import { askForLines } from '../industry/controlled-ask.ts';
 import { partyOption } from '../industry/PartyPicker.tsx';
@@ -17,6 +19,7 @@ import {
 import { LockedFeature } from '../industry/LockedFeature.tsx';
 import { Paper, PrintPart, PrintPartButton } from '../industry/PrintPart.tsx';
 import { PlanNote } from '../plan-note.tsx';
+import { convertAmount } from './currency-switch.ts';
 
 /**
  * الجملة والتوزيع (1.8): the rep's day on their route (visits, orders, collections), the sales orders with credit
@@ -65,6 +68,21 @@ function useAction(onDone: () => void) {
     }
   };
   return { busy, error, setError, run };
+}
+
+/**
+ * The dollar's rate of a form: the rate board's for its day (else the company's) until someone writes their own, as on an
+ * invoice. A paper already in dollars keeps its own (`saved`). `rateX100` is 0 while there is none to send.
+ */
+function useDollarRate(currency: CurrencyCode, day: string, saved?: number): { rateX100: number; box: ReactNode } {
+  const { t } = useI18n();
+  const { settings } = useData();
+  const [text, setText] = useState(() => { const first = saved ?? settings?.defaultRateX100; return first ? String(rateFromX100(first)) : ''; });
+  const prefill = useRatePrefill({ active: saved === undefined, currency, date: day, setRateText: setText });
+  return {
+    rateX100: parseRateText(text) ?? 0,
+    box: currency === 'USD' && <Field label={t('ws_rate')}><input className="input num" inputMode="decimal" value={text} onChange={(e) => { prefill.typed(); setText(e.target.value); }} /></Field>
+  };
 }
 
 const stateKey = (s: DocState): Key => (s === 'approved' ? 'ws_state_approved' : s === 'waiting' ? 'ws_state_waiting' : s === 'cancelled' ? 'ws_state_cancelled' : 'ws_state_rejected');
@@ -214,8 +232,21 @@ function Day({ reps, licencePolicy }: { reps: RepView[]; licencePolicy: LicenceP
 
 /** A row of the order form: `free` is what is given free beside the quantity (2.1), in the same unit. */
 export interface OrderRow { itemId: string; unit: UnitCode | ''; qty: number | null; free: number | null; price: number | null }
-type Line = OrderRow & { key: number };
-const emptyRow: OrderRow = { itemId: '', unit: '', qty: null, free: null, price: null };
+/** `byHand`: the price someone wrote, or agreed in the saved order, in the currency it was written in; null: the price list's (orderPrice). */
+type Line = Omit<OrderRow, 'price'> & { key: number; byHand: { price: number | null; currency: CurrencyCode } | null };
+const emptyLine: Omit<Line, 'key'> = { itemId: '', unit: '', qty: null, free: null, byHand: null };
+
+/**
+ * The price a line starts with, by the rules of a sales invoice: what the customer buys the item at (`list`, once it is
+ * known), else the item's own price; for another unit its own price, or that of what it holds (always so from a customer's
+ * list). In the order's currency at `rateX100`; null while there is no rate to convert it at.
+ */
+export function orderPrice(it: Pick<ItemView, 'salePrice' | 'saleCurrency' | 'units'>, unit: UnitCode | '', list: Pick<PriceQuote, 'price' | 'source'> | undefined, currency: CurrencyCode, rateX100: number): number | null {
+  if (it.saleCurrency !== currency && rateX100 <= 0) return null;
+  const inOrder = (price: number) => convertAmount(price, it.saleCurrency, currency, rateX100);
+  const own = it.units.find((u) => u.unit === unit)?.salePrice ?? null;
+  return salePriceFor(it, unit || null, inOrder(list?.price ?? it.salePrice), { own: own === null ? null : inOrder(own), fromList: !!list && list.source !== 'retail' });
+}
 
 /** A line's quantity in the unit it was written in. */
 const written = (l: Pick<OrderLineView, 'unit' | 'unitQtyMilli' | 'qtyMilli'>): number => (l.unit ? l.unitQtyMilli ?? l.qtyMilli : l.qtyMilli);
@@ -297,10 +328,15 @@ export function OrderForm({ reps, licencePolicy, repId, partyId, date, order, on
   const [party, setParty] = useState(order?.partyId ?? partyId ?? '');
   const [day, setDay] = useState(order?.date ?? date ?? todayIso());
   const [currency, setCurrency] = useState<CurrencyCode>(order?.currency ?? 'IQD');
-  const [rate, setRate] = useState<number>(order?.rateX100 ?? 100);
-  const [warehouseId, setWarehouseId] = useState(order?.warehouseId ?? rep?.warehouseId ?? '');
+  const { settings, permissions, seesBooks, userKey } = useData();
+  // (a dollar order saved at 1.00, the dinars' rate, before 2.1: the day's rate, like a new one)
+  const dollar = useDollarRate(currency, day, order?.currency === 'USD' && order.rateX100 !== 100 ? order.rateX100 : undefined);
+  const [chosenWarehouse, setWarehouseId] = useState(order?.warehouseId ?? rep?.warehouseId ?? '');
+  // until one is chosen, the one the server would take: a rep's own van, else the first the box shows
+  const office = seesBooks !== false || !!permissions?.includes('admin');
+  const warehouseId = chosenWarehouse || (office ? undefined : reps.find((r) => userKey === `user:${r.userId}`)?.warehouseId) || (warehouses.data ?? []).find((w) => w.active)?.id || '';
   const [notes, setNotes] = useState(order?.notes ?? '');
-  const [lines, setLines] = useState<Line[]>((order ? orderRows(order.lines) : [emptyRow]).map((r, key) => ({ ...r, key })));
+  const [drafts, setLines] = useState<Line[]>(order ? orderRows(order.lines).map(({ price, ...r }, key) => ({ ...r, key, byHand: { price, currency: order.currency } })) : [{ ...emptyLine, key: 0 }]);
   const { busy, error, run } = useAction(onClose);
   const itemList = items.data ?? [];
   const itemOptions = useMemo(() => itemList.map((it) => itemOption(i18n, it)), [itemList, i18n]);
@@ -310,23 +346,39 @@ export function OrderForm({ reps, licencePolicy, repId, partyId, date, order, on
   const licence = licenceState(customer, day) ?? (order && order.partyId === party ? order.licence : null);
 
   const setLine = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  const pickItem = (key: number, itemId: string) => {
-    const it = itemList.find((x) => x.id === itemId);
-    setLine(key, { itemId, unit: '', price: it?.salePrice ?? null });
-    // the customer's own price (wholesale or retail list), as the invoice does
-    if (itemId) void pricesApi.priceFor(itemId, party || null, currency, rate).then((q) => setLine(key, { price: q.price })).catch(() => {});
-  };
-  const pickUnit = (key: number, itemId: string, unit: UnitCode | '') => {
-    const it = itemList.find((x) => x.id === itemId);
-    const u = it?.units.find((x) => x.unit === unit);
-    setLine(key, { unit, price: u ? u.salePrice ?? Math.round(((it?.salePrice ?? 0) * u.factorMilli) / 1000) : it?.salePrice ?? null });
-  };
-  const amount = (l: Line) => (l.qty && l.price !== null ? Math.round((l.qty * l.price) / 1000) : 0);
+  // the customer's own price of each item (wholesale or retail list), in the item's currency, as the invoice asks for it
+  const [lists, setLists] = useState<Readonly<Record<string, PriceQuote>>>({});
+  const asked = useRef(new Set<string>());
+  const listKey = (itemId: string) => `${party} ${itemId}`;
+  useEffect(() => {
+    if (!party) return;
+    for (const { itemId, byHand } of drafts) {
+      const key = listKey(itemId);
+      if (!itemId || byHand || asked.current.has(key)) continue;
+      asked.current.add(key);
+      // (not answered: the item's own price stays, and it is asked again with the next change)
+      pricesApi.priceFor(itemId, party).then((q) => setLists((all) => ({ ...all, [key]: q })), () => { asked.current.delete(key); });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [party, drafts]);
+  // Prices follow the customer, the currency and the rate, so none is left over from before: a filled-in one is worked
+  // out again; one written by hand stays, and is converted only while the order is in the other currency (as a quote's).
+  // An item priced in dollars goes into a dinar order at the company's rate
+  const priceRate = currency === 'USD' ? dollar.rateX100 : settings?.defaultRateX100 ?? 0;
+  const lines = drafts.map((l) => {
+    const it = itemList.find((x) => x.id === l.itemId);
+    const { byHand } = l;
+    const price = !byHand ? (it ? orderPrice(it, l.unit, lists[listKey(l.itemId)], currency, priceRate) : null)
+      : byHand.price === null || byHand.currency === currency ? byHand.price
+      : priceRate > 0 ? convertAmount(byHand.price, byHand.currency, currency, priceRate) : null;
+    return { ...l, price };
+  });
+  const amount = (l: Pick<OrderRow, 'qty' | 'price'>) => (l.qty && l.price !== null ? Math.round((l.qty * l.price) / 1000) : 0);
   const total = lines.reduce((s, l) => s + amount(l), 0);
-  const ready = party && orderReady(lines) && (currency === 'IQD' || rate > 0);
+  const ready = party && orderReady(lines) && (currency === 'IQD' || dollar.rateX100 > 0);
 
   const body = (): OrderInput => ({
-    partyId: party, date: day, currency, rateX100: currency === 'IQD' ? 100 : rate, notes: notes.trim() || undefined,
+    partyId: party, date: day, currency, rateX100: currency === 'IQD' ? 100 : dollar.rateX100, notes: notes.trim() || undefined,
     ...(warehouseId ? { warehouseId } : {}), ...(rep ? { repId: rep.id } : {}),
     lines: orderLines(lines)
   });
@@ -339,7 +391,7 @@ export function OrderForm({ reps, licencePolicy, repId, partyId, date, order, on
           <Field label={t('ws_currency')}>
             <select className="input" value={currency} onChange={(e) => setCurrency(e.target.value as CurrencyCode)}><option value="IQD">{t('iqdName')}</option><option value="USD">{t('usdName')}</option></select>
           </Field>
-          {currency === 'USD' && <Field label={t('ws_rate')}><input className="input num" inputMode="numeric" value={rate ? String(rate / 100) : ''} onChange={(e) => setRate(Math.round(Number(e.target.value) * 100) || 0)} /></Field>}
+          {dollar.box}
           <Field label={t('ws_from')}>
             <select className="input" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
               {(warehouses.data ?? []).filter((w) => w.active).map((w) => <option key={w.id} value={w.id}>{w.code} · {i18n.name(w.name)}</option>)}
@@ -362,16 +414,16 @@ export function OrderForm({ reps, licencePolicy, repId, partyId, date, order, on
                 const it = itemList.find((x) => x.id === l.itemId);
                 return (
                   <tr key={l.key}>
-                    <td style={{ minWidth: 220 }}><SearchCombo value={l.itemId} options={itemOptions} onChange={(id) => pickItem(l.key, id)} placeholder={t('ws_item')} /></td>
+                    <td style={{ minWidth: 220 }}><SearchCombo value={l.itemId} options={itemOptions} onChange={(itemId) => setLine(l.key, { itemId, unit: '', byHand: null })} placeholder={t('ws_item')} /></td>
                     <td>
-                      <select className="input" value={l.unit} disabled={!it || !it.units.length} onChange={(e) => pickUnit(l.key, l.itemId, e.target.value as UnitCode | '')}>
+                      <select className="input" value={l.unit} disabled={!it || !it.units.length} onChange={(e) => setLine(l.key, { unit: e.target.value as UnitCode | '', byHand: null })}>
                         <option value="">{it ? unitLabel(i18n, it.unit) : '—'}</option>
                         {(it?.units ?? []).map((u) => <option key={u.unit} value={u.unit}>{unitLabel(i18n, u.unit)}</option>)}
                       </select>
                     </td>
                     <td><QtyInput value={l.qty} onChange={(v) => setLine(l.key, { qty: v })} ariaLabel={t('ws_qty')} /></td>
                     <td style={{ minWidth: 70 }}><QtyInput value={l.free} onChange={(v) => setLine(l.key, { free: v })} ariaLabel={t('ws_freeQty')} /></td>
-                    <td><AmountInput value={l.price} currency={currency} onChange={(v) => setLine(l.key, { price: v })} ariaLabel={t('ws_price')} /></td>
+                    <td><AmountInput value={l.price} currency={currency} onChange={(price) => setLine(l.key, { byHand: { price, currency } })} ariaLabel={t('ws_price')} /></td>
                     <td className="num">{i18n.money(amount(l), currency)}</td>
                     <td><button type="button" className="btn small" onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : ls))}>{t('ws_remove')}</button></td>
                   </tr>
@@ -381,7 +433,7 @@ export function OrderForm({ reps, licencePolicy, repId, partyId, date, order, on
           </table>
         </div>
         <div className="row">
-          <button type="button" className="btn" onClick={() => setLines((ls) => [...ls, { ...emptyRow, key: Math.max(...ls.map((x) => x.key)) + 1 }])}>{t('ws_addLine')}</button>
+          <button type="button" className="btn" onClick={() => setLines((ls) => [...ls, { ...emptyLine, key: Math.max(...ls.map((x) => x.key)) + 1 }])}>{t('ws_addLine')}</button>
           <strong style={{ marginInlineStart: 'auto' }}>{t('ws_total')}: {i18n.money(total, currency)}</strong>
         </div>
         <Field label={t('notes')}><input className="input" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} /></Field>
@@ -672,11 +724,13 @@ function Orders({ reps, licencePolicy }: { reps: RepView[]; licencePolicy: Licen
 
 /* ---------- vans ---------- */
 
-function Vans({ reps }: { reps: RepView[] }) {
+export function Vans({ reps }: { reps: RepView[] }) {
   const i18n = useI18n();
   const { t } = i18n;
   const { permissions, seesBooks } = useData();
   const stock = !!permissions?.includes('admin') || !!permissions?.includes('stock');
+  // the rep or the stock team counts the van; someone who only reads the books sees the count
+  const mayCount = stock || !!permissions?.includes('sales');
   const [repId, setRepId] = useState(reps[0]!.id);
   const [date, setDate] = useState(todayIso());
   const day = useLoad(() => wholesaleApi.vanDay(repId, date), [repId, date]);
@@ -733,7 +787,7 @@ function Vans({ reps }: { reps: RepView[] }) {
                     <td className="num">{i18n.qty(r.sold)}</td><td className="num">{i18n.qty(r.returned)}</td><td className="num">{i18n.qty(r.other)}</td>
                     <td className="num"><strong>{i18n.qty(r.expected)}</strong></td>
                     <td className="num" style={{ minWidth: 110 }}>
-                      {d.status === 'closed' ? i18n.qty(r.counted ?? 0) : <QtyInput value={c} onChange={(v) => setCounts((m) => ({ ...m, [r.itemId]: v }))} ariaLabel={t('ws_counted')} />}
+                      {d.status === 'closed' ? i18n.qty(r.counted ?? 0) : !mayCount ? (c === null ? '—' : i18n.qty(c)) : <QtyInput value={c} onChange={(v) => setCounts((m) => ({ ...m, [r.itemId]: v }))} ariaLabel={t('ws_counted')} />}
                     </td>
                     <td className="num">{c === null ? '—' : i18n.qty(c - r.expected, { plus: true })}</td>
                   </tr>
@@ -743,7 +797,7 @@ function Vans({ reps }: { reps: RepView[] }) {
           </table>
         </div>
       )}
-      {d && d.rows.length > 0 && d.status !== 'closed' && (
+      {d && d.rows.length > 0 && d.status !== 'closed' && mayCount && (
         <div className="row" style={{ flexWrap: 'wrap' }}>
           <button type="button" className="btn primary" disabled={busy}
             onClick={() => void run(() => wholesaleApi.saveVanCount(repId, date, Object.entries(counts).filter(([, v]) => v !== null).map(([itemId, v]) => ({ itemId, countedMilli: Math.max(0, v!) }))))}>
@@ -875,17 +929,17 @@ export function VanMoveForm({ rep, direction, date, onClose }: { rep: RepView; d
 
 /* ---------- collections and handovers ---------- */
 
-function CollectForm({ repId, partyId, date, onClose }: { repId: string; partyId?: string; date?: string; onClose(): void }) {
+export function CollectForm({ repId, partyId, date, onClose }: { repId: string; partyId?: string; date?: string; onClose(): void }) {
   const { t } = useI18n();
   const { options: customers, error: customersError } = useCustomers();
   const [party, setParty] = useState(partyId ?? '');
   const [day, setDay] = useState(date ?? todayIso());
   const [currency, setCurrency] = useState<CurrencyCode>('IQD');
-  const [rate, setRate] = useState(0);
+  const dollar = useDollarRate(currency, day);
   const [amount, setAmount] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
   const { busy, error, run } = useAction(onClose);
-  const ready = party && amount && amount > 0 && (currency === 'IQD' || rate > 0);
+  const ready = party && amount && amount > 0 && (currency === 'IQD' || dollar.rateX100 > 0);
   return (
     <Modal title={t('ws_collect')} onClose={onClose}>
       <div className="stack">
@@ -895,14 +949,14 @@ function CollectForm({ repId, partyId, date, onClose }: { repId: string; partyId
           <Field label={t('ws_currency')}>
             <select className="input" value={currency} onChange={(e) => setCurrency(e.target.value as CurrencyCode)}><option value="IQD">{t('iqdName')}</option><option value="USD">{t('usdName')}</option></select>
           </Field>
-          {currency === 'USD' && <Field label={t('ws_rate')}><input className="input num" inputMode="numeric" value={rate ? String(rate / 100) : ''} onChange={(e) => setRate(Math.round(Number(e.target.value) * 100) || 0)} /></Field>}
+          {dollar.box}
           <Field label={t('ws_amount')}><AmountInput value={amount} currency={currency} onChange={setAmount} /></Field>
         </div>
         <Field label={t('notes')}><input className="input" value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)} /></Field>
         <ErrorBox error={error ?? customersError} />
         <div className="row">
           <button type="button" className="btn primary" disabled={busy || !ready}
-            onClick={() => void run(() => wholesaleApi.collect({ repId, partyId: party, date: day, currency, rateX100: currency === 'IQD' ? 100 : rate, amount: amount!, notes: notes.trim() || undefined }))}>
+            onClick={() => void run(() => wholesaleApi.collect({ repId, partyId: party, date: day, currency, rateX100: currency === 'IQD' ? 100 : dollar.rateX100, amount: amount!, notes: notes.trim() || undefined }))}>
             {t('save')}
           </button>
           <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
@@ -912,11 +966,11 @@ function CollectForm({ repId, partyId, date, onClose }: { repId: string; partyId
   );
 }
 
-function HandOverForm({ repId, settings, onClose }: { repId: string; settings: WsSettings | null; onClose(): void }) {
+export function HandOverForm({ repId, settings, onClose }: { repId: string; settings: WsSettings | null; onClose(): void }) {
   const { t } = useI18n();
   const [day, setDay] = useState(todayIso());
   const [currency, setCurrency] = useState<CurrencyCode>('IQD');
-  const [rate, setRate] = useState(0);
+  const dollar = useDollarRate(currency, day);
   const [toAccount, setToAccount] = useState(settings?.officeCashAccount ?? '');
   const { busy, error, run } = useAction(onClose);
   return (
@@ -928,13 +982,13 @@ function HandOverForm({ repId, settings, onClose }: { repId: string; settings: W
           <Field label={t('ws_currency')}>
             <select className="input" value={currency} onChange={(e) => setCurrency(e.target.value as CurrencyCode)}><option value="IQD">{t('iqdName')}</option><option value="USD">{t('usdName')}</option></select>
           </Field>
-          {currency === 'USD' && <Field label={t('ws_rate')}><input className="input num" inputMode="numeric" value={rate ? String(rate / 100) : ''} onChange={(e) => setRate(Math.round(Number(e.target.value) * 100) || 0)} /></Field>}
+          {dollar.box}
         </div>
         <Field label={t('ws_toAccount')}><AccountCombo value={toAccount} onChange={setToAccount} filter={(a) => a.code.startsWith('18')} /></Field>
         <ErrorBox error={error} />
         <div className="row">
-          <button type="button" className="btn primary" disabled={busy || !toAccount || (currency === 'USD' && !rate)}
-            onClick={() => void run(() => wholesaleApi.handOver({ repId, date: day, currency, rateX100: currency === 'IQD' ? 100 : rate, toAccount }))}>{t('ws_handOver')}</button>
+          <button type="button" className="btn primary" disabled={busy || !toAccount || (currency === 'USD' && !dollar.rateX100)}
+            onClick={() => void run(() => wholesaleApi.handOver({ repId, date: day, currency, rateX100: currency === 'IQD' ? 100 : dollar.rateX100, toAccount }))}>{t('ws_handOver')}</button>
           <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
         </div>
       </div>

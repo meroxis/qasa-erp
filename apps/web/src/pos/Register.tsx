@@ -18,7 +18,7 @@ import {
   addRefusal, cartShortNote, changeLineUnit, chosenMethod, creditNeedsCustomer, moveQuick, onTheGrid, parseScan, pickAfterLink, posSaleLine, priceIn, priceRateFor, quickIdsFor, quickRowItems,
   salePayments, tillMethods, toggleQuick, type TillMethod, cashPartOf, changeInDinars, splitPayments, type SplitMethod
 } from '../pages/pos-logic.ts';
-import { salePriceFor, unitChoices, type LineUnit } from '../industry/units.ts';
+import { unitChoices, type LineUnit } from '../industry/units.ts';
 import { useExpiredConfirm } from '../industry/BatchFields.tsx';
 import { pharmacyApi, type MedicineView } from '../industry/pharmacy-api.ts';
 import { useControlledBefore, useControlledPrompt, usePharmacyOn, useRxItems } from '../industry/PharmacyPrompts.tsx';
@@ -28,7 +28,7 @@ import { addRowKind, anyItemMatches, mayAddItem, typedForForm, western } from '.
 import { findByScaleBarcode } from '../industry/scale-barcode.ts';
 import { offerName, offersApi, tillOfferPreview } from '../industry/offers-api.ts';
 import { may } from '../may.ts';
-import { cartCounts, controlledSaleLines, fromServerOrTill, lineKey, lineTotal, tillWho, type CartLine } from './shared.ts';
+import { addToCart, cartCounts, controlledSaleLines, dinarPriceOf, fromServerOrTill, lineKey, lineTotal, listPriceIn, openNotes, tillWho, type CartLine } from './shared.ts';
 import { medicineLine, PosCategories, PosTile, QuickRow } from './Tiles.tsx';
 import { Receipt, ReceiptWhatsApp, printReceipt } from './Receipt.tsx';
 import { CloseShift } from './CloseShift.tsx';
@@ -97,7 +97,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
   // changed or a supervisor approved), instead of being priced again from the price list
   const resumedPrices = useRef(false);
   // 2.0: the till's rules, this PC's preferences, the approvals a supervisor gave for this sale, gift vouchers on it,
-  // what the open-price lines are, and the customer's debt
+  // and the customer's debt
   const [rules, setRules] = useState<TillRulesView>(() => tillCache(tillWho())?.rules ?? NO_RULES);
   const [prefs, setPrefsState] = useState<TillPrefs>(readPrefs);
   const setPrefs = (p: TillPrefs) => { setPrefsState(p); writePrefs(p); };
@@ -120,7 +120,8 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     setUsdRateText((v) => (v === before ? next : v));
   }, [dayRate?.referenceX100]);
   const [vouchers, setVouchers] = useState<{ code: string; amount: number }[]>([]);
-  const [miscNotes, setMiscNotes] = useState<string[]>([]);
+  // the last number given to a line of the open-price item (CartLine.openNo)
+  const openNo = useRef(0);
   const [debt, setDebt] = useState<{ balance: number; creditLimit: number | null } | null>(null);
   const [dialog, setDialog] = useState<null | 'help' | 'clear' | 'misc' | 'voucherSell' | 'voucherPay' | 'qty' | { price: string } | 'more' | 'return'>(null);
   const [pad, setPad] = useState<{ target: 'cash' | 'qty'; value: string } | null>(null);
@@ -272,37 +273,32 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
   const searchKeys = useMemo(() => searchable.map((s) => s.key), [searchable]);
   const anyMatch = useMemo(() => anyItemMatches(q, searchKeys), [q, searchKeys]);
 
-  const unitPriceOf = useCallback((item: ItemView, unit: LineUnit) => {
-    const own = unit ? item.units.find((u) => u.unit === unit)?.salePrice ?? null : null;
-    const ownIn = own !== null ? priceIn({ salePrice: own, saleCurrency: item.saleCurrency }, currency, priceRate) : null;
-    return salePriceFor(item, unit, priceIn(item, currency, priceRate), { own: ownIn });
-  }, [currency, priceRate]);
+  const unitPriceOf = useCallback((item: ItemView, unit: LineUnit) => listPriceIn(item, unit, currency, priceRate), [currency, priceRate]);
   /**
    * The item's list price as the server reckons it for the "lower price" rule: at the company's rate, whatever rate is
    * typed for a dollar sale (a better rate typed here is a lower price, and needs the supervisor like any other).
    */
   const listPriceOf = useCallback((item: ItemView, unit: LineUnit) => {
-    const rate = currency === 'USD' ? settings?.defaultRateX100 ?? priceRate : priceRate;
-    const own = unit ? item.units.find((u) => u.unit === unit)?.salePrice ?? null : null;
-    const ownIn = own !== null ? priceIn({ salePrice: own, saleCurrency: item.saleCurrency }, currency, rate) : null;
-    return salePriceFor(item, unit, priceIn(item, currency, rate), { own: ownIn });
+    return listPriceIn(item, unit, currency, currency === 'USD' ? settings?.defaultRateX100 ?? priceRate : priceRate);
   }, [currency, priceRate, settings?.defaultRateX100]);
 
-  const add = useCallback((item: ItemView, qtyMilli = 1000, unit: LineUnit = item.saleUnit ?? null, price?: number) => {
-    if (addRefusal(item, currency, priceRate)) { setNotFound(''); setNoRate(item.code); if (prefs.beep) beep('bad'); return; }
-    const key = lineKey({ item, unit });
-    setCart((c) => {
-      const i = c.findIndex((l) => l.item.id === item.id && l.unit === unit);
-      if (i >= 0 && price === undefined) return c.map((l, j) => (j === i ? { ...l, qtyMilli: l.qtyMilli + qtyMilli } : l));
-      // the open-price item: each sale of it is a line of its own price
-      if (i >= 0) return c.map((l, j) => (j === i ? { ...l, qtyMilli: 1000, unitPrice: price! } : l));
-      return [...c, { item, qtyMilli, unit, unitPrice: price ?? unitPriceOf(item, unit) }];
-    });
-    setFlash(key);
+  const add = useCallback((item: ItemView, qtyMilli = 1000, unit: LineUnit = item.saleUnit ?? null, open?: { price: number; note: string }) => {
+    const asked = item.id === rules.misc.itemId && rules.misc.allowed;
+    // (the open-price item's amount is typed in dinars, whatever the item itself is priced in)
+    if (addRefusal(open || asked ? { saleCurrency: 'IQD' } : item, currency, priceRate)) { setNotFound(''); setNoRate(item.code); if (prefs.beep) beep('bad'); return; }
+    // the open-price item tapped or scanned: how much it is and what it is are asked first (it is sold in no other way)
+    if (asked && !open) { setDialog('misc'); return; }
+    // the open-price item: each sale of it is a line of its own price, the dinars typed turned into the sale's currency
+    const line: CartLine = {
+      item, qtyMilli, unit, unitPrice: open ? priceIn({ salePrice: open.price, saleCurrency: 'IQD' }, currency, priceRate) : unitPriceOf(item, unit),
+      ...(open ? { openNo: ++openNo.current, note: open.note, dinars: open.price } : {})
+    };
+    setCart((c) => addToCart(c, line));
+    setFlash(lineKey(line));
     if (prefs.beep) beep('ok');
     setNotFound('');
     setNoRate('');
-  }, [currency, priceRate, unitPriceOf, prefs.beep]);
+  }, [currency, priceRate, unitPriceOf, prefs.beep, rules.misc.itemId, rules.misc.allowed]);
   useEffect(() => {
     if (!flash) return;
     const timer = window.setTimeout(() => setFlash(null), 900);
@@ -312,9 +308,11 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
   const flashed = flash ? cart.find((l) => lineKey(l) === flash) : undefined;
   const flashedName = flashed ? i18n.name(flashed.item.name) : '';
 
+  // a line priced again: an open-price one from the dinars typed for it, so that back in dinars it is exactly them
+  const priceNow = (l: CartLine) => (l.dinars !== undefined ? priceIn({ salePrice: l.dinars, saleCurrency: 'IQD' }, currency, priceRate) : unitPriceOf(l.item, l.unit));
   useEffect(() => {
     if (resumedPrices.current) resumedPrices.current = false;
-    else setCart((c) => c.map((l) => (l.item.id === rules.misc.itemId ? l : { ...l, unitPrice: unitPriceOf(l.item, l.unit) })));
+    else setCart((c) => c.map((l) => ({ ...l, unitPrice: priceNow(l) })));
     setDiscount(resumedDiscount.current ?? 0);
     resumedDiscount.current = null;
   }, [currency, priceRate]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -439,7 +437,6 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     setQ('');
     setApprovals([]);
     setVouchers([]);
-    setMiscNotes([]);
     setPad(null);
     saleKey.current = null;
     setUnsure(false);
@@ -501,7 +498,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     if (!cart.length || busy) return;
     const basket = holdBasket({
       shiftId: shift.id, currency, rateText, partyId, discount: discount ?? 0, total,
-      lines: cart.map((l) => ({ itemId: l.item.id, qtyMilli: l.qtyMilli, unit: l.unit, unitPrice: l.unitPrice, ...(l.batchId ? { batchId: l.batchId } : {}) }))
+      lines: cart.map((l) => ({ itemId: l.item.id, qtyMilli: l.qtyMilli, unit: l.unit, unitPrice: l.unitPrice, ...(l.batchId ? { batchId: l.batchId } : {}), ...(l.note ? { note: l.note } : {}), ...(l.dinars !== undefined ? { dinars: l.dinars } : {}) }))
     });
     if (!basket) { toast(t('tl_heldFull', { n: i18n.int(HELD_MAX) })); return; }
     setHeld(heldOn(shift.id));
@@ -514,10 +511,16 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     setHeld(heldOn(shift.id));
     setShowHeld(false);
     if (!basket) return;
+    const heldRateX100 = basket.currency === 'USD' ? rateToX100(Number(toWesternDigits(basket.rateText).replace(/,/g, '')) || 0) : 100;
     const lines: CartLine[] = [];
     for (const l of basket.lines) {
       const item = byId.get(l.itemId);
-      if (item) lines.push({ item, qtyMilli: l.qtyMilli, unit: l.unit, unitPrice: l.unitPrice, ...(l.batchId ? { batchId: l.batchId } : {}) });
+      if (!item) continue;
+      // (two open-price amounts held in one basket come back as two lines, each with what it was for)
+      // (one held before its dinars were kept: what its price is worth in them)
+      const open = l.note || item.id === rules.misc.itemId
+        ? { openNo: ++openNo.current, ...(l.note ? { note: l.note } : {}), dinars: l.dinars ?? priceIn({ salePrice: l.unitPrice, saleCurrency: basket.currency }, 'IQD', heldRateX100) } : {};
+      lines.push({ item, qtyMilli: l.qtyMilli, unit: l.unit, unitPrice: l.unitPrice, ...(l.batchId ? { batchId: l.batchId } : {}), ...open });
     }
     const missing = basket.lines.length - lines.length;
     if (missing) toast(t('tl_heldMissing', { n: i18n.int(missing) }));
@@ -526,7 +529,6 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     if (basket.currency === currency && basket.rateText === rateText) setDiscount(basket.discount);
     else {
       // the prices effect below runs only when the currency or the price rate really changes; only then may it skip
-      const heldRateX100 = basket.currency === 'USD' ? rateToX100(Number(toWesternDigits(basket.rateText).replace(/,/g, '')) || 0) : 100;
       const repriced = basket.currency !== currency || priceRateFor(basket.currency, heldRateX100, settings?.defaultRateX100) !== priceRate;
       if (repriced) { resumedDiscount.current = basket.discount; resumedPrices.current = true; } else setDiscount(basket.discount);
       setCurrency(basket.currency); setRateText(basket.rateText);
@@ -678,7 +680,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
     const handedAnyNow = currency === 'IQD' && !onCredit && cashDue > 0 && ((handedNow ?? 0) > 0 || usdOn);
     const changeNow = handedAnyNow ? changeInDinars(cashRounded, handedNow ?? 0, usdOn ? handedUsd! : 0, usdRateX100) : null;
     try {
-      const notes = miscNotes.join(' · ');
+      const notes = openNotes(cart, (l) => i18n.name(l.item.name));
       const sale: SaleInput = {
         currency, ...(currency === 'USD' ? { rateX100 } : {}), ...(partyId ? { partyId } : {}), discount: discount ?? 0,
         ...(notes ? { notes } : {}),
@@ -753,7 +755,8 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
       if (!ok) { setDialog(null); focusSearch(); return; }
       setApprovals((list) => [...list.filter((a) => !(a.action === 'price' && a.subject === subject)), { action: 'price', token: ok.token, subject, amount: price, currency }]);
     }
-    setCart((c) => c.map((l) => (lineKey(l) === key ? { ...l, unitPrice: price } : l)));
+    setCart((c) => c.map((l) => (lineKey(l) === key
+      ? { ...l, unitPrice: price, ...(l.dinars !== undefined ? { dinars: priceIn({ salePrice: price, saleCurrency: currency }, 'IQD', priceRate) } : {}) } : l)));
     setDialog(null);
     focusSearch();
   };
@@ -927,14 +930,15 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
         </div>
         <div className="row pos-tools">
           {scaleOn && <button type="button" className="btn" onClick={() => void readScale()}><Icon name="scale" size={16} />{t('tu_scaleRead')}</button>}
-          {miscItem && rules.misc.allowed && <button type="button" className="btn" onClick={() => setDialog('misc')}><Icon name="plus" size={16} />{t('tu_misc')}</button>}
+          {miscItem && rules.misc.allowed && <button type="button" className="btn" onClick={() => add(miscItem)}><Icon name="plus" size={16} />{t('tu_misc')}</button>}
           {/* a clothing shop: a model by size and colour, and an exchange (a return and a sale in one go) */}
           <TillClothingButtons shiftId={shift.id} currency={currency} items={items} disabled={busy} onPick={(item) => { add(item); focusSearch(); }}
-            onExchanged={() => reloadShift()}
+            onExchanged={() => reloadShift()} rounding={rules.rounding} offers={offerRules}
             {...(rules.supervisor.refund ? { beforeExchange: async (what: { invoiceId: string; lines: { lineNo: number; qtyMilli: number }[] }) => { const ok = await supervisor.ask('refund', undefined, what); if (ok) setRefundApproval(ok.token); return !!ok; } } : {})} />
-          {/* a delivery order from this basket (market extras): the sale itself is made when it is delivered */}
-          {!offline && <DeliveryFromTill partyId={partyId || null} warehouseId={shift.warehouseId} onSent={clearNow} iconOnly={simple}
-            lines={cart.map((l) => { const q = baseQtyOf(l); return { itemId: l.item.id, qtyMilli: q, unitPrice: q ? Math.round((lineTotal(l) * 1000) / q) : l.unitPrice }; })} />}
+          {/* a delivery order from this basket (market extras): the sale itself is made when it is delivered. It is in
+              dinars, so on dollars the prices are put back in them (not without a rate) */}
+          {!offline && (currency === 'IQD' || priceRate > 0) && <DeliveryFromTill partyId={partyId || null} warehouseId={shift.warehouseId} onSent={clearNow} iconOnly={simple}
+            lines={cart.map((l) => { const q = baseQtyOf(l); const inDinars = { ...l, unitPrice: dinarPriceOf(l, currency, priceRate) }; return { itemId: l.item.id, qtyMilli: q, unitPrice: q ? Math.round((lineTotal(inDinars) * 1000) / q) : inDinars.unitPrice }; })} />}
           <button type="button" className="btn" onClick={() => setDialog('more')} aria-haspopup="dialog"><Icon name="rows" size={16} />{t('tu_more')}</button>
           <button type="button" className="btn" onClick={() => setDialog('help')} title={t('tu_help')}><span className="kbd">F1</span></button>
         </div>
@@ -1097,8 +1101,7 @@ export function Register({ initial, onClosed }: { initial: ShiftView; onClosed()
         <MiscDialog max={rules.misc.max} onClose={() => { setDialog(null); focusSearch(); }}
           onDone={(amount, note) => {
             setDialog(null);
-            setMiscNotes((n) => [...n, `${i18n.name(miscItem.name)}: ${note}`]);
-            add(miscItem, 1000, null, amount);
+            add(miscItem, 1000, null, { price: amount, note });
             focusSearch();
           }} />
       )}

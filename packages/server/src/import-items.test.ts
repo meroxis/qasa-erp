@@ -3,6 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.ts';
 import { resetLoginThrottle } from './auth.ts';
 import { openDatabase, type Db } from './db.ts';
+import { writeSetting } from './settings.ts';
+import { todayIso } from '@qasa/core';
 
 let db: Db;
 let app: FastifyInstance;
@@ -96,6 +98,86 @@ describe('importing items from Excel or CSV (1.1)', () => {
     expect((await call('POST', '/api/import/items', { rows: [row('X-1')], dryRun: true }, las)).json()).toMatchObject({ error: 'forbidden', details: { need: 'stock' } });
     expect((await call('POST', '/api/import/items', { rows: [row('X-1')], dryRun: true }, raz)).statusCode).toBe(200);
     expect((await call('POST', '/api/import', { kind: 'items', rows: [row('X-1')], dryRun: true }, raz)).statusCode).toBe(403);
-    expect((await call('POST', '/api/import/items', { rows: Array.from({ length: 5001 }, (_, i) => row(`R-${i}`)), dryRun: true }, raz)).statusCode).toBe(400);
+  });
+
+  it('says a file with more than 5,000 rows is too long, on both addresses, and takes 5,000 (2.1)', async () => {
+    const rows = Array.from({ length: 5001 }, (_, i) => ({ name: `Shop ${i}` }));
+    for (const r of [
+      await call('POST', '/api/import/items', { rows, dryRun: true }),
+      await call('POST', '/api/import', { kind: 'customers', rows, dryRun: true })
+    ]) {
+      expect(r.statusCode).toBe(400);
+      expect(r.json()).toMatchObject({ error: 'validation', details: [{ code: 'md_too_many_rows', n: 5000 }] });
+    }
+    const all = await call('POST', '/api/import', { kind: 'customers', rows: rows.slice(1), dryRun: true });
+    expect(all.json()).toMatchObject({ rows: 5000, created: 5000 });
+  });
+});
+
+describe("the purchase price of an imported item is in the row's currency (2.1)", () => {
+  const items = () => db.prepare('SELECT code, purchase_price, purchase_currency FROM items ORDER BY code').all();
+  const openingLines = async (id: string) => {
+    const doc = (await call('GET', `/api/stock-docs/${id}`)).json();
+    return { total: doc.totalValue, lines: doc.lines.map((l: { itemCode: string; qtyMilli: number; unitCost: number }) => [l.itemCode, l.qtyMilli, l.unitCost]) };
+  };
+
+  it('is kept on the item, and an opening quantity bought in dollars is valued in dinars at the company rate', async () => {
+    await call('PUT', '/api/settings', { defaultRateX100: 131_000 });
+    const rows = [
+      row('D-1', { cost: '9000' }), // dinars, no opening quantity: kept all the same
+      row('D-2', { cost: '9000', qty: '24' }),
+      row('N-1'), // none written
+      row('U-1', { price: '120', currency: 'USD', cost: '95', qty: '10' }),
+      row('U-2', { price: '12', currency: 'دولار', cost: '8.50' })
+    ];
+    const check = (await call('POST', '/api/import/items', { rows, dryRun: true })).json();
+    expect(check).toMatchObject({ created: 5, rateX100: 131_000 });
+    const done = (await call('POST', '/api/import/items', { rows, dryRun: false })).json();
+    expect(done).toMatchObject({ created: 5, rateX100: 131_000 });
+    expect(items()).toEqual([
+      { code: 'D-1', purchase_price: 9_000, purchase_currency: 'IQD' }, { code: 'D-2', purchase_price: 9_000, purchase_currency: 'IQD' },
+      { code: 'N-1', purchase_price: null, purchase_currency: null },
+      { code: 'U-1', purchase_price: 9_500, purchase_currency: 'USD' }, { code: 'U-2', purchase_price: 850, purchase_currency: 'USD' }
+    ]);
+    // $95 at 1,310 is 124,450 dinars, never 95
+    expect(await openingLines(done.documents[0].id)).toEqual({ total: 216_000 + 1_244_500, lines: [['D-2', 24_000, 9_000], ['U-1', 10_000, 124_450]] });
+    // nothing in dollars was valued: no rate is named
+    expect((await call('POST', '/api/import/items', { rows: [row('D-3', { cost: '500', qty: '1' })], dryRun: true })).json()).not.toHaveProperty('rateX100');
+  });
+
+  it("values an opening stock of an earlier day at that day's dollar rate when the board has it", async () => {
+    expect((await call('POST', '/api/fx/rates', { date: '2026-01-01', rateX100: 148_000 })).statusCode).toBeLessThan(300);
+    expect((await call('PUT', '/api/settings', { defaultRateX100: 131_000 })).statusCode).toBe(200); // the company's rate now
+    const rows = [row('U-1', { currency: 'USD', cost: '10', qty: '1' })];
+    const at = async (date: string) => (await call('POST', '/api/import/items', { rows, dryRun: true, options: { date } })).json().rateX100;
+    expect(await at('2026-01-05')).toBe(148_000);
+    expect(await at('2025-12-31')).toBe(131_000); // before the board's first rate
+    expect(await at(todayIso())).toBe(131_000);
+  });
+
+  it('refuses a dollar purchase price with an opening quantity when the company has no dollar rate: the check and the import alike', async () => {
+    writeSetting(db, 'default_rate_x100', '0');
+    const rows = [
+      row('D-1', { cost: '9000', qty: '2' }),
+      row('U-1', { currency: 'USD', cost: '95', qty: '10' }),
+      row('U-2', { currency: 'USD', cost: '95' }) // nothing to value: the price itself needs no rate
+    ];
+    for (const dryRun of [true, false]) {
+      const r = await call('POST', '/api/import/items', { rows, dryRun });
+      expect(r.statusCode).toBe(400);
+      expect(r.json().details).toEqual([{ code: 'md_item_rate_required', line: 3 }]);
+    }
+    expect(items()).toEqual([]);
+    expect((await call('POST', '/api/import/items', { rows: [rows[0], rows[2]], dryRun: false })).json()).toMatchObject({ created: 2 });
+  });
+
+  it('puts the opening quantities in the first warehouse in use when none is named, and refuses a closed one', async () => {
+    const main = (await call('GET', '/api/warehouses')).json()[0].id as string;
+    // (a second warehouse is a paid plan's: written straight into the books)
+    db.prepare("INSERT INTO warehouses (id, code, name_ar, name_en, name_ku, account_code, active, created_at) SELECT 'w-old', 'A-OLD', 'قديم', 'Old shop', 'کۆن', account_code, 0, created_at FROM warehouses WHERE id = ?").run(main);
+    const rows = [row('W-1', { cost: '100', qty: '1' })];
+    expect((await call('POST', '/api/import/items', { rows, dryRun: true, options: { warehouseId: 'w-old' } })).json().details).toEqual([{ code: 'warehouse_invalid' }]);
+    const done = (await call('POST', '/api/import/items', { rows, dryRun: false })).json();
+    expect((await call('GET', `/api/stock-docs/${done.documents[0].id}`)).json().warehouseId).toBe(main);
   });
 });

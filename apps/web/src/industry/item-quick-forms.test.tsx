@@ -91,7 +91,7 @@ describe('a stock correction whose answer was lost', () => {
     return flatten(StockCorrection({ item: tea, onClose: () => {}, onDone: (r) => { fixture.done.push(r); } }));
   };
   const counted = (nodes: Node[]) => nodes.find((n) => n.type === 'QtyInput')!;
-  beforeEach(() => { fixture.data = { settings: { defaultRateX100: 142_000, postingAccounts: { cash: '1811' } } }; });
+  beforeEach(() => { fixture.data = { accounts: [], settings: { defaultRateX100: 142_000, postingAccounts: { cash: '1811' } } }; });
 
   it('is sent again unchanged with its key, while the fields stay locked, however the form was changed', async () => {
     vi.mocked(api.correctStock).mockRejectedValueOnce(new ApiError(0, 'network', null)).mockResolvedValueOnce(result);

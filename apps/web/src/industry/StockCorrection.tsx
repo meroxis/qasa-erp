@@ -8,6 +8,7 @@ import { AccountCombo, AmountInput, ErrorBox, Icon, Modal, QtyInput, SearchCombo
 import { useI18n, type Key } from '../i18n.ts';
 import { BatchInFields } from './BatchFields.tsx';
 import { oldServerRefusal } from './item-quick-add.ts';
+import { ownSafe } from './quick-voucher.ts';
 
 /**
  * "Correct stock" on an item's page (and a row of the Items list): what is there now, or what to add or take out, in
@@ -144,7 +145,7 @@ export function StockCorrection({ item, initialReason = 'found', onClose, onDone
   const { t } = i18n;
   const toast = useToast();
   const can = useMay();
-  const { settings, seesCost } = useData();
+  const { accounts, settings, seesCost } = useData();
   // someone the server sends no cost to: no cost field, and a surplus is left to the server's average
   const cost = seesCost !== false;
   const reasons = correctionReasons(cost);
@@ -170,7 +171,7 @@ export function StockCorrection({ item, initialReason = 'found', onClose, onDone
   // a purchase never entered: on credit from its supplier, or paid in cash from a safe
   const [paid, setPaid] = useState<'credit' | 'cash'>('credit');
   const [supplierId, setSupplierId] = useState('');
-  const [cashAccount, setCashAccount] = useState(settings?.postingAccounts.cash ?? '');
+  const [cashAccount, setCashAccount] = useState(ownSafe(accounts, settings?.postingAccounts.cash));
   const [note, setNote] = useState('');
   const [batch, setBatch] = useState({ batchNo: '', expiry: '' });
   const [busy, setBusy] = useState(false);

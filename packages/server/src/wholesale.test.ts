@@ -345,6 +345,45 @@ describe('wholesale and distribution', () => {
     expect([balanceOf('1812'), balanceOf('1811')]).toEqual([150_000, 0]);
   });
 
+  it('refuses a dollar at 1.00, the dinars’ rate, in an order, a collection and a handover (2.1, fault 17)', async () => {
+    const wrong = [{ code: 'rate_invalid', field: 'dollar' }];
+    const usd = (rateX100: number) => ({ ...order(shopB, 1), currency: 'USD', rateX100, lines: [{ itemId: teaId, unit: 'carton', unitQtyMilli: 1000, unitPrice: 3_000 }] });
+    const refused = async (h: H, method: 'POST' | 'PUT', url: string, body: unknown) => {
+      const r = await call(h, method, url, body);
+      expect([r.statusCode, r.json().details], `${method} ${url}`).toEqual([400, wrong]);
+    };
+    await refused(razH, 'POST', '/api/wholesale/orders', usd(100));
+    await refused(razH, 'POST', '/api/wholesale/collections', { partyId: shopB, date: '2026-11-20', currency: 'USD', rateX100: 100, amount: 5_000 });
+    await refused(office, 'POST', '/api/wholesale/handovers', { repId: razId, date: '2026-11-20', currency: 'USD', rateX100: 100 });
+    // dinars still go at 1.00 only, and a dollar at its own rate
+    expect((await call(razH, 'POST', '/api/wholesale/orders', { ...order(shopB, 1), rateX100: 131_000 })).json().details).toEqual([{ code: 'rate_invalid' }]);
+    const o = await ok(office, 'POST', '/api/wholesale/orders', { ...usd(131_000), warehouseId: mainId });
+    expect(o).toMatchObject({ currency: 'USD', rateX100: 131_000, total: 3_000 });
+    await refused(office, 'PUT', `/api/wholesale/orders/${o.id}`, usd(100));
+
+    // one saved at 1.00 before the update is neither approved nor delivered, so no invoice is booked at it; put right, it goes on
+    const setRate = (rateX100: number) => db.prepare('UPDATE ws_orders SET rate_x100 = ? WHERE id = ?').run(rateX100, o.id);
+    setRate(100);
+    await refused(office, 'POST', `/api/wholesale/orders/${o.id}/approve`, {});
+    await ok(office, 'PUT', `/api/wholesale/orders/${o.id}`, { ...usd(131_000), warehouseId: mainId });
+    await ok(office, 'POST', `/api/wholesale/orders/${o.id}/approve`, {});
+    setRate(100);
+    await refused(office, 'POST', `/api/wholesale/orders/${o.id}/deliver`, {});
+    expect((await ok(admin, 'GET', '/api/invoices')).length).toBe(0);
+    setRate(131_000);
+    const invoiceId = (await ok(office, 'POST', `/api/wholesale/orders/${o.id}/deliver`, {})).invoiceId;
+    expect(await ok(admin, 'GET', `/api/invoices/${invoiceId}`)).toMatchObject({ currency: 'USD', rateX100: 131_000, total: 3_000 });
+  });
+
+  it('lets the storekeeper, who closes the van’s count, write it too (2.1, fault 30)', async () => {
+    await ok(keeper, 'POST', `/api/wholesale/reps/${razId}/van`, { direction: 'load', date: '2026-11-20', lines: [{ itemId: teaId, qtyMilli: 48_000 }] });
+    const van = await ok(keeper, 'PUT', `/api/wholesale/reps/${razId}/van-count`, { date: '2026-11-20', lines: [{ itemId: teaId, countedMilli: 47_000 }] });
+    expect(van.rows[0]).toMatchObject({ expected: 48_000, counted: 47_000 });
+    expect((await ok(keeper, 'POST', `/api/wholesale/reps/${razId}/van-count/close`, { date: '2026-11-20' })).status).toBe('closed');
+    // (another rep's van is still not a rep's to count; the Viewer role is refused below)
+    expect((await call(lasH, 'PUT', `/api/wholesale/reps/${razId}/van-count`, { date: '2026-11-20', lines: [] })).statusCode).toBe(404);
+  });
+
   it('lets someone who only reads the books (the Viewer role) change nothing (review of the fixes, finding 8)', async () => {
     await ok(admin, 'POST', '/api/users', { username: 'vera', name: 'vera', password: 'vera-pass-123', roles: ['viewer'] });
     const vera = await signIn('vera', 'vera-pass-123');

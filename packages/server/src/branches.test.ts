@@ -1,7 +1,7 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { openDatabase, type Db } from './db.ts';
+import { openDatabase, transaction, type Db } from './db.ts';
 import { buildApp } from './app.ts';
 import { resetLoginThrottle } from './auth.ts';
 import { setLicensePublicKeyForTests } from './license.ts';
@@ -86,6 +86,19 @@ async function erbilBranch(): Promise<{ branchId: string; raz: Headers; owner: H
     return { cookie: String(res.headers['set-cookie']).split(';')[0]! };
   };
   return { branchId, raz: await login('raz', 'raz-pass-1'), owner: await login((db.prepare('SELECT username FROM users WHERE id = ?').get(ownerId) as { username: string }).username, 'owner-pass-1') };
+}
+
+/** `n` more documents like this one, a day newer: written straight into the books, as 500 requests are slow */
+function newer(table: string, like: string, n: number, extra: (i: number) => Record<string, string> = () => ({})) {
+  const base = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(like) as Record<string, string | number | null>;
+  const columns = Object.keys(base);
+  const insert = db.prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`);
+  transaction(db, () => {
+    for (let i = 0; i < n; i++) {
+      const row: Record<string, string | number | null> = { ...base, id: `${table}-${i}`, date: '2026-10-02', ...extra(i) };
+      insert.run(...columns.map((c) => row[c] ?? null));
+    }
+  });
 }
 
 describe('branches', () => {
@@ -178,6 +191,17 @@ describe('branches', () => {
     expect((await post(`/api/stock-docs/${incoming.id}/post`, {}, raz)).statusCode).toBe(403);
   });
 
+  it('a user limited to a branch gets every active warehouse to send a transfer to, by name alone (2.1, fault 24)', async () => {
+    const { raz, owner } = await erbilBranch();
+    const old = (await post('/api/warehouses', { code: 'OLD', name: { ar: 'قديم', en: 'Old', ku: 'کۆن' } }, owner)).json().id;
+    expect((await put(`/api/warehouses/${old}`, { name: { ar: 'قديم', en: 'Old', ku: 'کۆن' }, active: false }, owner)).statusCode).toBe(200);
+    const list = (await get('/api/warehouses/destinations', raz)).json() as { id: string }[];
+    expect(list.map((w) => w.id).sort()).toEqual([hq, erbil].sort());
+    // no stock account and no value of a warehouse that isn't theirs, whose own list stays as it is
+    for (const w of list) expect(Object.keys(w).sort()).toEqual(['code', 'id', 'name']);
+    expect((await get('/api/warehouses', raz)).json().map((w: { id: string }) => w.id)).toEqual([erbil]);
+  });
+
   it('stock adjustments and counts, purchase orders and till shifts of another branch are neither listed, opened nor changed', async () => {
     const { raz, owner } = await erbilBranch();
     const pipe = (await post('/api/items', { code: 'PIPE', name: { ar: 'أنبوب', en: 'Pipe', ku: 'بۆری' }, unit: 'piece', salePrice: 30_000, saleCurrency: 'IQD' }, owner)).json().id;
@@ -217,6 +241,106 @@ describe('branches', () => {
     expect((await get(`/api/pos/shifts/${shift.json().id}`, raz)).json()).toMatchObject({ error: 'branch_forbidden' });
     expect((await get('/api/pos/shifts', raz)).json()).toEqual([]);
     expect((await get('/api/pos/shifts', owner)).json()).toHaveLength(1);
+  });
+
+  it("a branch's own documents stay in its lists however many newer ones the head office has (2.1)", async () => {
+    const { raz, owner } = await erbilBranch();
+    const pipe = (await post('/api/items', { code: 'PIPE', name: { ar: 'أنبوب', en: 'Pipe', ku: 'بۆری' }, unit: 'piece', salePrice: 30_000, saleCurrency: 'IQD' }, owner)).json().id;
+    const supplier = (await post('/api/parties', { type: 'supplier', name: 'Las Trading' }, owner)).json().id;
+    const id = async (url: string, body: unknown) => {
+      const r = await post(url, body, owner);
+      expect(r.statusCode, r.body).toBe(201);
+      return r.json().id as string;
+    };
+    const listed = async (url: string, h: Headers) => (await get(url, h)).json().map((d: { id: string }) => d.id) as string[];
+
+    const adjustment = (warehouseId: string) => ({ date: '2026-10-01', warehouseId, reason: 'other', lines: [{ itemId: pipe, qtyMilli: 2000, unitCost: 20_000 }] });
+    const opening = (warehouseId: string) => ({ kind: 'opening', date: '2026-10-01', warehouseId, counterAccountCode: '21', lines: [{ itemId: pipe, qtyMilli: 1000, unitCost: 20_000 }] });
+    const transfer = (warehouseId: string, toWarehouseId: string) => ({ kind: 'transfer', date: '2026-10-01', warehouseId, toWarehouseId, lines: [{ itemId: pipe, qtyMilli: 1000 }] });
+    const order = (warehouseId?: string) => ({ date: '2026-10-01', partyId: supplier, currency: 'IQD', ...(warehouseId ? { warehouseId } : {}), lines: [{ itemId: pipe, qtyMilli: 1000, unitPrice: 20_000 }] });
+    const mine = {
+      invoice: await id('/api/invoices', sale(erbil)), adjustment: await id('/api/adjustments', adjustment(erbil)), opening: await id('/api/stock-docs', opening(erbil)),
+      sent: await id('/api/stock-docs', transfer(erbil, hq)), received: await id('/api/stock-docs', transfer(hq, erbil)),
+      order: await id('/api/purchase-orders', order(erbil)), anyOrder: await id('/api/purchase-orders', order())
+    };
+    newer('invoices', await id('/api/invoices', sale(hq)), 500);
+    newer('stock_adjustments', await id('/api/adjustments', adjustment(hq)), 200);
+    newer('stock_docs', await id('/api/stock-docs', opening(hq)), 500);
+    newer('purchase_orders', await id('/api/purchase-orders', order(hq)), 500, (i) => ({ number: `PO-X-${i}` }));
+
+    expect(await listed('/api/invoices?kind=sale', raz)).toEqual([mine.invoice]);
+    // the customer's page and a search go through the same list
+    expect(await listed(`/api/invoices?partyId=${customerId}`, raz)).toEqual([mine.invoice]);
+    expect(await listed('/api/invoices?q=mer', raz)).toEqual([mine.invoice]);
+    expect(await listed('/api/adjustments', raz)).toEqual([mine.adjustment]);
+    // a transfer is seen from either side, as when it is opened
+    expect((await listed('/api/stock-docs', raz)).sort()).toEqual([mine.opening, mine.sent, mine.received].sort());
+    expect((await listed('/api/stock-docs?kind=transfer', raz)).sort()).toEqual([mine.sent, mine.received].sort());
+    // an order with no warehouse yet belongs to no branch: it stays listed, and counted
+    expect((await listed('/api/purchase-orders', raz)).sort()).toEqual([mine.order, mine.anyOrder].sort());
+    expect((await get('/api/purchase-orders/summary', raz)).json()).toMatchObject({ draft: 2 });
+    // the owner's lists are the newest of the whole company, as before
+    expect(await listed('/api/invoices', owner)).toHaveLength(500);
+    expect(await listed('/api/adjustments', owner)).toHaveLength(200);
+  });
+
+  it("a branch's entries, cheques and till shifts stay in its lists however many newer ones the head office has (2.1)", async () => {
+    const { raz, owner } = await erbilBranch();
+    const id = async (url: string, body: unknown, h = owner) => {
+      const r = await post(url, body, h);
+      expect(r.statusCode, r.body).toBe(201);
+      return r.json().id as string;
+    };
+    const listed = async (url: string, h: Headers) => (await get(url, h)).json().map((d: { id: string }) => d.id) as string[];
+    const journal = (debit: string) => ({
+      date: '2026-10-01', description: 'Journal', currency: 'IQD', rateX100: 100, lines: [{ accountCode: debit, debit: 5_000, credit: 0 }, { accountCode: '42', debit: 0, credit: 5_000 }]
+    });
+    const cheque = (over: object) => ({ direction: 'received', number: 'C-1', bank: 'Rafidain', partyId: customerId, currency: 'IQD', amount: 5_000, issueDate: '2026-10-01', dueDate: '2026-10-05', ...over });
+    const supplierId = await id('/api/parties', { type: 'supplier', name: 'Las Trading' });
+    const shift = (register: string, cashAccountCode: string, warehouseId: string) => ({ register, cashAccountCode, warehouseId, openingCash: 0 });
+
+    // a cheque on no bank yet belongs to no branch: it stays listed, as here
+    const mineCheque = await id('/api/banking/cheques', cheque({}));
+    const hqCheque = await id('/api/banking/cheques', cheque({ direction: 'issued', number: 'C-2', partyId: supplierId, bankAccount: '1831' }));
+    const mine = [await id('/api/vouchers', receipt('1812')), await id('/api/entries', journal('1812')), await id('/api/entries', journal('21')), ...await listed('/api/entries', raz)];
+    const mineShift = await id('/api/pos/shifts', shift('Erbil 1', '1812', erbil), raz);
+    // the branch's own, and a plain journal, which belongs to no branch
+    const seen = [...new Set(mine)].sort();
+    expect((await listed('/api/entries', raz)).sort()).toEqual(seen);
+
+    // 500 newer receipts on the head office's safe, and as many journals of its own
+    for (const [like, name] of [[await id('/api/vouchers', receipt('1811')), 'hq-r'], [await id('/api/entries', journal('1811')), 'hq-j']] as const) {
+      newer('entries', like, 500, (i) => ({ id: `${name}-${i}` }));
+      db.prepare(`INSERT INTO entry_lines (entry_id, line_no, account_code, debit, credit, base_debit, base_credit)
+                  SELECT e.id, l.line_no, l.account_code, l.debit, l.credit, l.base_debit, l.base_credit FROM entries e JOIN entry_lines l ON l.entry_id = ? WHERE e.id LIKE '${name}-%'`).run(like);
+    }
+    // cheques are listed by the day they are due, the first ones first
+    newer('cheques', hqCheque, 1_000, (i) => ({ number: `X-${i}`, due_date: '2026-10-02' }));
+    newer('pos_shifts', await id('/api/pos/shifts', shift('Counter 1', '1811', hq)), 100, (i) => ({ number: `S-X-${i}`, opened_at: '2099-01-01T00:00:00.000Z' }));
+
+    expect((await listed('/api/entries', raz)).sort()).toEqual(seen);
+    expect(await listed('/api/entries?type=receipt', raz)).toEqual([mine[0]]);
+    expect((await listed('/api/entries?q=journal', raz)).sort()).toEqual([mine[1], mine[2]].sort());
+    expect(await listed('/api/banking/cheques', raz)).toEqual([mineCheque]);
+    expect(await listed('/api/pos/shifts', raz)).toEqual([mineShift]);
+    expect(await listed('/api/pos/shifts?status=open&limit=1', raz)).toEqual([mineShift]);
+    // the owner's lists are the whole company's, as before
+    expect(await listed('/api/entries', owner)).toHaveLength(500);
+    expect(await listed('/api/banking/cheques', owner)).toHaveLength(1_000);
+    expect(await listed('/api/pos/shifts', owner)).toHaveLength(100);
+  });
+
+  it("imports items' opening stock into a warehouse of the user's own branch only (2.1)", async () => {
+    const { raz, owner } = await erbilBranch();
+    const send = (code: string, options: Record<string, unknown>, h: Headers) => post('/api/import/items', { rows: [{ code, nameEn: `Item ${code}`, cost: '100', qty: '5' }], dryRun: false, options }, h);
+    // none named: the first in use of their own, not the head office's
+    const done = (await send('A-1', {}, raz)).json();
+    expect((await get(`/api/stock-docs/${done.documents[0].id}`, owner)).json().warehouseId).toBe(erbil);
+    const refused = await send('A-2', { warehouseId: hq }, raz);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ error: 'branch_forbidden' });
+    expect((await send('A-2', { warehouseId: erbil }, raz)).statusCode).toBe(200);
+    expect((await send('A-3', { warehouseId: hq }, owner)).statusCode).toBe(200);
   });
 
   it('receiving an order with no warehouse falls back to a warehouse of the user\'s own branch, or asks for one', async () => {

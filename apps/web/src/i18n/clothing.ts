@@ -134,6 +134,11 @@ export const CLOTHING_TEXT = {
   err_cl_variant_missing: ['المقاس {size} ليس في الموديل بهذا اللون.', 'Size {size} is not in the model in this colour.', 'قەبارەی {size} لەم ڕەنگەدا لە مۆدێلەکەدا نییە.'],
   err_cl_exchange_not_till_sale: ['الاستبدال هنا لبيع من نقطة البيع فقط؛ غيره يُرجع من صفحة المرتجعات.', 'An exchange here is for a till sale only; others are returned on the returns page.', 'گۆڕینەوە لێرە تەنها بۆ فرۆشتنی خاڵی فرۆشتنە؛ ئەوانی تر لە پەڕەی گەڕاوەکان دەگەڕێنرێنەوە.'],
   err_cl_exchange_nothing_back: ['اختر ما يعود.', 'Choose what comes back.', 'ئەوەی دەگەڕێتەوە هەڵبژێرە.'],
+  err_cl_exchange_price: [
+    'السطر {n}: سعره ليس بعملة الوصل. افتح الاستبدال من جديد، أو حدّث البرنامج على هذا الحاسوب.',
+    'Line {n}: its price is not in the receipt’s currency. Open the exchange again, or update the app on this PC.',
+    'ڕیزی {n}: نرخەکەی بە دراوی پسوولەکە نییە. گۆڕینەوەکە سەرلەنوێ بکەرەوە، یان بەرنامەکە لەسەر ئەم کۆمپیوتەرە نوێ بکەرەوە.'
+  ],
   err_plan_limit_clothingShop: ['الملابس والأحذية تحتاج {plan}.', 'Clothing and shoes needs {plan}.', 'جل و پێڵاو پێویستی بە {plan} هەیە.'],
   // the audit log
   e_cl_model: ['موديل ملابس', 'Clothing model', 'مۆدێلی جل'],

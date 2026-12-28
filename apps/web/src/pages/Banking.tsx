@@ -1015,12 +1015,15 @@ export function StatementDetail({ id }: { id: string }) {
   );
 }
 
-function LineVoucher({ statement, line, onClose, onDone }: { statement: StatementView; line: StatementLineView; onClose(): void; onDone(v: StatementView): void }) {
+/** The bank's own text for the voucher made from its line, as long as a voucher's may be (a statement keeps 500 characters). */
+export const lineText = (line: Pick<StatementLineView, 'description'>): string => line.description.slice(0, 300);
+
+export function LineVoucher({ statement, line, onClose, onDone }: { statement: StatementView; line: StatementLineView; onClose(): void; onDone(v: StatementView): void }) {
   const i18n = useI18n();
   const { t } = i18n;
   const { settings } = useData();
   const [accountCode, setAccountCode] = useState(line.amount < 0 ? '39' : '49');
-  const [description, setDescription] = useState(line.description);
+  const [description, setDescription] = useState(lineText(line));
   const [rate, setRate] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -1029,7 +1032,7 @@ function LineVoucher({ statement, line, onClose, onDone }: { statement: Statemen
     setBusy(true);
     setError(null);
     try {
-      onDone(await bankingApi.voucherFromLine(statement.id, line.seq, { accountCode, description: description.trim() || line.description, ...(rateX100 ? { rateX100 } : {}) }));
+      onDone(await bankingApi.voucherFromLine(statement.id, line.seq, { accountCode, description: description.trim() || lineText(line), ...(rateX100 ? { rateX100 } : {}) }));
     } catch (e) {
       setError(e);
     } finally {

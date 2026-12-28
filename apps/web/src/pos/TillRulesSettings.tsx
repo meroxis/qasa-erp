@@ -32,17 +32,18 @@ export function TillRulesSettings({ admin }: { admin: boolean }) {
   );
 }
 
-function RulesCard({ rules, onSaved }: { rules: TillRulesView; onSaved(): void }) {
+/** Every rule is sent back at each save, so the card starts from all of them as they are kept. (Exported for its test.) */
+export function RulesCard({ rules, onSaved }: { rules: TillRulesView; onSaved(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
   const [rounding, setRounding] = useState<CashRounding>(rules.rounding);
-  const [roundingAccount, setRoundingAccount] = useState('');
+  const [roundingAccount, setRoundingAccount] = useState(rules.roundingAccount ?? '');
   const [blind, setBlind] = useState(rules.blindClose);
   const [sup, setSup] = useState<SupervisorRules>(rules.supervisor);
   const [miscItem, setMiscItem] = useState(rules.misc.itemId ?? '');
   const [miscMax, setMiscMax] = useState<number | null>(rules.misc.max || null);
-  const [miscUsers, setMiscUsers] = useState<string[] | null>(null);
+  const [miscUsers, setMiscUsers] = useState<string[] | null>(rules.misc.users ?? null);
   const [display, setDisplay] = useState<DisplayRules>(rules.display);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);

@@ -351,12 +351,18 @@ export function unlockPins(db: Db, user: string): { ok: true } {
   return { ok: true };
 }
 
-/** What the till reads of its rules: everything but who may sell the open-price item (only whether this person may). */
+/**
+ * What the till reads of its rules: everything but who may sell the open-price item (only whether this person may) and
+ * the rounding's account. An admin gets those two as well: the card in Settings sends every rule back when it saves,
+ * and what it was not told it would set back to everyone and the default account.
+ */
 export function rulesForTill(db: Db, actor: Actor) {
   const rules = tillRules(db);
+  const admin = actor.permissions.includes('admin');
   return {
     rounding: rules.rounding, blindClose: rules.blindClose, supervisor: rules.supervisor,
-    misc: { itemId: rules.misc.itemId, max: rules.misc.max, allowed: maySellMisc(rules.misc, actor) },
+    ...(admin ? { roundingAccount: rules.roundingAccount } : {}),
+    misc: { itemId: rules.misc.itemId, max: rules.misc.max, allowed: maySellMisc(rules.misc, actor), ...(admin ? { users: rules.misc.users } : {}) },
     display: rules.display,
     // the rate dollars are held to today (the rate board's, else the company's) and how far a typed one may be from it
     rate: { referenceX100: referenceRate(db), freePct: RATE_FREE * 100, bandPct: RATE_BAND * 100 },
@@ -528,10 +534,14 @@ function tillOfKey(db: Db, key: string, source: string): string {
   throw new AppError(404, 'not_found', { what: 'display_key' });
 }
 
-/** The till's basket, as the till sends it for its screens: only what a customer at the counter sees anyway. */
+/**
+ * The till's basket, as the till sends it for its screens: only what a customer at the counter sees anyway. The names
+ * of the company and the items may be as long here as where they are kept (routes.ts): one refused name would leave the
+ * whole basket off the screen.
+ */
 const stateBody = z.object({
-  dir: z.enum(['rtl', 'ltr']), lang: z.enum(['ar', 'en', 'ku']), company: z.string().max(120), welcome: z.string().max(120), totalLabel: z.string().max(60),
-  lines: z.array(z.object({ name: z.string().max(120), qty: z.string().max(30), amount: z.string().max(40), offer: z.string().max(80).optional() })).max(300),
+  dir: z.enum(['rtl', 'ltr']), lang: z.enum(['ar', 'en', 'ku']), company: z.string().max(200), welcome: z.string().max(120), totalLabel: z.string().max(60),
+  lines: z.array(z.object({ name: z.string().max(200), qty: z.string().max(30), amount: z.string().max(40), offer: z.string().max(80).optional() })).max(300),
   total: z.string().max(40),
   saved: z.object({ label: z.string().max(60), value: z.string().max(40) }).optional(),
   points: z.object({ label: z.string().max(60), value: z.string().max(40) }).optional(),

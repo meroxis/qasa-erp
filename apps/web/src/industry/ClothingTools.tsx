@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { CurrencyCode } from '@qasa/core';
+import { allocateDiscount, cashToTake, roundHalfUp, type CashRounding, type CurrencyCode, type OfferRule } from '@qasa/core';
 import { api, type InvoiceView, type ItemView } from '../api.ts';
 import { ErrorBox, Icon, Modal, QtyInput, SearchCombo, useData, useLoad, useToast, type PickOption } from '../components.tsx';
 import { useI18n } from '../i18n.ts';
 import { may } from '../may.ts';
+import { addRefusal, priceIn } from '../pages/pos-logic.ts';
 import { clothingApi, type ColorView, type GridLine, type ModelView } from './clothing-api.ts';
+import { tillOfferPreview } from './offers-api.ts';
 
 /**
  * The clothing pieces other pages use (2.0): a model's size × colour grid of quantities for a purchase, a purchase
@@ -190,16 +192,43 @@ export function TillModelPick({ items, onPick, onClose }: { items: readonly Item
 }
 
 /**
- * An exchange at the till: find the receipt, choose what comes back, add what goes out, and see the difference. The
- * server books a return paid from the drawer and a new sale, so the drawer expects only the difference.
+ * What goes back of a receipt for the goods brought back, reckoned as the server books it (returns.ts): the goods at what
+ * was paid for them (their own part of the discount taken off), the part of it gift vouchers and points paid (it goes
+ * back to them, not out of the drawer), the same part of the receipt's dinar rounding, and the cash that leaves.
  */
-export function ExchangeDialog({ shiftId, currency, items, onDone, onClose, beforeExchange }: {
+export function exchangeBack(sale: InvoiceView, back: Readonly<Record<number, number | null>>): { value: number; vouchers: number; points: number; rounding: number; cash: number } {
+  // the part of a whole for what comes back now, after what came back before (parts of parts never drift from the whole)
+  const part = (whole: number, before: number, now: number, all: number) => roundHalfUp((whole * (before + now)) / all) - roundHalfUp((whole * before) / all);
+  const shares = sale.lines.every((l) => typeof l.discountShare === 'number') ? sale.lines.map((l) => l.discountShare!) : allocateDiscount(sale.lines.map((l) => l.amount), sale.discount);
+  const value = sale.lines.reduce((s, l, i) => {
+    const q = back[l.lineNo] ?? 0;
+    return q && l.qtyMilli ? s + part(l.amount, l.returnedQtyMilli, q, l.qtyMilli) - part(shares[i] ?? 0, l.returnedQtyMilli, q, l.qtyMilli) : s;
+  }, 0);
+  if (sale.currency !== 'IQD' || sale.total <= 0 || value <= 0) return { value, vouchers: 0, points: 0, rounding: 0, cash: value };
+  const before = (sale.returns ?? []).reduce((s, r) => s + (r.status === 'posted' ? r.total : 0), 0);
+  const used = sale.loyalty && sale.loyalty.redeemed > 0 ? sale.loyalty.value : 0;
+  const points = Math.floor((used * (before + value)) / sale.total) - Math.floor((used * before) / sale.total);
+  const vouchers = Math.min(Math.max(0, value - points), part(sale.tillPaid?.vouchers ?? 0, before, value, sale.total));
+  const rounding = Math.max(points + vouchers - value, part(sale.tillPaid?.rounding ?? 0, before, value, sale.total));
+  return { value, vouchers, points, rounding, cash: value - points - vouchers + rounding };
+}
+
+/**
+ * An exchange at the till: find the receipt, choose what comes back, add what goes out, and see the difference. The
+ * server books a return paid from the drawer and a new sale, so the drawer expects only the difference. Both are in the
+ * receipt's currency, whatever the till is on now, so everything here is reckoned and said in it. What the cashier is
+ * told to take or give is the cash that is booked: each of the two has its own cash, rounded by the till's rule.
+ */
+export function ExchangeDialog({ shiftId, currency, items, onDone, onClose, beforeExchange, rounding: rule, offers = [] }: {
   shiftId: string; currency: CurrencyCode; items: readonly ItemView[]; onDone(): void; onClose(): void;
+  /** the till's dinar rounding, and the offers running at it: the new goods are sold under both, as any sale here */
+  rounding?: CashRounding; offers?: readonly OfferRule[];
   beforeExchange?: (what: { invoiceId: string; lines: { lineNo: number; qtyMilli: number }[] }) => Promise<boolean>;
 }) {
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
+  const { settings } = useData();
   const [number, setNumber] = useState('');
   const [sale, setSale] = useState<InvoiceView | null>(null);
   const [back, setBack] = useState<Record<number, number | null>>({});
@@ -207,27 +236,35 @@ export function ExchangeDialog({ shiftId, currency, items, onDone, onClose, befo
   const [out, setOut] = useState<{ item: ItemView; qtyMilli: number }[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // the window's own words (ErrorBox has words for the server's answers only)
+  const [notice, setNotice] = useState('');
   const [modelPick, setModelPick] = useState(false);
   const options = useMemo(() => items.map((it): PickOption => ({ id: it.id, code: it.code, label: i18n.name(it.name), search: `${it.barcode} ${it.name.ar} ${it.name.en} ${it.name.ku}` })), [items, i18n]);
   const find = async () => {
-    setError(null); setSale(null); setBack({});
+    setError(null); setNotice(''); setSale(null); setBack({}); setOut([]);
     try {
       const found = (await api.invoices({ kind: 'sale', status: 'posted', q: number.trim() })).find((x) => (x.number ?? '').toLowerCase() === number.trim().toLowerCase());
-      if (!found) { setError(new Error(t('cw_receiptNotFound'))); return; }
+      if (!found) { setNotice(t('cw_receiptNotFound')); return; }
       setSale(await api.invoice(found.id));
     } catch (e) { setError(e); }
   };
-  const addOut = (item: ItemView) => setOut((o) => (o.some((x) => x.item.id === item.id) ? o.map((x) => (x.item.id === item.id ? { ...x, qtyMilli: x.qtyMilli + 1000 } : x)) : [...o, { item, qtyMilli: 1000 }]));
-  // what comes back, at what the customer paid for it (its share of the sale's discount taken off), and what goes out
-  const backValue = sale ? sale.lines.reduce((s, l) => {
-    const q = back[l.lineNo] ?? 0;
-    if (!q || !l.qtyMilli) return s;
-    const share = sale.subtotal > 0 ? Math.round((l.amount * sale.discount) / sale.subtotal) : 0;
-    return s + Math.round(((l.amount - share) * q) / l.qtyMilli);
-  }, 0) : 0;
-  const priceOf = (it: ItemView) => (it.saleCurrency === currency ? it.salePrice : 0);
-  const outValue = out.reduce((s, x) => s + Math.round((priceOf(x.item) * x.qtyMilli) / 1000), 0);
-  const difference = outValue - backValue;
+  const cur = sale?.currency ?? currency;
+  // the company's rate, by which the server reckons an item's own price in the other currency too
+  const rate = settings?.defaultRateX100 ?? 0;
+  const priceOf = (it: ItemView) => priceIn(it, cur, rate);
+  const addOut = (item: ItemView) => {
+    if (addRefusal(item, cur, rate)) { setNotice(t('pos_noRate', { n: item.code })); return; }
+    setNotice('');
+    setOut((o) => (o.some((x) => x.item.id === item.id) ? o.map((x) => (x.item.id === item.id ? { ...x, qtyMilli: x.qtyMilli + 1000 } : x)) : [...o, { item, qtyMilli: 1000 }]));
+  };
+  // what comes back, at what the customer paid for it, and what goes out, less what the offers take off it
+  const comes = sale ? exchangeBack(sale, back) : { value: 0, vouchers: 0, points: 0, rounding: 0, cash: 0 };
+  const outLines = out.map((x) => ({ itemId: x.item.id, categoryId: x.item.categoryId ?? null, qtyMilli: x.qtyMilli, amount: Math.round((priceOf(x.item) * x.qtyMilli) / 1000) }));
+  const outValue = outLines.reduce((s, l) => s + l.amount, 0) - (offers.length && outLines.length ? tillOfferPreview(outLines, offers, { currency: cur, rateX100: rate }).total : 0);
+  const outCash = cur === 'IQD' ? cashToTake(outValue, rule) : outValue;
+  const difference = outCash - comes.cash;
+  // the rounding of the two, as it changes the figure under it (what the customer pays, or gets)
+  const rounded = (outCash - outValue - comes.rounding) * (difference >= 0 ? 1 : -1);
   const backLines = sale ? sale.lines.filter((l) => (back[l.lineNo] ?? 0) > 0).map((l) => ({ lineNo: l.lineNo, qtyMilli: back[l.lineNo]! })) : [];
   const submit = async () => {
     if (!sale) return;
@@ -239,7 +276,7 @@ export function ExchangeDialog({ shiftId, currency, items, onDone, onClose, befo
         invoiceId: sale.id, back: backLines,
         ...(out.length ? { sale: { discount: 0, ...(sale.partyId ? { partyId: sale.partyId } : {}), lines: out.map((x) => ({ itemId: x.item.id, qtyMilli: x.qtyMilli, unitPrice: priceOf(x.item) })) } } : {})
       });
-      toast(r.difference >= 0 ? t('cw_exchangeTake', { a: i18n.money(r.difference, currency) }) : t('cw_exchangeGive', { a: i18n.money(-r.difference, currency) }));
+      toast(r.difference >= 0 ? t('cw_exchangeTake', { a: i18n.money(r.difference, cur) }) : t('cw_exchangeGive', { a: i18n.money(-r.difference, cur) }));
       onDone();
       onClose();
     } catch (e) { setError(e); } finally { setBusy(false); }
@@ -281,20 +318,24 @@ export function ExchangeDialog({ shiftId, currency, items, onDone, onClose, befo
                     <tr key={x.item.id}>
                       <td>{i18n.name(x.item.name)}</td>
                       <td style={{ width: 110 }}><QtyInput value={x.qtyMilli} onChange={(v) => setOut((o) => o.map((y) => (y.item.id === x.item.id ? { ...y, qtyMilli: v ?? 0 } : y)).filter((y) => y.qtyMilli > 0))} ariaLabel={t('qty')} /></td>
-                      <td className="amount num">{i18n.money(Math.round((priceOf(x.item) * x.qtyMilli) / 1000), currency)}</td>
+                      <td className="amount num">{i18n.money(Math.round((priceOf(x.item) * x.qtyMilli) / 1000), cur)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
             <div className="totals">
-              <span className="muted">{t('cw_backValue')}</span><span className="num">{i18n.money(backValue, currency)}</span>
-              <span className="muted">{t('cw_outValue')}</span><span className="num">{i18n.money(outValue, currency)}</span>
-              <span>{difference >= 0 ? t('cw_customerPays') : t('cw_customerGets')}</span><strong className="num">{i18n.money(Math.abs(difference), currency)}</strong>
+              <span className="muted">{t('cw_backValue')}</span><span className="num">{i18n.money(comes.value, cur)}</span>
+              {comes.vouchers > 0 && <><span className="muted">{t('tu_gvPaid')}</span><span className="num">−{i18n.money(comes.vouchers, cur)}</span></>}
+              {comes.points > 0 && <><span className="muted">{t('ly_used')}</span><span className="num">−{i18n.money(comes.points, cur)}</span></>}
+              <span className="muted">{t('cw_outValue')}</span><span className="num">{i18n.money(outValue, cur)}</span>
+              {rounded !== 0 && <><span className="muted">{t('tu_rounding')}</span><span className="num">{rounded > 0 ? '+' : '−'}{i18n.money(Math.abs(rounded), cur)}</span></>}
+              <span>{difference >= 0 ? t('cw_customerPays') : t('cw_customerGets')}</span><strong className="num">{i18n.money(Math.abs(difference), cur)}</strong>
             </div>
             <p className="muted small">{t('cw_exchangeNote')}</p>
           </>
         )}
+        {notice && <div className="alert bad" role="alert">{notice}</div>}
         <ErrorBox error={error} />
         <div className="row">
           <span className="spacer" />
@@ -311,10 +352,12 @@ export function ExchangeDialog({ shiftId, currency, items, onDone, onClose, befo
  * The till's buttons for a clothing shop: pick by size and colour, and exchange. The exchange shows only to someone the
  * server lets make one (the sales role): a cashier with the Point of sale role alone would be refused at the end of it.
  */
-export function TillClothingButtons({ shiftId, currency, items, onPick, onExchanged, disabled, beforeExchange }: {
+export function TillClothingButtons({ shiftId, currency, items, onPick, onExchanged, disabled, beforeExchange, rounding, offers }: {
   shiftId: string; currency: CurrencyCode; items: readonly ItemView[]; onPick(item: ItemView): void; onExchanged(): void; disabled?: boolean;
   /** (2.0) asks a supervisor when the till's rules ask one for refunds, for this sale and these lines; false: not approved */
   beforeExchange?: (what: { invoiceId: string; lines: { lineNo: number; qtyMilli: number }[] }) => Promise<boolean>;
+  /** the till's dinar rounding and running offers, for what the exchange takes or gives */
+  rounding?: CashRounding; offers?: readonly OfferRule[];
 }) {
   const { t } = useI18n();
   const { permissions } = useData();
@@ -327,7 +370,7 @@ export function TillClothingButtons({ shiftId, currency, items, onPick, onExchan
       <button type="button" className="btn pos-touch" disabled={disabled} onClick={() => setOpen('pick')}><Icon name="shirt" size={18} />{t('cw_bySizes')}</button>
       {mayExchange && <button type="button" className="btn pos-touch" disabled={disabled} onClick={() => setOpen('exchange')}><Icon name="swap" size={18} />{t('cw_exchange')}</button>}
       {open === 'pick' && <TillModelPick items={items} onPick={onPick} onClose={() => setOpen(null)} />}
-      {open === 'exchange' && mayExchange && <ExchangeDialog shiftId={shiftId} currency={currency} items={items} onDone={onExchanged} onClose={() => setOpen(null)} {...(beforeExchange ? { beforeExchange } : {})} />}
+      {open === 'exchange' && mayExchange && <ExchangeDialog shiftId={shiftId} currency={currency} items={items} onDone={onExchanged} onClose={() => setOpen(null)} {...(beforeExchange ? { beforeExchange } : {})} {...(rounding ? { rounding } : {})} {...(offers ? { offers } : {})} />}
     </>
   );
 }

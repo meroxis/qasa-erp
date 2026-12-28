@@ -35,6 +35,8 @@ export interface ClothingReport {
   models: (ClothingFigures & { modelId: string; code: string; name: Names; season: string | null })[];
   sizes: (ClothingFigures & { size: string })[];
   colors: (ClothingFigures & { colorId: string | null; name: Names | null })[];
+  /** someone who closes blind: the lists are left out (empty) */
+  blind?: true;
 }
 export interface ExchangeSale {
   discount: number; partyId?: string; notes?: string; rateX100?: number;

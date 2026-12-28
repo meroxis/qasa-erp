@@ -104,9 +104,10 @@ function Card({ children }: { children: ReactNode }) {
   return <div className="card"><div className="table-wrap">{children}</div></div>;
 }
 
-function Empty() {
+/** `blind`: a sales report of someone who closes blind (the server leaves its rows out), which is not one without sales. */
+function Empty({ blind }: { blind?: boolean | undefined } = {}) {
   const { t } = useI18n();
-  return <p className="muted" style={{ padding: 16, margin: 0 }}>{t('noData')}</p>;
+  return <p className="muted" style={{ padding: 16, margin: 0 }}>{t(blind ? 'dc_blindSales' : 'noData')}</p>;
 }
 
 /**
@@ -158,7 +159,7 @@ function SalesByGroup({ by, from, to, profitFirst = false }: { by: 'category' | 
       )}
       <Toolbar onCsv={csv} disabled={!lines.length} />
       <ErrorBox error={error} />
-      {data && (lines.length === 0 ? <Card><Empty /></Card> : (
+      {data && (lines.length === 0 ? <Card><Empty blind={data.blind} /></Card> : (
         <Card>
           <table className="table">
             <thead><tr>
@@ -198,6 +199,8 @@ function SalesByItem({ from, to, profit: asked }: { from: string; to: string; pr
   const profit = asked && books;
   const { data, error } = useLoad(() => briefApi.salesByItem({ from, to }), [from, to]);
   const rows = profit ? [...(data?.rows ?? [])].sort((a, b) => (b.profit ?? 0) - (a.profit ?? 0)) : data?.rows ?? [];
+  // every item sold is here (the totals, the print and the Excel file take them all), drawn a few hundred at a time
+  const list = useRowsShown(rows, { reset: data });
   const total = rows.reduce((s, r) => ({ sales: s.sales + r.sales, cost: s.cost + (r.cost ?? 0), profit: s.profit + (r.profit ?? 0) }), { sales: 0, cost: 0, profit: 0 });
   const margin = (p: number, s: number) => (s ? `${i18n.int(Math.round((p / s) * 100))}%` : '—');
   const csv = () => downloadCsv(`${profit ? 'profit' : 'sales'}-by-item_${from}_${to}.csv`, [
@@ -208,7 +211,7 @@ function SalesByItem({ from, to, profit: asked }: { from: string; to: string; pr
     <>
       <Toolbar onCsv={csv} disabled={!rows.length} />
       <ErrorBox error={error} />
-      {data && (rows.length === 0 ? <Card><Empty /></Card> : (
+      {data && (rows.length === 0 ? <Card><Empty blind={data.blind} /></Card> : (
         <Card>
           <table className="table">
             <thead><tr>
@@ -216,7 +219,7 @@ function SalesByItem({ from, to, profit: asked }: { from: string; to: string; pr
               {profit && <><th className="amount">{t('br_cost')}</th><th className="amount">{t('br_profit')}</th><th className="amount">{t('br_margin')}</th></>}
             </tr></thead>
             <tbody>
-              {rows.map((r) => (
+              {list.shown.map((r) => (
                 <tr key={r.itemId} className="click" onClick={() => go(`item/${r.itemId}`)}>
                   <td><span className="tree-code">{i18n.digitsOf(r.code)}</span></td>
                   <td>{i18n.name(r.name)}</td>
@@ -229,6 +232,7 @@ function SalesByItem({ from, to, profit: asked }: { from: string; to: string; pr
                   </>}
                 </tr>
               ))}
+              <MoreRows hidden={list.hidden} columns={profit ? 7 : 4} onMore={list.more} onAll={list.all} />
             </tbody>
             <tfoot><tr>
               <th colSpan={3}>{t('totals')}</th><th className="amount"><Amount value={total.sales} date={to} /></th>
@@ -255,7 +259,7 @@ function SalesByCustomer({ from, to }: { from: string; to: string }) {
     <>
       <Toolbar onCsv={csv} disabled={!rows.length} />
       <ErrorBox error={error} />
-      {data && (rows.length === 0 ? <Card><Empty /></Card> : (
+      {data && (rows.length === 0 ? <Card><Empty blind={data.blind} /></Card> : (
         <Card>
           <table className="table">
             <thead><tr><th>{t('br_customer')}</th><th className="amount">{t('br_invoices')}</th><th className="amount">{t('br_sales')}</th><th style={{ width: '30%' }}>{t('br_share')}</th></tr></thead>

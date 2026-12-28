@@ -431,8 +431,8 @@ const TILL_ROUTES = ['/api/pos/current', '/api/pos/customer/:id', '/api/pos/disp
 const NOT_THEIRS = [...ADMIN_ROUTES, ...TILL_ROUTES].sort();
 // the pictures of items (2.0.3): for whoever may add items (of these people the storekeeper), as adding one is
 const PICTURE_ROUTES = ['/api/item-pictures/found/:id', '/api/item-pictures/missing', '/api/item-pictures/scan'];
-// a batch's customers with their phones (2.1): for the stock team (of these people the storekeeper)
-const RECALL_ROUTES = ['/api/batches/:id/recall', '/api/batches/find'];
+// a batch's customers with their phones, and where a transfer may go (2.1): for the stock team (of these people the storekeeper)
+const STOCK_ROUTES = ['/api/batches/:id/recall', '/api/batches/find', '/api/warehouses/destinations'];
 const isOneOf = (route: string, list: string[]) => list.some((p) => route === p || route.startsWith(p.endsWith('/') ? p : `${p}/`));
 
 const find = (answers: Answer[], url: string): Answer => {
@@ -464,7 +464,7 @@ describe('cost, stock value and profit, by who asks', () => {
     expect(failed(answers)).toEqual([`404 ${at.shift}`, `404 ${at.fuelShift}`]);
     // refused: the books and what only an admin reads; everything else answers
     // (and of the ageing report the suppliers' side: whom the company owes; the customers' side answers)
-    const expected = [...new Set([...answers.map((a) => a.route).filter((r) => isOneOf(r, BOOKS_ROUTES) || ADMIN_ROUTES.includes(r) || PICTURE_ROUTES.includes(r) || RECALL_ROUTES.includes(r)), '/api/brief/reports/aging'])].sort();
+    const expected = [...new Set([...answers.map((a) => a.route).filter((r) => isOneOf(r, BOOKS_ROUTES) || ADMIN_ROUTES.includes(r) || PICTURE_ROUTES.includes(r) || STOCK_ROUTES.includes(r)), '/api/brief/reports/aging'])].sort();
     expect(refused(answers)).toEqual(expected);
     expect(answers.filter((a) => a.route === '/api/brief/reports/aging').map((a) => `${a.url.split('?')[1]} ${a.status}`).sort()).toEqual(['type=customer 200', 'type=supplier 403']);
     expect(answers.filter((a) => a.status === 200).length).toBeGreaterThan(70);
@@ -525,7 +525,7 @@ describe('cost, stock value and profit, by who asks', () => {
     for (const who of [keeper, buyer]) {
       const answers = await walk(who);
       expect(failed(answers)).toEqual([]);
-      expect(refused(answers)).toEqual(who === keeper ? NOT_THEIRS : [...NOT_THEIRS, ...PICTURE_ROUTES, ...RECALL_ROUTES].sort());
+      expect(refused(answers)).toEqual(who === keeper ? NOT_THEIRS : [...NOT_THEIRS, ...PICTURE_ROUTES, ...STOCK_ROUTES].sort());
       expect(missing(answers, [...COST_FIELDS(), ...BOOKS_FIELDS()])).toEqual([]);
     }
   });
@@ -534,7 +534,7 @@ describe('cost, stock value and profit, by who asks', () => {
     for (const who of [accountant, viewer]) {
       const answers = await walk(who);
       expect(failed(answers)).toEqual([]);
-      expect(refused(answers)).toEqual([...NOT_THEIRS, ...PICTURE_ROUTES, ...RECALL_ROUTES].sort());
+      expect(refused(answers)).toEqual([...NOT_THEIRS, ...PICTURE_ROUTES, ...STOCK_ROUTES].sort());
       expect(missing(answers, [...COST_FIELDS(), ...BOOKS_FIELDS()])).toEqual([]);
       // the suppliers' ageing with the rest of the books
       expect(find(answers, '/api/brief/reports/aging?type=supplier').status).toBe(200);

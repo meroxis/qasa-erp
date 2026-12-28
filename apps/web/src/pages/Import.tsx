@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import { normalizeForSearch, rateToX100, todayIso } from '@qasa/core';
-import { api } from '../api.ts';
+import { api, type WarehouseView } from '../api.ts';
+import { parseCsv } from '../csv.ts';
 import { ErrorBox, Icon, downloadCsv, useLoad, useToast } from '../components.tsx';
 import type { Tone } from '../tones.ts';
 import { useI18n, type Key } from '../i18n.ts';
 import { href } from '../router.ts';
 import { MEDIA_TEXT } from '../i18n/media.ts';
 import { mediaApi, type ImportKind, type ImportOptions, type ImportResult } from '../industry/media-api.ts';
+import { perDollar } from '../industry/HeaderRate.tsx';
 
 /**
  * استيراد من Excel — import from Excel or CSV in three steps: choose the file, match its columns (found by themselves
@@ -72,31 +74,8 @@ const KINDS: { kind: ImportKind; label: Key; help: Key; icon: string; tone?: Ton
 
 /* ---------- reading the file ---------- */
 
-/** Splits CSV text, with quotes, and a comma, semicolon or tab between cells (whichever the header uses most). */
-export function parseCsv(textIn: string): string[][] {
-  const text = textIn.replace(/^﻿/, '');
-  const firstLine = text.split(/\r?\n/, 1)[0] ?? '';
-  const delimiter = [',', ';', '\t'].map((d) => [d, firstLine.split(d).length] as const).sort((a, b) => b[1] - a[1])[0]![0];
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = '';
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!;
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
-      else if (c === '"') quoted = false;
-      else cell += c;
-    } else if (c === '"' && cell === '') quoted = true;
-    else if (c === delimiter) { row.push(cell); cell = ''; }
-    else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++;
-      row.push(cell); rows.push(row); row = []; cell = '';
-    } else cell += c;
-  }
-  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
-  return rows.filter((r) => r.some((v) => v.trim() !== ''));
-}
+// (a bank statement's file is read by these too: Banking.tsx)
+export { parseCsv };
 
 /** Reads the files of a .zip (an .xlsx is one), with the browser's own decompression. */
 async function unzip(buffer: ArrayBuffer, wanted: (name: string) => boolean, maxInflated: number): Promise<Map<string, string>> {
@@ -228,6 +207,28 @@ function guessColumns(fields: Field[], headers: string[], labelOf: (k: Key) => s
   return map;
 }
 
+/**
+ * The warehouses an opening stock can go into, and the one that is chosen: a closed one is neither offered nor taken
+ * (the server refuses it), and until another is chosen it is the first shown.
+ */
+export function importWarehouses<W extends Pick<WarehouseView, 'id' | 'active'>>(all: readonly W[] | null | undefined, chosen: string): { open: W[]; id: string | undefined } {
+  const open = (all ?? []).filter((w) => w.active);
+  return { open, id: open.find((w) => w.id === chosen)?.id ?? open[0]?.id };
+}
+
+/** The rows of the template to download, one or two for each kind, in the order of its columns (FIELDS). */
+export const TEMPLATE_ROWS: Record<ImportKind, string[][]> = {
+  customers: [['Raz', '0750 445 1290', 'Erbil — 100m road', '5000000', '']],
+  suppliers: [['Zagros Trading', '0770 123 4567', 'Sulaymaniyah', '']],
+  // one item in dinars and one in dollars: both prices of a row are in its currency
+  items: [
+    ['P-0001', 'فلتر زيت', 'Oil filter', 'فلتەری زەیت', 'piece', '15000', 'IQD', '6281000000012', 'Engine', 'Filters', 'Mann-Filter', '9000', '24'],
+    ['P-0002', 'بطارية', 'Battery', 'پاتری', 'piece', '65', 'USD', '', 'Electrical', '', '', '48.50', '6']
+  ],
+  opening_stock: [['P-0001', '24', '9000']],
+  opening_balances: [['C-0001', '1500000', 'IQD']]
+};
+
 /* ---------- the page ---------- */
 
 export function Import() {
@@ -251,6 +252,7 @@ export function Import() {
   // the same opening stock or balances were imported before: importing again needs a clear yes
   const [again, setAgain] = useState(false);
   const warehouses = useLoad(() => api.warehouses(), []);
+  const { open: openWarehouses, id: intoWarehouse } = importWarehouses(warehouses.data, warehouseId);
 
   const fields = FIELDS[kind];
   const headers = table[0] ?? [];
@@ -290,7 +292,7 @@ export function Import() {
   };
 
   const options = (): ImportOptions | undefined => {
-    if (kind === 'opening_stock' || kind === 'items') return { date, ...(warehouseId ? { warehouseId } : {}), ...(again ? { again } : {}) };
+    if (kind === 'opening_stock' || kind === 'items') return { date, ...(intoWarehouse ? { warehouseId: intoWarehouse } : {}), ...(again ? { again } : {}) };
     if (kind === 'opening_balances') {
       const r = Number(rate.replace(/[,\s]/g, ''));
       return { date, partyType, ...(r > 0 ? { rateX100: rateToX100(r) } : {}), ...(again ? { again } : {}) };
@@ -313,16 +315,7 @@ export function Import() {
     }
   };
 
-  const template = () => {
-    const sample: Record<ImportKind, string[][]> = {
-      customers: [['Raz', '0750 445 1290', 'Erbil — 100m road', '5000000', '']],
-      suppliers: [['Zagros Trading', '0770 123 4567', 'Sulaymaniyah', '']],
-      items: [['P-0001', 'فلتر زيت', 'Oil filter', 'فلتەری زەیت', 'piece', '15000', 'IQD', '6281000000012', 'Engine', 'Filters', 'Mann-Filter', '9000', '24']],
-      opening_stock: [['P-0001', '24', '9000']],
-      opening_balances: [['C-0001', '1500000', 'IQD']]
-    };
-    downloadCsv(`qasa-${kind.replace('_', '-')}.csv`, [fields.map((f) => t(f.label)), ...sample[kind]]);
-  };
+  const template = () => downloadCsv(`qasa-${kind.replace('_', '-')}.csv`, [fields.map((f) => t(f.label)), ...TEMPLATE_ROWS[kind]]);
 
   const stepChip = (n: 1 | 2 | 3, label: Key) => (
     <span className="chip" aria-current={step === n ? 'step' : undefined} style={step === n ? { background: 'var(--accent-soft)', color: 'var(--accent-soft-ink)', fontWeight: 600 } : undefined}>
@@ -358,12 +351,11 @@ export function Import() {
               <span>{t('md_date')}</span>
               <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </label>
-            {(kind === 'opening_stock' || kind === 'items') && (warehouses.data?.length ?? 0) > 1 && (
+            {(kind === 'opening_stock' || kind === 'items') && openWarehouses.length > 1 && (
               <label className="field" style={{ width: 220 }}>
                 <span>{t('warehouse')}</span>
-                <select className="input" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
-                  <option value="">{i18n.name(warehouses.data![0]!.name)}</option>
-                  {warehouses.data!.slice(1).map((w) => <option key={w.id} value={w.id}>{i18n.name(w.name)}</option>)}
+                <select className="input" value={intoWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>
+                  {openWarehouses.map((w) => <option key={w.id} value={w.id}>{i18n.name(w.name)}</option>)}
                 </select>
               </label>
             )}
@@ -459,6 +451,7 @@ export function Import() {
                 </p>
               )}
               {(kind === 'opening_stock' || kind === 'opening_balances' || kind === 'items') && <p className="muted small" style={{ margin: 0 }}>{t('md_draftNote')}</p>}
+              {check.rateX100 && <p className="muted small" style={{ margin: 0 }}>{t('md_dollarCostsAt', { r: perDollar(i18n, check.rateX100) })}</p>}
               {(check.importedBefore?.length ?? 0) > 0 && (
                 <div className="alert warn stack" role="alert">
                   <span>{t('md_importedBefore')}</span>

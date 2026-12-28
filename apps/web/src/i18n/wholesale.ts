@@ -211,6 +211,12 @@ export const WHOLESALE_TEXT = {
   e_wholesale_settings: ['إعدادات الجملة', 'Wholesale settings', 'ڕێکخستنەکانی جوملە'],
   // errors
   err_plan_limit_wholesale: ['الجملة والتوزيع يحتاج {plan} — راجع «الخطة والترخيص».', 'Wholesale and distribution needs {plan}. See Plan & license.', 'جوملە و دابەشکردن پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
+  // (field "dollar": a dollar at 1.00; an older PC on the network says err_rate_invalid)
+  err_rate_invalid_dollar: [
+    'لا يمكن أن يكون سعر الدولار 1. اكتب كم ديناراً يساوي الدولار الواحد، مثلاً 1310.',
+    'The dollar rate can’t be 1. Enter how many dinars one dollar is, for example 1310.',
+    'نرخی دۆلار ناتوانێت 1 بێت. بنووسە یەک دۆلار چەند دینارە، بۆ نموونە 1310.'
+  ],
   err_ws_rep_taken: ['هذا المستخدم أو هذه السيارة لمندوب آخر.', 'That user or van already belongs to another rep.', 'ئەو بەکارهێنەرە یان ئۆتۆمبێلە هی نوێنەرێکی ترە.'],
   err_ws_cash_taken: ['هذه القاصة لمندوب آخر.', 'That cash account belongs to another rep.', 'ئەو قاسەیە هی نوێنەرێکی ترە.'],
   err_ws_van_same_warehouse: ['تُحمَّل السيارة من مخزن غيرها.', 'A van is loaded from another warehouse than itself.', 'ئۆتۆمبێل لە کۆگایەکی تر باردەکرێت نەک لە خۆی.'],

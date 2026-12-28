@@ -19,6 +19,7 @@ import { checkCustomerLicence, controlledAtPostSchema, customerLicence, type Con
 import { withItems } from './line-items.ts';
 import { aging } from './brief.ts';
 import { seesBooks, type Actor } from './auth.ts';
+import { inSafesSql, inWarehousesSql, repInBranchSql, userBranchLists } from './branches.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 
 /**
@@ -178,6 +179,15 @@ function routeParties(db: Db, repId: string): Set<string> {
 /** A rep may only work with the shops on their own route. */
 function assertPartyForRep(db: Db, rep: RepRow | null, partyId: string): void {
   if (rep && !routeParties(db, rep.id).has(partyId)) throw new AppError(403, 'party_not_on_route');
+}
+
+/**
+ * Dinars go at 1.00 and dollars at the day's rate. A dollar at exactly 1.00 is the dinars' own rate left in the box: it
+ * would book $50 as 50 dinars, so it is refused in the order and before the order, a collection or a handover is booked.
+ */
+function assertRate(d: { currency: CurrencyCode; rateX100: number }): void {
+  if (!Number.isSafeInteger(d.rateX100) || d.rateX100 <= 0 || (d.currency === 'IQD' && d.rateX100 !== 100)) throw invalid([{ code: 'rate_invalid' }]);
+  if (d.currency === 'USD' && d.rateX100 === 100) throw invalid([{ code: 'rate_invalid', field: 'dollar' }]);
 }
 
 function assertCustomer(db: Db, partyId: string): void {
@@ -390,6 +400,9 @@ export function listOrders(db: Db, f: { status?: WsOrderStatus | undefined; repI
   if (f.partyId) { where.push('party_id = ?'); params.push(f.partyId); }
   if (f.from) { where.push('date >= ?'); params.push(f.from); }
   if (f.to) { where.push('date <= ?'); params.push(f.to); }
+  // a user limited to branches: their warehouses' orders only
+  const mine = userBranchLists(db, actor)?.warehouses;
+  if (mine) { where.push(inWarehousesSql('warehouse_id', mine)); params.push(...mine); }
   const rows = db.prepare(`SELECT * FROM ws_orders${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY date DESC, number DESC LIMIT 500`).all(...params) as unknown as OrderRow[];
   return rows.map((r) => orderView(db, r, actor));
 }
@@ -434,7 +447,7 @@ function assertOrderInput(db: Db, input: OrderInput): void {
   assertDate(db, input.date);
   assertCustomer(db, input.partyId);
   if (input.currency !== 'IQD' && input.currency !== 'USD') throw invalid([{ code: 'currency_invalid' }]);
-  if (!Number.isSafeInteger(input.rateX100) || input.rateX100 <= 0 || (input.currency === 'IQD' && input.rateX100 !== 100)) throw invalid([{ code: 'rate_invalid' }]);
+  assertRate(input);
 }
 
 /** Who takes it and where it is delivered from: a rep for themselves (from their van unless they name the warehouse); the office as it says. */
@@ -510,6 +523,8 @@ export function approveOrder(db: Db, id: string, override: Override | undefined,
   if (ownRep(db, actor)) throw new AppError(403, 'ws_rep_cannot_approve');
   assertOffice(actor);
   if (row.status !== 'draft') throw conflict('action_not_allowed', { status: row.status, action: 'approve' });
+  // (an order saved before 2.1 may have the dollar at 1.00; the same at its delivery)
+  assertRate({ currency: row.currency, rateX100: Number(row.rate_x100) });
   // under "separate duties" whoever took the order does not approve it
   if (readSetting(db, 'separate_duties') === '1' && row.created_by === actor.name && !actor.permissions.includes('admin')) throw conflict('ws_approve_own');
   transaction(db, () => {
@@ -591,6 +606,7 @@ export function deliverOrder(
   requirePlan(db);
   const row = orderFor(db, id, actor);
   if (row.status !== 'approved') throw conflict('action_not_allowed', { status: row.status, action: 'deliver' });
+  assertRate({ currency: row.currency, rateX100: Number(row.rate_x100) });
   const own = ownRep(db, actor);
   // a rep delivers from their own van; the warehouse's orders are the warehouse's to deliver
   if (own && row.warehouse_id !== own.warehouse_id) throw new AppError(403, 'ws_deliver_from_van_only');
@@ -852,7 +868,10 @@ function states(db: Db, ids: (string | null)[]): Map<string, { state: 'waiting' 
   return documentVoucherStates(db, ids.filter((x): x is string => !!x)) as Map<string, { state: 'waiting' | 'rejected' }>;
 }
 
-export function listCollections(db: Db, f: { repId?: string | undefined; from?: string | undefined; to?: string | undefined; open?: boolean | undefined }, actor: Actor): CollectionView[] {
+/** Whose collections and handovers a list reads, for a user limited to branches: their branches' reps' (null: every rep's). */
+type RepBranch = { warehouses: readonly string[]; accounts: readonly string[] } | null | undefined;
+
+export function listCollections(db: Db, f: { repId?: string | undefined; from?: string | undefined; to?: string | undefined; open?: boolean | undefined; branch?: RepBranch }, actor: Actor): CollectionView[] {
   const own = ownRep(db, actor);
   const where: string[] = [];
   const params: string[] = [];
@@ -860,6 +879,7 @@ export function listCollections(db: Db, f: { repId?: string | undefined; from?: 
   if (repId) { where.push('c.rep_id = ?'); params.push(repId); }
   if (f.from) { where.push('c.date >= ?'); params.push(f.from); }
   if (f.to) { where.push('c.date <= ?'); params.push(f.to); }
+  if (f.branch) { const [mine, p] = repInBranchSql('r', f.branch); where.push(mine); params.push(...p); }
   const rows = db.prepare(`SELECT c.*, r.name AS rep_name, p.name AS party_name FROM ws_collections c JOIN ws_reps r ON r.id = c.rep_id JOIN parties p ON p.id = c.party_id
                            ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY c.date DESC, c.number DESC LIMIT 1000`).all(...params) as unknown as (CollectionRow & { rep_name: string; party_name: string })[];
   const st = states(db, rows.map((r) => r.entry_id));
@@ -898,7 +918,7 @@ export function collect(db: Db, input: { repId?: string | undefined; partyId: st
   assertPartyForRep(db, own, input.partyId);
   if (!Number.isSafeInteger(input.amount) || input.amount <= 0 || input.amount > MAX_AMOUNT) throw invalid([{ code: 'amount_invalid' }]);
   if (input.currency !== 'IQD' && input.currency !== 'USD') throw invalid([{ code: 'currency_invalid' }]);
-  if (!Number.isSafeInteger(input.rateX100) || input.rateX100 <= 0 || (input.currency === 'IQD' && input.rateX100 !== 100)) throw invalid([{ code: 'rate_invalid' }]);
+  assertRate(input);
   const party = getParty(db, input.partyId);
   const id = randomUUID();
   transaction(db, () => {
@@ -915,12 +935,17 @@ export function collect(db: Db, input: { repId?: string | undefined; partyId: st
   return listCollections(db, { repId: rep.id }, actor).find((c) => c.id === id)!;
 }
 
-export function listHandovers(db: Db, f: { repId?: string | undefined }, actor: Actor): HandoverView[] {
+export function listHandovers(db: Db, f: { repId?: string | undefined; branch?: RepBranch }, actor: Actor): HandoverView[] {
   const own = ownRep(db, actor);
+  const where: string[] = [];
+  const params: string[] = [];
   const repId = own ? own.id : f.repId;
+  if (repId) { where.push('h.rep_id = ?'); params.push(repId); }
+  // (and into one of their safes, when the money went into a safe)
+  if (f.branch) { const [mine, p] = repInBranchSql('r', f.branch); where.push(mine, inSafesSql('h.to_account', f.branch.accounts)); params.push(...p, ...f.branch.accounts); }
   const rows = db.prepare(`SELECT h.*, r.name AS rep_name, (SELECT COUNT(*) FROM ws_collections c WHERE c.handover_id = h.id) AS n
-                           FROM ws_handovers h JOIN ws_reps r ON r.id = h.rep_id ${repId ? 'WHERE h.rep_id = ?' : ''} ORDER BY h.date DESC, h.number DESC LIMIT 500`)
-    .all(...(repId ? [repId] : [])) as { id: string; number: string; rep_id: string; rep_name: string; date: string; to_account: string; currency: CurrencyCode; amount: number; entry_id: string | null; cancelled_at: string | null; created_by: string; created_at: string; n: number }[];
+                           FROM ws_handovers h JOIN ws_reps r ON r.id = h.rep_id ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY h.date DESC, h.number DESC LIMIT 500`)
+    .all(...params) as { id: string; number: string; rep_id: string; rep_name: string; date: string; to_account: string; currency: CurrencyCode; amount: number; entry_id: string | null; cancelled_at: string | null; created_by: string; created_at: string; n: number }[];
   const st = states(db, rows.map((r) => r.entry_id));
   const exists = db.prepare('SELECT 1 FROM entries WHERE id = ?');
   const mayReverse = actor.permissions.includes('admin') || actor.permissions.includes('entries.approve');
@@ -944,7 +969,7 @@ export function handOver(db: Db, input: { repId: string; date: string; currency:
   const rep = repRow(db, input.repId);
   assertDate(db, input.date);
   if (input.currency !== 'IQD' && input.currency !== 'USD') throw invalid([{ code: 'currency_invalid' }]);
-  if (!Number.isSafeInteger(input.rateX100) || input.rateX100 <= 0 || (input.currency === 'IQD' && input.rateX100 !== 100)) throw invalid([{ code: 'rate_invalid' }]);
+  assertRate(input);
   const toAccount = input.toAccount || wholesaleSettings(db).officeCashAccount;
   if (!toAccount) throw invalid([{ code: 'account_invalid', field: 'toAccount' }]);
   assertCashAccount(db, toAccount, 'toAccount');
@@ -1062,7 +1087,7 @@ export function salesByRep(db: Db, from: string, to: string, actor: Actor) {
 }
 
 export function collectionsReport(db: Db, from: string, to: string, actor: Actor) {
-  const list = listCollections(db, { from, to }, actor).filter((c) => c.state === 'approved');
+  const list = listCollections(db, { from, to, branch: userBranchLists(db, actor) }, actor).filter((c) => c.state === 'approved');
   const byRep = new Map<string, { repId: string; repName: string; IQD: number; USD: number; handedIQD: number; handedUSD: number; count: number }>();
   for (const c of list) {
     const e = byRep.get(c.repId) ?? { repId: c.repId, repName: c.repName, IQD: 0, USD: 0, handedIQD: 0, handedUSD: 0, count: 0 };
@@ -1175,7 +1200,7 @@ export const wholesaleApi: ApiExtension = {
     'POST /api/wholesale/collections/:id/cancel': SALES,
     'POST /api/wholesale/handovers/:id/cancel': null,
     'POST /api/wholesale/reps/:id/van': STOCK,
-    'PUT /api/wholesale/reps/:id/van-count': SALES,
+    'PUT /api/wholesale/reps/:id/van-count': null,
     'POST /api/wholesale/reps/:id/van-count/close': STOCK
   },
   routes(db, { actorOf }) {
@@ -1224,9 +1249,14 @@ export const wholesaleApi: ApiExtension = {
       },
       {
         method: 'PUT', path: '/api/wholesale/reps/:id/van-count',
-        handler: async (req) => saveVanCount(db, parse(idParam, req.params).id, parse(z.object({
-          date: isoDate, lines: z.array(z.object({ itemId: id, countedMilli: z.number().int().min(0).max(1_000_000_000_000) }).strict()).max(1000)
-        }).strict(), req.body), actor(req))
+        handler: async (req) => {
+          const who = actor(req);
+          // the rep or the stock team, who closes the count: either permission (reading the books alone counts nothing)
+          if (!who.permissions.some((p) => p === 'admin' || p === 'sales' || p === 'stock')) throw new AppError(403, 'forbidden');
+          return saveVanCount(db, parse(idParam, req.params).id, parse(z.object({
+            date: isoDate, lines: z.array(z.object({ itemId: id, countedMilli: z.number().int().min(0).max(1_000_000_000_000) }).strict()).max(1000)
+          }).strict(), req.body), who);
+        }
       },
       {
         method: 'POST', path: '/api/wholesale/reps/:id/van-count/close',
@@ -1278,7 +1308,7 @@ export const wholesaleApi: ApiExtension = {
         method: 'GET', path: '/api/wholesale/collections',
         handler: async (req) => {
           const q = parse(z.object({ repId: id.optional(), from: isoDate.optional(), to: isoDate.optional(), open: z.enum(['1']).optional() }).strict(), req.query ?? {});
-          return listCollections(db, { repId: q.repId, from: q.from, to: q.to, open: q.open === '1' }, actor(req));
+          return listCollections(db, { repId: q.repId, from: q.from, to: q.to, open: q.open === '1', branch: userBranchLists(db, actor(req)) }, actor(req));
         }
       },
       {
@@ -1293,7 +1323,7 @@ export const wholesaleApi: ApiExtension = {
           return undefined;
         }
       },
-      { method: 'GET', path: '/api/wholesale/handovers', handler: async (req) => listHandovers(db, parse(z.object({ repId: id.optional() }).strict(), req.query ?? {}), actor(req)) },
+      { method: 'GET', path: '/api/wholesale/handovers', handler: async (req) => listHandovers(db, { ...parse(z.object({ repId: id.optional() }).strict(), req.query ?? {}), branch: userBranchLists(db, actor(req)) }, actor(req)) },
       {
         method: 'POST', path: '/api/wholesale/handovers',
         handler: async (req, reply) => {

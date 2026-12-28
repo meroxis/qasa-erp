@@ -72,16 +72,17 @@ export function ShiftPaper({ r }: { r: ShiftReport }) {
           <div><div className="small muted">{t('pos_closed')}</div><div className="num">{time(r.closedAt)}</div></div>
           <div><div className="small muted">{t('pos_salesCount')}</div><div className="num">{i18n.int(r.count)}</div></div>
         </div>
+        {r.blind && <div className="alert info small">{t('dc_blindSales')}</div>}
         <table className="table">
           <tbody>
             <tr><td>{t('pos_openingCash')}</td><td className="num">{i18n.money(r.openingCash, 'IQD')}</td></tr>
-            <tr><td>{t('pos_sales')}</td><td className="num">{money2(i18n, r.sales)}</td></tr>
+            <tr><td>{t('pos_sales')}</td><td className="num">{r.blind ? '—' : money2(i18n, r.sales)}</td></tr>
             {(r.refunds.IQD > 0 || r.refunds.USD > 0) && <tr><td>{t('pos_refunds')}</td><td className="num">−{money2(i18n, r.refunds)}</td></tr>}
             {r.otherCash && (r.otherCash.IQD !== 0 || r.otherCash.USD !== 0) && <tr><td>{t('tu_otherCash')}</td><td className="num">{money2(i18n, r.otherCash)}</td></tr>}
             {cashMoveSums(i18n, r.cashMoves).map((row) => <tr key={row.key}><td>{row.label}</td><td className="num">{row.value}</td></tr>)}
             {Object.entries(r.methods ?? {}).filter(([m]) => m !== 'cash' || Object.keys(r.methods ?? {}).length > 1).map(([m, v]) => <tr key={m}><td>{t(m === 'voucher' ? 'dc_m_voucher' : `pay_${m}` as Key)}</td><td className="num">{money2(i18n, v as Money2)}</td></tr>)}
             {(r.usdTaken?.usd ?? 0) > 0 && <tr><td>{t('tl_usdTaken')}<div className="small muted">{t('tl_usdTakenHelp')}</div></td><td className="num">{i18n.money(r.usdTaken!.usd, 'USD')} = {i18n.money(r.usdTaken!.iqd, 'IQD')}</td></tr>}
-            <tr><td><strong>{t('pos_expected')}</strong></td><td className="num"><strong>{money2(i18n, r.expected)}</strong></td></tr>
+            <tr><td><strong>{t('pos_expected')}</strong></td><td className="num"><strong>{r.blind ? '—' : money2(i18n, r.expected)}</strong></td></tr>
             {r.counted && <tr><td>{t('pos_counted')}</td><td className="num">{money2(i18n, r.counted)}</td></tr>}
             {r.difference && <tr><td>{t('pos_difference')}</td><td className="num"><DiffText d={r.difference} /></td></tr>}
             {r.gift && r.gift.soldCount > 0 && <tr><td>{t('ux_giftSold', { n: i18n.int(r.gift.soldCount) })}</td><td className="num">{i18n.money(r.gift.sold, 'IQD')}</td></tr>}
@@ -98,7 +99,7 @@ export function ShiftPaper({ r }: { r: ShiftReport }) {
             <thead><tr><th>{t('pos_item')}</th><th className="num">{t('pos_qty')}</th><th className="num">{t('pos_amount')}</th></tr></thead>
             <tbody>
               {r.items.map((it) => (
-                <tr key={it.itemId}><td>{it.code} — {i18n.name(it.name)}</td><td className="num">{i18n.qty(it.qtyMilli)}</td><td className="num">{money2(i18n, it.amount)}</td></tr>
+                <tr key={it.itemId}><td>{it.code} — {i18n.name(it.name)}</td><td className="num">{i18n.qty(it.qtyMilli)}</td><td className="num">{r.blind ? '—' : money2(i18n, it.amount)}</td></tr>
               ))}
               {r.items.length === 0 && <tr><td colSpan={3} className="muted">{t('pos_noSales')}</td></tr>}
             </tbody>
@@ -115,7 +116,7 @@ export function ShiftPaper({ r }: { r: ShiftReport }) {
                   <td><a href={href(`invoice/${inv.invoiceId}`)} className="ltr">{inv.number ?? '—'}</a>{inv.offlineRef && <div className="small muted ltr">{inv.offlineRef}</div>}</td>
                   <td className="num">{i18n.digitsOf(new Date(inv.createdAt).toTimeString().slice(0, 5))}</td>
                   <td>{inv.partyName ?? t('pos_walkIn')}</td>
-                  <td className="num">{i18n.money(inv.total, inv.currency)}</td>
+                  <td className="num">{r.blind ? '—' : i18n.money(inv.total, inv.currency)}</td>
                   <td>{inv.status !== 'posted' && <span className="chip bad">{t('pos_cancelled')}</span>}</td>
                 </tr>
               ))}
