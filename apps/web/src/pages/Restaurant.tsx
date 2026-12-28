@@ -21,7 +21,7 @@ import { printReceipt, Receipt } from '../pos/Receipt.tsx';
 import { NO_RULES, tillRulesApi } from '../pos/rules-api.ts';
 import { useSupervisor } from '../pos/Supervisor.tsx';
 import {
-  restaurantApi, type AreaView, type FloorView, type OrderLineView, type OrderSummary, type OrderView, type PayPreview, type PayResult, type TableView
+  restaurantApi, type AreaView, type FloorTable, type FloorView, type OrderLineView, type OrderSummary, type OrderView, type PayPreview, type PayResult, type TableView
 } from '../industry/restaurant-api.ts';
 import { KitchenSetup } from './Kitchen.tsx';
 import '../pos.css';
@@ -201,14 +201,16 @@ function Room({ who }: { who: RestaurantPeople }) {
   );
 }
 
-function TableTile({ table, order, now, onOpen }: { table: TableView; order: OrderSummary | null; now: number; onOpen(): void }) {
+export function TableTile({ table, order, now, onOpen }: { table: FloorTable; order: OrderSummary | null; now: number; onOpen(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
+  // another branch's guests sit there: neither free nor this user's to open
+  const taken = !order && table.taken === true;
   const label = order
     ? `${t('rs_table', { t: table.name })}: ${i18n.money(order.paid > 0 ? order.unpaid : order.total, 'IQD')}${order.billPrintedAt ? `, ${t('rs_billPrinted')}` : ''}${order.ready > 0 ? `, ${t('rs_readyN', { n: i18n.int(order.ready) })}` : ''}`
-    : `${t('rs_table', { t: table.name })}: ${t('rs_free')}`;
+    : `${t('rs_table', { t: table.name })}: ${t(taken ? 'rs_elsewhere' : 'rs_free')}`;
   return (
-    <button type="button" className={'rs-table' + (order ? ' busy' : '') + (order?.billPrintedAt ? ' billed' : '') + (order && order.ready > 0 ? ' ready' : '')} onClick={onOpen} aria-label={label}>
+    <button type="button" className={'rs-table' + (order ? ' busy' : '') + (order?.billPrintedAt ? ' billed' : '') + (order && order.ready > 0 ? ' ready' : '')} onClick={onOpen} aria-label={label} disabled={taken}>
       <span className="rs-table-name">{table.name}</span>
       {order ? (
         <>
@@ -221,7 +223,7 @@ function TableTile({ table, order, now, onOpen }: { table: TableView; order: Ord
           {order.billPrintedAt && <span className="chip info small">{t('rs_billPrinted')}</span>}
         </>
       ) : (
-        <span className="muted small">{t('rs_free')} · {i18n.int(table.seats)}</span>
+        <span className="muted small">{taken ? t('rs_elsewhere') : <>{t('rs_free')} · {i18n.int(table.seats)}</>}</span>
       )}
     </button>
   );
@@ -697,7 +699,7 @@ function TablePick({ order, merge, onClose, onMoved }: { order: OrderView; merge
   const { t } = i18n;
   const floor = useLoad(() => restaurantApi.floor(), []);
   const [error, setError] = useState<unknown>(null);
-  const pick = async (table: TableView & { order: OrderSummary | null }) => {
+  const pick = async (table: FloorTable) => {
     try {
       if (merge && table.order) { await restaurantApi.merge(order.id, table.order.id); go(`restaurant-order/${table.order.id}`); return; }
       await restaurantApi.move(order.id, table.id);
@@ -710,7 +712,7 @@ function TablePick({ order, merge, onClose, onMoved }: { order: OrderView; merge
       <div className="stack">
         {merge && <p className="muted" style={{ margin: 0 }}>{t('rs_mergeHelp')}</p>}
         {(floor.data?.areas ?? []).map((a) => {
-          const list = a.tables.filter((tb) => tb.id !== order.tableId && (merge ? !!tb.order : !tb.order));
+          const list = a.tables.filter((tb) => tb.id !== order.tableId && (merge ? !!tb.order : !tb.order && !tb.taken));
           return list.length ? (
             <div key={a.id} className="stack" style={{ gap: 6 }}>
               <strong>{i18n.name(a.name)}</strong>

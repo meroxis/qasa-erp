@@ -1,11 +1,28 @@
 import { useEffect, useState } from 'react';
+import { useApp } from './ui';
+
+/**
+ * How often the link came back while something was `missing` (it could not be read): among the values a reading depends
+ * on, it is asked for again by itself, and "Not connected" doesn't stay on a page that is connected.
+ */
+export function useBackOnline(missing: boolean): number {
+  const { state } = useApp();
+  const [times, setTimes] = useState(0);
+  useEffect(() => {
+    if (missing && state === 'online') setTimes((n) => n + 1);
+    // (when the link changes: what the office itself refuses is not asked for again and again)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+  return times;
+}
 
 /**
  * Something a screen reads from the office: loading (for the skeleton), the answer, or the error (for the retry), and
  * reload() for pull to refresh. set() is for an answer to a change that already holds the whole thing. `deps` are plain
  * values (ids, a period); a change loads again (the last answer stays until then). An answer that arrives after the
  * screen has gone, or after a newer request, is dropped. `last`: what was read before (office-cache.ts), shown
- * at once while it is read again, and as long as the office can't be reached.
+ * at once while it is read again, and as long as the office can't be reached. What couldn't be read is read again when
+ * the link is back.
  */
 export function useLoad<T>(load: () => Promise<T>, deps: readonly (string | number | boolean | null | undefined)[], last?: T): {
   data: T | undefined; error: unknown; loading: boolean; refreshing: boolean; reload(): void; set(value: T): void;
@@ -15,6 +32,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly (string | numb
   const [loading, setLoading] = useState(last === undefined);
   const [refreshing, setRefreshing] = useState(false);
   const [tick, setTick] = useState(0);
+  const back = useBackOnline(!!error);
   const key = JSON.stringify(deps);
   useEffect(() => {
     let live = true;
@@ -27,8 +45,9 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly (string | numb
       setRefreshing(false);
     });
     return () => { live = false; };
-    // loaded again when the values it depends on change (key) or on reload (tick), not for a new function each render
+    // loaded again when the values it depends on change (key), on reload (tick) or when the link is back, not for a new
+    // function each render
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, tick]);
+  }, [key, tick, back]);
   return { data, error, loading, refreshing, reload: () => { setRefreshing(true); setTick((n) => n + 1); }, set: (value) => { setData(value); setError(null); } };
 }

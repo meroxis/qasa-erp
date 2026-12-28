@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Keyboard, View } from 'react-native';
+import { stillMaking } from '../../answers';
 import { OfficeError, today } from '../../api';
 import { dateText } from '../../i18n';
+import { unlessChosen } from '../../lists';
 import { changeText, isBigChange, lastDays, percentText, rateStatus, rateText, readRate } from '../../owner/rate';
 import { space } from '../../theme';
-import { Banner, Button, Card, ErrorState, Field, Group, ListItem, Screen, Section, Skeleton, Txt, useApp, useLook } from '../../ui';
+import { Button, Card, ErrorState, Field, Group, ListItem, Screen, Section, Skeleton, Txt, useApp, useLook, useNotice } from '../../ui';
 import { useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
 import { uuidV4 } from '../../uuid';
@@ -28,7 +30,7 @@ export function RateScreen() {
   const [text, setText] = useState('');
   const [source, setSource] = useState('');
   const { busy, sending } = useSending();
-  const [message, setMessage] = useState<{ kind: 'bad'; text: string } | null>(null);
+  const [message, setMessage] = useNotice();
   // one key per save (the same rate tried again after a lost answer goes with the same key)
   const [pending, setPending] = useState<{ rate: number; key: string } | null>(null);
   const back = () => nav({ type: 'back' });
@@ -52,19 +54,20 @@ export function RateScreen() {
     try {
       await api.setRate({ rateX100: rate, ...(source.trim() ? { source: source.trim().slice(0, 100) } : {}) }, key);
       setPending(null);
-      setText('');
-      setSource('');
+      Keyboard.dismiss();
+      setText(unlessChosen(text, ''));
+      setSource(unlessChosen(source, ''));
       toast(t('rateSaved'), 'ok');
       load.reload();
     } catch (e) {
       // refused: a new try is a new save; no answer: the same key goes with the next try of the same rate
-      if (e instanceof OfficeError && e.code !== 'in_progress') setPending(null);
+      if (e instanceof OfficeError && !stillMaking(e)) setPending(null);
       setMessage({ kind: 'bad', text: outOfRange(e) ? t('rateInvalid') : explain(e) });
     }
   });
 
   return (
-    <Screen title={t('rateTitle')} onBack={back} onRefresh={load.reload} refreshing={load.refreshing}>
+    <Screen title={t('rateTitle')} onBack={back} notice={message} onRefresh={load.reload} refreshing={load.refreshing}>
       <Card>
         <Txt v="caption" tone="ink2">{t('rateToday')}</Txt>
         <Txt v="numberLarge">{rateText(now.rateX100)}</Txt>
@@ -78,7 +81,6 @@ export function RateScreen() {
           <Field label={t('rateInput')} value={text} onChangeText={setText} keyboardType="number-pad" numeric placeholder="146,500"
             error={text && typed === null ? t('rateInvalid') : undefined} hint={online ? undefined : t('needsOnline')} />
           <Field label={t('rateSource')} value={source} onChangeText={setSource} placeholder={t('rateSourceHint')} maxLength={100} />
-          {message && <Banner kind={message.kind} text={message.text} />}
           <Button icon="check" label={t('rateSave')} onPress={() => typed !== null && void save(typed)} busy={busy} disabled={!online || typed === null} />
           {rows[0] && (
             <Button kind="secondary" label={t('rateSame', { r: rateText(rows[0].rateX100) })} onPress={() => void save(rows[0]!.rateX100)} disabled={!online || busy} />

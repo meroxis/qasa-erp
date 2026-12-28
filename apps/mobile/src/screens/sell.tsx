@@ -1,13 +1,12 @@
-import { useState } from 'react';
 import { View } from 'react-native';
 import { today } from '../api';
 import { cartCurrency, leftAfter, lineAmount, linesIn, orderBody, paymentReady, saleBody, total, type Payment } from '../documents';
 import { withItem } from '../explain';
 import { money, nameIn, onePhone } from '../i18n';
-import { NEW_SALE, useLists } from '../lists';
+import { NEW_SALE, unlessChosen, useLists } from '../lists';
 import { lastTerms, sellingTerms } from '../own-safe';
 import { space } from '../theme';
-import { Banner, Button, Card, Chip, EmptyState, Group, IconButton, ListItem, Screen, Section, Segmented, Stepper, Txt, useApp, useLook } from '../ui';
+import { Banner, Button, Card, Chip, EmptyState, Group, IconButton, ListItem, Screen, Section, Segmented, Stepper, Txt, useApp, useLook, useNotice } from '../ui';
 import { useLoad } from '../use-load';
 import { useSending } from '../use-sending';
 
@@ -29,7 +28,7 @@ export function CartScreen() {
   const setMode = (m: 'sale' | 'order') => lists.setSaleAs({ ...lists.saleAs, mode: m });
   const setPayment = (p: Payment) => lists.setSaleAs({ ...lists.saleAs, payment: p });
   const { busy, sending } = useSending('cart');
-  const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn'; text: string } | null>(null);
+  const [message, setMessage] = useNotice();
   const currency = cartCurrency(lists.cart);
   const lines = linesIn(lists.cart, currency);
   const others = lists.cart.length - lines.length;
@@ -46,6 +45,7 @@ export function CartScreen() {
     const date = today();
     const notes = t('phoneNote');
     const items = lines.map((l) => names(l.item));
+    const { saleAs } = lists;
     const summary = { title: customer?.name ?? t('walkIn'), amount: sum, currency, lines: lines.length, items };
     try {
       const { cash, rateX100 } = terms.data ?? lastTerms();
@@ -56,8 +56,8 @@ export function CartScreen() {
           cashAccount: cash, rateX100
         }), summary);
       lists.setCart((now) => leftAfter(now, lines));
-      lists.setCustomer(null);
-      lists.setSaleAs(NEW_SALE);
+      lists.setCustomer(unlessChosen(customer, null));
+      lists.setSaleAs(unlessChosen(saleAs, NEW_SALE));
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : mode === 'order' ? t('orderSent') : t('draftSent') });
     } catch (e) {
       setMessage({ kind: 'bad', text: withItem(explain(e), e, items) });
@@ -73,7 +73,7 @@ export function CartScreen() {
   };
   const modes = [...(can('sale') ? [{ value: 'sale' as const, label: t('modeSale') }] : []), ...(can('order') ? [{ value: 'order' as const, label: t('modeOrder') }] : [])];
   return (
-    <Screen title={t('cart')} large
+    <Screen title={t('cart')} large notice={message}
       right={lists.cart.length ? <IconButton icon="trash" label={t('emptyCart')} tone="bad" onPress={() => { keepLines([]); setMessage(null); }} /> : undefined}
       footer={lines.length ? (
         <>
@@ -84,7 +84,6 @@ export function CartScreen() {
           <Button icon="send" label={mode === 'order' ? t('sendOrder') : t('sendDraft')} onPress={() => void send()} busy={busy} disabled={mode === 'sale' && !lists.warehouseId} />
         </>
       ) : undefined}>
-      {message && <Banner kind={message.kind} text={message.text} />}
       <View style={{ flexDirection: 'row', gap: space.s }}>
         <Button icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'cart' })} style={{ flex: 1 }} />
         <Button kind="secondary" icon="search" label={t('searchToAdd')} onPress={() => go({ name: 'items' })} style={{ flex: 1 }} />

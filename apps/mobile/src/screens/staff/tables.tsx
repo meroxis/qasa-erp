@@ -4,15 +4,16 @@ import type { Item, OfficeApi } from '../../api';
 import { money, nameIn, qty } from '../../i18n';
 import { Icon } from '../../icons';
 import { radius, space } from '../../theme';
-import { Banner, Button, Card, EmptyState, ErrorState, Field, Group, ListItem, Screen, Section, Skeleton, Stepper, Txt, useApp, useLook } from '../../ui';
-import { useLoad } from '../../use-load';
+import { Banner, Button, Card, EmptyState, ErrorState, Field, Group, ListItem, Screen, Section, Skeleton, Stepper, Txt, useApp, useLook, useShown } from '../../ui';
+import { useBackOnline, useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
 import { uuidV4 } from '../../uuid';
 import { OfficeError } from '../../answers';
 import { LinkError } from '../../link';
 import { recall, remember } from '../../office-cache';
 import {
-  addDish, areaTitle, keepPicks, lineState, minutesSince, notSent, picksOf, putPicks, putsUnderWay, RS_MAX_GUESTS, setDishCount, settleAll, settlePicks, stillShown,
+  addDish, areaTitle, keepPicks, lineState, minutesSince, notSent, picksOf, putPicks, putsUnderWay, refused, roomWith, RS_MAX_GUESTS, setDishCount, settleAll, settlePicks,
+  stillShown,
   type DishDraft, type LineState, type RsFloor, type RsOrder, type RsTable
 } from '../../staff/waiter';
 
@@ -30,11 +31,14 @@ const orderKept = (id: string) => `rs.order.${id}`;
 /**
  * The office's answer to a change of an order is the order as it is now: kept as read, also when its screen has gone (the
  * dishes put on it while leaving), or it would open without them once the link is down and they would be picked twice.
- * A try sent again is answered with less than the order: what was kept is then too old, and is forgotten.
+ * A try sent again is answered with less than the order: what was kept is then too old, and is forgotten. The room as it
+ * was read last is put right too: opened without the link, it shows a table opened since.
  */
 function keepOrder(id: string, order: RsOrder | undefined): RsOrder | null {
   const whole = Array.isArray(order?.lines) ? order : null;
   remember(orderKept(id), whole);
+  const room = recall<RsFloor>(FLOOR);
+  if (whole && room) remember(FLOOR, roomWith(room, whole));
   return whole;
 }
 /** Dishes onto an order. */
@@ -42,7 +46,7 @@ const addTo = (api: Pick<OfficeApi, 'rsAdd'>, id: string) => (dishes: readonly D
 
 export function TablesScreen() {
   const { t, lang, p, rtl } = useLook();
-  const { api, nav, go, explain, toast, state } = useApp();
+  const { api, nav, go, explain, toast } = useApp();
   const load = useLoad(async () => {
     await settleAll((id, dishes, key) => addTo(api, id)(dishes, key));
     const floor = await api.rsFloor();
@@ -53,12 +57,11 @@ export function TablesScreen() {
   const [opening, setOpening] = useState<RsTable | null>(null);
   const [guests, setGuests] = useState(2);
   const { busy, sending } = useSending();
+  const shown = useShown();
   useEffect(() => {
     const timer = setInterval(() => { load.reload(); setNow(Date.now()); }, REFRESH_MS);
     return () => clearInterval(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // the link is back: read again at once, not shown as fresh until the next tick
-  useEffect(() => { if (state === 'online' && load.error) load.reload(); }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   // back from an order: the dishes picked there are still going onto it, so the tables are read once more after them
   useEffect(() => {
     let live = true;
@@ -76,10 +79,12 @@ export function TablesScreen() {
     try {
       const order = await api.rsOpen(body, openKey.current.key);
       openKey.current = null;
+      keepOrder(order.id, order);
       setOpening(null);
-      go({ name: 'tableOrder', id: order.id });
+      // (left while it was being opened: the table shows its order, and nobody is taken back to it)
+      if (shown.current) go({ name: 'tableOrder', id: order.id });
     } catch (e) {
-      if (e instanceof OfficeError) openKey.current = null;
+      if (refused(e)) openKey.current = null;
       toast(explain(e), 'bad');
       load.reload();
     }
@@ -114,14 +119,15 @@ export function TablesScreen() {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
                   {a.tables.map((tb) => {
                     const o = tb.order;
-                    const label = o ? `${tb.name}: ${money(o.paid > 0 ? o.unpaid : o.total, 'IQD', lang)}${o.ready ? `, ${t('rsReadyN', { n: o.ready })}` : ''}` : `${tb.name}: ${t('rsFree')}`;
+                    const taken = !o && tb.taken === true;
+                    const label = o ? `${tb.name}: ${money(o.paid > 0 ? o.unpaid : o.total, 'IQD', lang)}${o.ready ? `, ${t('rsReadyN', { n: o.ready })}` : ''}` : `${tb.name}: ${t(taken ? 'rsElsewhere' : 'rsFree')}`;
                     return (
-                      <Pressable key={tb.id} accessibilityRole="button" accessibilityLabel={label}
+                      <Pressable key={tb.id} accessibilityRole="button" accessibilityLabel={label} disabled={taken} accessibilityState={{ disabled: taken }}
                         onPress={() => (o ? go({ name: 'tableOrder', id: o.id }) : data.available ? (setGuests(Math.min(tb.seats, 4)), setOpening(tb)) : undefined)}
                         style={({ pressed }) => ({
                           flexBasis: '30%', flexGrow: 1, minHeight: 92, borderRadius: radius.l, padding: space.s, gap: 2, alignItems: 'center', justifyContent: 'center',
                           borderWidth: o?.ready ? 3 : 1, borderColor: o?.ready ? p.ok : o ? p.accent : p.line,
-                          backgroundColor: pressed ? p.surface2 : o ? p.accentSoft : p.surface
+                          backgroundColor: pressed || taken ? p.surface2 : o ? p.accentSoft : p.surface
                         })}>
                         <Txt v="title" style={{ textAlign: 'center' }}>{tb.name}</Txt>
                         {o ? (
@@ -135,7 +141,7 @@ export function TablesScreen() {
                             )}
                             {notSent(o) > 0 && <Txt v="caption" tone="warn">{t('rsUnsentN', { n: notSent(o) })}</Txt>}
                           </>
-                        ) : <Txt v="caption" tone="ink3">{t('rsFree')}</Txt>}
+                        ) : <Txt v="caption" tone="ink3" style={{ textAlign: 'center' }}>{t(taken ? 'rsElsewhere' : 'rsFree')}</Txt>}
                       </Pressable>
                     );
                   })}
@@ -174,7 +180,7 @@ export function TableOrderScreen({ id }: { id: string }) {
     await settlePicks(id, addTo(api, id), () => { if (shown.current) redraw(); })
       .catch((e: unknown) => { if (picksOf(id).sent) throw e; setError(e); });
     const order = await api.rsOrder(id);
-    remember(orderKept(id), order);
+    keepOrder(id, order);
     return order;
   }, [id], recall<RsOrder>(orderKept(id)) ?? undefined);
   // what is picked, kept while the app is open (staff/waiter.ts): leaving the screen never throws it away
@@ -190,14 +196,13 @@ export function TableOrderScreen({ id }: { id: string }) {
   const [noPrinter, setNoPrinter] = useState(false);
   const [search, setSearch] = useState('');
   const [found, setFound] = useState<Item[] | null>(null);
+  const [notFound, setNotFound] = useState<unknown>(null);
   const { busy, sending } = useSending();
-  // the link is back: "not connected" goes (what the office itself refused stays until the next action), and what was
-  // held meanwhile is read again at once, not shown as fresh until the next tick
+  // the link is back: "not connected" goes (what the office itself refused stays until the next action)
   useEffect(() => {
     if (state !== 'online') return;
     setError((e: unknown) => (e instanceof LinkError ? null : e));
-    if (load.error) load.reload();
-  }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state]);
   // left by any way (Back, the phone's own back key): the picked dishes go onto the order, not sent to the kitchen, as
   // on the PC; without the link they stay here for when the table is opened again
   useEffect(() => {
@@ -209,15 +214,18 @@ export function TableOrderScreen({ id }: { id: string }) {
     return () => clearInterval(timer);
   }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   // the menu: what is searched, the dishes first (an item kept in stock is an ingredient, never served as it is)
+  const again = useBackOnline(!!notFound);
   useEffect(() => {
     const text = search.trim();
-    if (text.length < 1) { setFound(null); return; }
+    if (text.length < 1) { setFound(null); setNotFound(null); return; }
     let live = true;
     const timer = setTimeout(() => {
-      void api.items(text, 30).then((list) => { if (live) setFound(list.filter((it) => it.salePrice > 0)); }).catch(() => { if (live) setFound([]); });
+      void api.items(text, 30).then((list) => { if (live) { setFound(list.filter((it) => it.salePrice > 0)); setNotFound(null); } })
+        // (not "nothing by that name": nobody was asked)
+        .catch((e: unknown) => { if (live) { setFound(null); setNotFound(e); } });
     }, 300);
     return () => { live = false; clearTimeout(timer); };
-  }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [search, again]); // eslint-disable-line react-hooks/exhaustive-deps
   const back = () => nav({ type: 'back' });
   if (load.loading) return <Screen title={t('rsOrder')} onBack={back}><Skeleton rows={6} /></Screen>;
   const o = stillShown(load);
@@ -226,13 +234,14 @@ export function TableOrderScreen({ id }: { id: string }) {
   const toSend = notSent(o);
   const title = o.tableName ? t('rsTable', { t: o.tableName }) : t('rsTakeawayN', { n: o.number });
 
-  const run = (work: () => Promise<unknown>, done?: string) => sending(async () => {
+  // (that there is no connection stands above it already)
+  const why = (e: unknown) => (e instanceof LinkError ? t('needsOnline') : explain(e));
+  const run = (work: () => Promise<unknown>) => sending(async () => {
     setError(null);
     try {
       await work();
-      if (done) toast(done, 'ok');
     } catch (e) {
-      setError(e);
+      if (shown.current) setError(e); else toast(why(e), 'bad');
     } finally {
       load.reload();
     }
@@ -244,21 +253,22 @@ export function TableOrderScreen({ id }: { id: string }) {
     // the kitchen works on paper and nobody prints it: said until the next sending, never only for a moment
     setNoPrinter(printing === 'none');
     if (printing !== 'none') toast(t('rsSent'), 'ok');
+    else if (!shown.current) toast(t('rsSentNoPrinter'), 'bad');
   });
 
   // (a takeaway's title has its number already)
   const about = [o.tableName ? `#${o.number}` : null, o.guests ? t('rsGuestsN', { n: o.guests }) : null].filter(Boolean).join(' · ');
   return (
     <Screen title={title} subtitle={about} onBack={back} onRefresh={load.reload} refreshing={load.refreshing}
+      notice={error ? { kind: 'bad', text: why(error) } : noPrinter ? { kind: 'warn', text: t('rsSentNoPrinter') } : null}
       footer={open && toSend > 0 ? <Button icon="send" label={t('rsSend', { n: toSend })} onPress={() => void send()} busy={busy} /> : undefined}>
       {!open && <Banner kind="info" text={t('rsClosed')} />}
       {load.error instanceof OfficeError && <Banner kind="warn" text={explain(load.error)} />}
-      {error ? <Banner kind="bad" text={explain(error)} /> : null}
-      {noPrinter && <Banner kind="warn" text={t('rsSentNoPrinter')} />}
       {/* above what is on the order: what a search finds stays in sight, over the keyboard and the button, however long the order is */}
       {open && (
         <Section title={t('rsAddDishes')}>
           <Field label={t('rsSearchMenu')} value={search} onChangeText={setSearch} autoCorrect={false} returnKeyType="search" />
+          {notFound ? <Txt v="caption" tone="warn">{why(notFound)}</Txt> : null}
           {found && (!found.length ? <Txt v="caption" tone="ink3">{t('rsNoDish')}</Txt> : (
             <Group>
               {found.map((it) => (

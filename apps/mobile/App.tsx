@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, AppState, BackHandler, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, useColorScheme, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { getLocales } from 'expo-localization';
 import { useFonts } from 'expo-font';
@@ -331,7 +331,8 @@ function Main() {
   const toast = useCallback((text: string, kind: 'ok' | 'bad' | 'plain' = 'plain') => setToastText({ text, kind }), []);
   useEffect(() => {
     if (!toastText) return;
-    const timer = setTimeout(() => setToastText(null), 2500);
+    // (long enough to read a long one)
+    const timer = setTimeout(() => setToastText(null), Math.min(9000, Math.max(2500, toastText.text.length * 55)));
     return () => clearTimeout(timer);
   }, [toastText]);
 
@@ -537,15 +538,27 @@ function Main() {
   );
 }
 
-/** A short message over the bottom of the screen (read out by the screen reader). */
+/** How high the keyboard stands over the bottom of the screen (0: it is closed). */
+function useKeyboardHeight(): number {
+  const [height, setHeight] = useState(() => (Keyboard.isVisible() ? Keyboard.metrics()?.height ?? 0 : 0));
+  useEffect(() => {
+    const up = Keyboard.addListener('keyboardDidShow', (e) => setHeight(e.endCoordinates.height));
+    const down = Keyboard.addListener('keyboardDidHide', () => setHeight(0));
+    return () => { up.remove(); down.remove(); };
+  }, []);
+  return height;
+}
+
+/** A short message over the bottom of the screen, never behind the keyboard (read out by the screen reader). */
 function Toast({ text, kind, above = false }: { text: string; kind: 'ok' | 'bad' | 'plain'; above?: boolean }) {
   const { p } = useLook();
   const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
   const fade = useRef(new Animated.Value(0)).current;
   useEffect(() => { Animated.timing(fade, { toValue: 1, duration: 160, useNativeDriver: true }).start(); }, [fade]);
   return (
     <Animated.View pointerEvents="none" accessibilityLiveRegion="polite" accessibilityRole="alert"
-      style={{ position: 'absolute', start: space.l, end: space.l, bottom: insets.bottom + (above ? 76 : space.l), opacity: fade, backgroundColor: kind === 'bad' ? p.badBg : p.brand, borderRadius: radius.m, paddingHorizontal: space.l, paddingVertical: space.m, borderWidth: 1, borderColor: kind === 'bad' ? p.bad : p.brand }}>
+      style={{ position: 'absolute', start: space.l, end: space.l, bottom: insets.bottom + (keyboard ? keyboard + space.s : above ? 76 : space.l), opacity: fade, backgroundColor: kind === 'bad' ? p.badBg : p.brand, borderRadius: radius.m, paddingHorizontal: space.l, paddingVertical: space.m, borderWidth: 1, borderColor: kind === 'bad' ? p.bad : p.brand }}>
       <Txt v="bodyStrong" tone={kind === 'bad' ? 'bad' : 'onBrand'} style={{ textAlign: 'center' }}>{text}</Txt>
     </Animated.View>
   );

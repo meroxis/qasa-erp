@@ -3,7 +3,7 @@ import { Linking, View } from 'react-native';
 import { today } from '../../api';
 import { LANG_NAMES, LANGS, nameIn, type Lang } from '../../i18n';
 import { space } from '../../theme';
-import { Banner, Button, Card, Chip, ErrorState, Screen, Section, Skeleton, Txt, useApp, useLook } from '../../ui';
+import { Button, Card, Chip, ErrorState, Screen, Section, Skeleton, Txt, useApp, useLook, useNotice } from '../../ui';
 import { useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
 import { pdfFonts, sharePdf } from '../../staff/files';
@@ -31,7 +31,7 @@ export function ShareScreen({ doc, id, from }: { doc: 'invoice' | 'statement'; i
   }, [doc, id, from ?? null]);
   const [fileLang, setFileLang] = useState<Lang | null>(null);
   const { busy, doing, sending } = useSending<'pdf' | 'chat'>();
-  const [message, setMessage] = useState<{ kind: 'bad' | 'warn'; text: string } | null>(null);
+  const [message, setMessage] = useNotice();
   const back = () => nav({ type: 'back' });
   const title = doc === 'invoice' ? t('pdfSaleInvoice') : t('pdfStatement');
   if (load.loading) return <Screen title={title} onBack={back}><Skeleton rows={4} /></Screen>;
@@ -74,7 +74,7 @@ export function ShareScreen({ doc, id, from }: { doc: 'invoice' | 'statement'; i
   }, 'chat');
 
   return (
-    <Screen title={title} subtitle={data.name} onBack={back}>
+    <Screen title={title} subtitle={data.name} onBack={back} notice={message}>
       <Card>
         <Txt v="bodyStrong">{data.invoice ? data.invoice.number ?? title : data.name}</Txt>
         <Txt v="caption" tone="ink2">{t('shrHow')}</Txt>
@@ -88,7 +88,6 @@ export function ShareScreen({ doc, id, from }: { doc: 'invoice' | 'statement'; i
       {hasNumber
         ? <Button kind="secondary" icon="send" label={t('shrOpenChat')} busy={doing === 'chat'} disabled={busy} onPress={() => void openChat()} />
         : <Txt v="caption" tone="ink3">{t('shrNoNumber')}</Txt>}
-      {message && <Banner kind={message.kind} text={message.text} />}
     </Screen>
   );
 }

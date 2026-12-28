@@ -1637,6 +1637,7 @@ a.fx-chip:focus-visible { outline: 2px solid var(--focus-outer); outline-offset:
 .rs-table:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .rs-table.busy { background: var(--accent-soft); color: var(--accent-soft-ink); border-color: var(--accent); }
 .rs-table.billed { border-style: dashed; }
+.rs-table:disabled { background: var(--surface-hover); border-color: var(--line); cursor: default; }
 .rs-table-name { font-size: 1.5rem; font-weight: 700; line-height: 1; }
 /* 2.1: a table with dishes ready in the kitchen, waiting to go to it */
 .rs-table.ready { box-shadow: 0 0 0 3px var(--ok); }

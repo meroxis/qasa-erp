@@ -11,7 +11,7 @@ import { BUSINESS_CARDS } from '../industry/business-cards.ts';
 import { printKindsFor } from '../industry/Printers.tsx';
 import { DataContext } from '../components.tsx';
 import { DishButton } from './Kitchen.tsx';
-import { BillDialog, BillPaper, dinarPriceOf, newAreaName, nextTableName, RestaurantOrder, TicketContent, type RestaurantPeople } from './Restaurant.tsx';
+import { BillDialog, BillPaper, dinarPriceOf, newAreaName, nextTableName, RestaurantOrder, TableTile, TicketContent, type RestaurantPeople } from './Restaurant.tsx';
 
 // Restaurants and cafés (2.1) in the app: the texts in the three languages (one for every refusal the server gives),
 // the business type and its plan, the kitchen's own printer, and what the page works out by itself.
@@ -46,6 +46,21 @@ describe('texts', () => {
     expect(codes.size).toBeGreaterThan(12);
     for (const code of codes) expect(isKey(`err_${code}`), code).toBe(true);
     for (const m of read('./Restaurant.tsx').matchAll(/\bt\('([a-zA-Z0-9_]+)'/g)) expect(isKey(m[1]!), m[1]).toBe(true);
+  });
+});
+
+describe('a table on the floor', () => {
+  it('with another branch\'s order on it is neither free nor to be opened', () => {
+    const table = { id: 't', areaId: 'a', name: '7', seats: 4, sort: 0, active: true, order: null };
+    for (const lang of ['ar', 'en', 'ku'] as const) {
+      const i18n = makeI18n(lang, 'western', () => {}, () => {});
+      const draw = (taken: boolean) => renderToStaticMarkup(<I18nContext.Provider value={i18n}><TableTile table={{ ...table, ...(taken ? { taken: true as const } : {}) }} order={null} now={0} onOpen={() => {}} /></I18nContext.Provider>);
+      expect(draw(true)).toContain(i18n.t('rs_elsewhere'));
+      expect(draw(true)).toMatch(/<button[^>]* disabled=""/);
+      expect(draw(true)).not.toContain(i18n.t('rs_free'));
+      expect(draw(false)).toContain(i18n.t('rs_free'));
+      expect(draw(false)).not.toContain('disabled');
+    }
   });
 });
 

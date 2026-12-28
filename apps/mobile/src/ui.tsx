@@ -1,13 +1,14 @@
 import { createContext, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
-  ActivityIndicator, Animated, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  ActivityIndicator, Animated, Keyboard, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
   type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { OfficeApi } from './api';
+import { directed } from './direction';
 import { translate, type Key, type Lang } from './i18n';
 import { Icon, type IconName } from './icons';
-import { latinRuns } from './latin-runs';
+import { ARABIC, latinRuns, type Run } from './latin-runs';
 import { LinkError, type Route as LinkRoute, type LinkState } from './link';
 import type { NavAction, Route, Tab } from './nav';
 import type { OutboxItem, OutboxKind, OutboxSummary } from './outbox';
@@ -77,6 +78,30 @@ export function useApp(): AppCtx {
   return ctx;
 }
 
+/** Whether this screen is still the one on the phone: what was sent from it may be answered after it was left. */
+export function useShown() {
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; };
+  }, []);
+  return shown;
+}
+
+/**
+ * What a screen says of the last thing done on it (Screen's `notice`). A sending goes on when its screen is left: what
+ * became of it is then said over whichever screen is open, never nowhere.
+ */
+export function useNotice(): [Notice | null, (notice: Notice | null) => void] {
+  const { toast } = useApp();
+  const shown = useShown();
+  const [notice, setNotice] = useState<Notice | null>(null);
+  return [notice, (n) => {
+    if (shown.current) setNotice(n);
+    else if (n) toast(n.text, n.kind === 'ok' ? 'ok' : n.kind === 'info' ? 'plain' : 'bad');
+  }];
+}
+
 // ——— text ———
 
 const SYSTEM_WEIGHT: Record<Weight, TextStyle['fontWeight']> = { regular: '400', semibold: '600', bold: '700' };
@@ -102,26 +127,28 @@ export function useTextStyle(v: TextVariant, numeric = false): TextStyle {
 type Tone = 'ink' | 'ink2' | 'ink3' | 'accentText' | 'ok' | 'warn' | 'bad' | 'info' | 'onBrand' | 'onBrand2' | 'onAccent' | 'onHighlight';
 
 /**
- * Bold Arabic and Kurdish text with Latin letters or digits in it: those in the Latin font of the same weight
- * (latin-runs.ts), inside the one paragraph, so the order of the words stays the text's own.
+ * Text of both scripts in one weight: what the style's own font lacks is drawn in the other one of the same weight
+ * (latin-runs.ts), inside the one paragraph, so the order of the words stays the text's own. `font`: the style's own.
  */
-function oneWeight(children: ReactNode, weight: Weight): ReactNode {
-  const parts = Array.isArray(children) ? (children as ReactNode[]) : [children];
-  if (!parts.every((c) => typeof c === 'string' || typeof c === 'number')) return children;
-  const runs = latinRuns(parts.join(''));
-  if (!runs.some((r) => r.latin)) return children;
-  return runs.map((r, i) => (r.latin ? <Text key={i} style={{ fontFamily: fontFor('number', weight) }}>{r.text}</Text> : r.text));
+function oneWeight(text: string, weight: Weight, font: 'arabic' | 'number'): ReactNode {
+  const runs = latinRuns(text);
+  const lacks = (r: Run) => (font === 'arabic' ? r.latin : ARABIC.test(r.text));
+  if (!runs.some(lacks)) return text;
+  const other = fontFor(font === 'arabic' ? 'number' : 'ar', weight);
+  return runs.map((r, i) => (lacks(r) ? <Text key={i} style={{ fontFamily: other }}>{r.text}</Text> : r.text));
 }
 
 /** The app's text. What doesn't fit its box is drawn all the same ('visible'): a word must never go missing in silence. */
 export function Txt({ v = 'body', tone = 'ink', numeric, style, children, ...rest }: TextProps & { v?: TextVariant; tone?: Tone; numeric?: boolean }) {
-  const { p, lang, fonts } = useLook();
+  const { p, lang, rtl, fonts } = useLook();
   const base = useTextStyle(v, numeric);
   const { weight, family } = typeScale(lang)[v];
-  const arabic = fonts && lang !== 'en' && family === 'text' && !numeric;
+  const font = family === 'number' || numeric ? 'number' : 'arabic';
+  const parts = Array.isArray(children) ? (children as ReactNode[]) : [children];
+  const text = parts.length > 0 && parts.every((c) => typeof c === 'string' || typeof c === 'number') ? directed(parts.join(''), rtl) : null;
   return (
     <Text maxFontSizeMultiplier={1.5} {...rest} style={[base, { color: p[tone], overflow: 'visible' }, style]}>
-      {arabic && weight !== 'regular' ? oneWeight(children, weight) : children}
+      {text === null ? children : fonts && lang !== 'en' && weight !== 'regular' ? oneWeight(text, weight, font) : text}
     </Text>
   );
 }
@@ -319,6 +346,16 @@ export function Field({ label, hint, error, numeric, ...input }: TextInputProps 
   const text = useTextStyle(numeric ? 'numberLarge' : 'body', numeric);
   const field = useRef<ComponentRef<typeof TextInput>>(null);
   const [typing, setTyping] = useState(false);
+  // the keyboard closed with the phone's Back leaves the field in use, and it would go on keeping every drag (below)
+  useEffect(() => {
+    if (!typing || !rtl) return;
+    let open = false;
+    const up = Keyboard.addListener('keyboardDidShow', () => { open = true; });
+    const down = Keyboard.addListener('keyboardDidHide', () => { if (open) field.current?.blur(); });
+    // (up already, from the field before; looked at in a moment: the last screen's may be just going down)
+    const settled = setTimeout(() => { open ||= Keyboard.isVisible(); }, 500);
+    return () => { clearTimeout(settled); up.remove(); down.remove(); };
+  }, [typing, rtl]);
   return (
     <View style={{ gap: 6 }}>
       <Txt v="label" tone="ink2">{label}</Txt>

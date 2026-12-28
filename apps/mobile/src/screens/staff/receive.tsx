@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { View } from 'react-native';
 import { today } from '../../api';
 import { withItem } from '../../explain';
 import { dateText, nameIn, qty, translate, type Key } from '../../i18n';
 import { useLists } from '../../lists';
 import { space } from '../../theme';
-import { Banner, Button, Card, EmptyState, ErrorState, Group, ListItem, Screen, Section, Skeleton, Txt, useApp, useLook } from '../../ui';
+import { Banner, Button, Card, EmptyState, ErrorState, Group, ListItem, Screen, Section, Skeleton, Txt, useApp, useLook, useNotice } from '../../ui';
 import { useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
 import type { OrderLine } from '../../staff/api';
@@ -55,7 +55,7 @@ export function ReceiveOrderScreen({ id }: { id: string }) {
   const load = useLoad(() => api.purchaseOrder(id), [id]);
   // (left while it is going and opened again, it is still going: nothing is added to what is on its way)
   const { busy, sending } = useSending('arrival');
-  const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn' | 'info'; text: string } | null>(null);
+  const [message, setMessage] = useNotice();
   // what arrived is for this order: another order's list starts again
   useEffect(() => {
     if (lists.arrival?.orderId !== id) lists.setArrival({ orderId: id, lines: [] });
@@ -86,7 +86,7 @@ export function ReceiveOrderScreen({ id }: { id: string }) {
   });
 
   return (
-    <Screen title={order.number} subtitle={`${t('rcvSupplier')}: ${order.party.name}`} onBack={back} onRefresh={load.reload} refreshing={load.refreshing}
+    <Screen title={order.number} subtitle={`${t('rcvSupplier')}: ${order.party.name}`} onBack={back} notice={message} onRefresh={load.reload} refreshing={load.refreshing}
       footer={state === 'ok' && arrived.length ? <Button icon="inbox" label={t('rcvSend')} onPress={() => void send()} busy={busy} disabled={queued} /> : undefined}>
       {order.expectedDate && (
         <Card>
@@ -96,7 +96,6 @@ export function ReceiveOrderScreen({ id }: { id: string }) {
       )}
       {state === 'pending' && <Banner kind="warn" text={t('rcvPending')} />}
       {queued && <Banner kind="info" text={t('rcvAlreadyQueued')} />}
-      {message && <Banner kind={message.kind} text={message.text} />}
       <Section title={t('linesN', { n: order.lines.length })}>
         <Group>
           {order.lines.map((l) => (

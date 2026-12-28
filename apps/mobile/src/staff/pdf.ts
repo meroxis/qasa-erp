@@ -144,6 +144,9 @@ function footer(look: PdfLook): string {
   return look.profile?.footer ? `<div class="foot muted">${esc(look.profile.footer)}</div>` : '';
 }
 
+/** A document's number inside a text ("Sale invoice INV-2026-0002") never broken over two lines. */
+const numbersWhole = (html: string) => html.replace(/\b[A-Z]{1,6}(?:-\d+)+\b/g, '<span class="whole">$&</span>');
+
 const row = (label: string, value: string, cls = '') => `<tr${cls ? ` class="${cls}"` : ''}><td>${esc(label)}</td><td class="num">${esc(value)}</td></tr>`;
 
 /** The QR code of a posted sale invoice, as the PC prints it, with the caption its plan makes true (InvoiceQr.tsx). */
@@ -205,7 +208,7 @@ export function statementHtml(lang: Lang, look: PdfLook, s: Statement, period: {
     s.party.phone && shown(look.design, 'partyPhone') ? `<div><span>${esc(t('pdfPhone'))}:</span> <bdi>${esc(s.party.phone)}</bdi></div>` : '',
     `<div>${esc(period.from ? t('pdfPeriod', { f: dateText(period.from), t: dateText(period.to) }) : dateText(period.to))}</div>`
   ].join('');
-  const lines = s.lines.map((l) => `<tr><td class="num">${esc(dateText(l.date))}</td><td class="whole"><bdi>${esc(l.number)}</bdi></td><td>${esc(l.description)}</td>`
+  const lines = s.lines.map((l) => `<tr><td class="num">${esc(dateText(l.date))}</td><td class="whole"><bdi>${esc(l.number)}</bdi></td><td>${numbersWhole(esc(l.description))}</td>`
     + `<td class="num">${l.debit ? esc(m(l.debit)) : ''}</td><td class="num">${l.credit ? esc(m(l.credit)) : ''}</td><td class="num">${esc(m(l.balance))}</td></tr>`).join('');
   const body = header(lang, look)
     + `<h1>${esc(t('pdfStatement'))}</h1><div class="meta">${meta}</div>`

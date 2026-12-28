@@ -40,11 +40,12 @@ describe('no word goes missing', () => {
     const s: Statement = {
       party: { id: 'c-1', code: 'C0001', name: 'Mer', phone: '', type: 'customer', active: true }, from: null, to: '2026-12-28', currency: null,
       opening: 0, totalDebit: 5_000, totalCredit: 0, closing: 5_000,
-      lines: [{ entryId: 'e1', invoiceId: 'inv-1', number: 'INV-2026-0002', date: '2026-12-01', description: 'Sale', debit: 5_000, credit: 0, balance: 5_000, currency: 'IQD', amount: 5_000 }]
+      lines: [{ entryId: 'e1', invoiceId: 'inv-1', number: 'INV-2026-0002', date: '2026-12-01', description: 'Sale INV-2026-0002 <b>', debit: 5_000, credit: 0, balance: 5_000, currency: 'IQD', amount: 5_000 }]
     };
     for (const lang of LANGS) {
       const html = statementHtml(lang, { company: 'Mer Store', profile: null, design: null }, s, { from: null, to: '2026-12-28' });
       expect(html).toContain('<td class="whole"><bdi>INV-2026-0002</bdi></td>');
+      expect(html).toContain('<td>Sale <span class="whole">INV-2026-0002</span> &lt;b&gt;</td>');
       expect(html).toContain('.whole{white-space:nowrap;}');
     }
   });
@@ -57,14 +58,41 @@ describe('what became of a receipt or an expense', () => {
     expect(bar).toBeGreaterThan(-1);
     expect(notice).toBeGreaterThan(bar!);
     expect(keyboard).toBeGreaterThan(notice!);
-    for (const file of ['src/screens/customers.tsx', 'src/screens/staff/expense.tsx']) {
-      expect(read(file), file).toContain('notice={message}');
-      expect(read(file), file).not.toMatch(/<Banner kind=\{message\.kind\}/);
-      expect(read(file), file).toContain('Keyboard.dismiss()');
+    for (const file of ['src/screens/customers.tsx', 'src/screens/staff/expense.tsx']) expect(read(file), file).toContain('Keyboard.dismiss()');
+  });
+  it('and so is what became of anything else sent, on every screen that sends', () => {
+    // a sale without its customer, or a new item that couldn't be saved, was said where the page wasn't looking
+    const sending = sources.filter((f) => /= useSending(<[^>]*>)?\(/.test(read(f)));
+    expect(sending.length).toBeGreaterThan(8);
+    for (const file of sending) {
+      const text = read(file);
+      expect(text.match(/\] = useNotice\(\)/g)?.length ?? 0, file).toBe(text.match(/ notice=\{message\}/g) ? new Set(text.match(/export function \w+Screen[\s\S]*?(?=export function|$)/g)!.filter((s) => s.includes(' notice={message}'))).size : 0);
+      expect(text, file).not.toMatch(/<Banner kind=\{message\.kind\}/);
+      if (!file.endsWith('tables.tsx')) expect(text, file).toContain('notice={message}');
     }
+    expect(read('src/screens/staff/tables.tsx')).toContain("notice={error ? { kind: 'bad', text: why(error) }");
+  });
+  it('and is said over the open screen when its own was left meanwhile', () => {
+    const hook = part('useNotice');
+    expect(hook).toMatch(/if \(shown\.current\) setNotice\(n\);\s+else if \(n\) toast\(n\.text/);
+    // nobody who left is taken along to where the answer leads
+    for (const [file, moves] of [['src/screens/items.tsx', "if (shown.current) nav({ type: 'replace'"], ['src/screens/owner/approvals.tsx', 'if (shown.current) back();'], ['src/screens/staff/tables.tsx', "if (shown.current) go({ name: 'tableOrder'"]] as const) expect(read(file), file).toContain(moves);
+  });
+  it('the short message stands above the keyboard, and long enough to be read', () => {
+    const app = read('App.tsx');
+    expect(app).toContain('bottom: insets.bottom + (keyboard ? keyboard + space.s :');
+    expect(app).toContain('Math.min(9000, Math.max(2500, toastText.text.length * 55))');
   });
   it('and the debt is read again once the office has the receipt', () => {
     expect(read('src/screens/customers.tsx')).toContain("if (result !== 'queued') load.reload();");
+  });
+});
+
+describe('a field on a screen read from the right', () => {
+  it('lets the page scroll again once the keyboard is closed', () => {
+    const field = part('Field');
+    expect(field).toContain("Keyboard.addListener('keyboardDidHide', () => { if (open) field.current?.blur(); })");
+    expect(field).toContain("pointerEvents={rtl && !typing ? 'box-only' : 'box-none'}");
   });
 });
 

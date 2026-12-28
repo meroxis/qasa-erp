@@ -100,6 +100,7 @@ export const RESTAURANT_TEXT = {
 
   rs_restaurant: ['المطعم', 'Restaurant', 'چێشتخانە'],
   rs_free: ['متاحة', 'Free', 'بەتاڵ'],
+  rs_elsewhere: ['لفرع آخر', 'Another branch', 'هی لقێکی تر'],
   rs_guests: ['{n} أشخاص', '{n} guests', '{n} کەس'],
   rs_guests__one: ['شخص واحد', '1 guest', 'یەک کەس'],
   rs_minutes: ['{n} د', '{n} min', '{n} خولەک'],

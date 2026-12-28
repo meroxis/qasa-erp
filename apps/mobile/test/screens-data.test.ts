@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OfficeError, type CountSession, type Item, type OfficeApi, type Warehouse } from '../src/api';
 import { LinkError } from '../src/link';
 import { translate, type Key } from '../src/i18n';
-import { NEW_SALE, type Arrival } from '../src/lists';
+import { NEW_SALE, type Arrival, type SaleAs } from '../src/lists';
 import { forgetOffice, setOfficeScope } from '../src/office-cache';
 import type { OutboxItem } from '../src/outbox';
 import { sendItem } from '../src/send';
 import { CountScreen } from '../src/screens/items';
+import { CartScreen } from '../src/screens/sell';
 import { ReceiveOrderScreen } from '../src/screens/staff/receive';
 
 // What two screens send when the link is slow or gone (phone app 1.3): a count goes into the open count of its own
@@ -40,12 +41,14 @@ vi.mock('../src/use-sending', () => ({ useSending: () => ({ busy: false, doing: 
 vi.mock('../src/lists', async (original) => ({ ...(await original<typeof import('../src/lists')>()), useLists: () => now.lists }));
 vi.mock('../src/ui', async () => {
   const { translate: word } = await import('../src/i18n');
+  const { useState } = await import('react');
   const queue = async (kind: string, body: unknown, _s: unknown, target?: string) => {
     now.during?.();
     now.sent.push({ kind, body, ...(target ? { target } : {}) });
     return now.result;
   };
   return new Proxy({
+    useNotice: () => useState(null), useShown: () => ({ current: true }),
     useLook: () => ({ lang: 'en', t: (k: Key, v?: Record<string, string | number>) => word('en', k, v) }),
     useApp: () => ({ api: now.api, me: null, state: now.state, outbox: [], can: (f: string) => now.can.includes(f), nav: () => {}, go: () => {}, explain: String, toast: () => {}, queue, queueFor: async (...a: Parameters<typeof queue>) => ({ result: await queue(...a), answer: null }) })
   } as Record<string, unknown>, { get: (o, k) => (k in o ? o[k as string] : k === 'then' ? undefined : String(k)), has: () => true });
@@ -112,8 +115,9 @@ describe('a count', () => {
     (button(await page(), 'sendCount').props.onPress as () => void)();
     await settle();
     expect(now.sent).toMatchObject([{ kind: 'count' }]);
-    const said = draw(CountScreen).find((n) => n.type === 'Banner' && n.props.kind === 'warn');
-    expect(String(said?.props.text)).toContain(translate('en', 'countAsList'));
+    const said = draw(CountScreen).find((n) => n.type === 'Screen')?.props.notice as { kind: string; text: string } | null;
+    expect(said?.kind).toBe('warn');
+    expect(said?.text).toContain(translate('en', 'countAsList'));
   });
 
   it('never goes into the open count of the warehouse chosen before', async () => {
@@ -126,6 +130,44 @@ describe('a count', () => {
     (button(await page(), 'sendCount').props.onPress as () => void)();
     await settle();
     expect(now.sent).toMatchObject([{ kind: 'count' }]);
+  });
+});
+
+describe('the next sale, begun while the last one is on its way', () => {
+  type Who = { id: string; name: string } | null;
+  const las = { id: 'c-1', name: 'Las' };
+  const raz = { id: 'c-2', name: 'Raz' };
+  /** the sale of a lamb is sent; `meanwhile` is what the person does before the answer; what the screen holds then */
+  async function after(customer: Who, saleAs: SaleAs, meanwhile: (set: { customer(c: Who): void; saleAs(a: SaleAs): void; lines(l: unknown[]): void }) => void) {
+    const kept = { cart: [{ item: item('lamb'), qty: 1 }] as unknown[], customer, saleAs };
+    const setTo = <T,>(v: T | ((n: T) => T), old: T) => (typeof v === 'function' ? (v as (n: T) => T)(old) : v);
+    now.can = ['sale', 'order'];
+    now.lists = {
+      warehouses: [store('w-1')], warehouseId: 'w-1', ...kept,
+      setCart: (l: unknown[] | ((n: unknown[]) => unknown[])) => { kept.cart = setTo(l, kept.cart); },
+      setCustomer: (c: Who | ((n: Who) => Who)) => { kept.customer = setTo(c, kept.customer); },
+      setSaleAs: (a: SaleAs | ((n: SaleAs) => SaleAs)) => { kept.saleAs = setTo(a, kept.saleAs); }
+    };
+    now.data[0] = { settings: null, cash: '1811', rateX100: 142_000 };
+    now.during = () => meanwhile({ customer: (c) => { kept.customer = c; }, saleAs: (a) => { kept.saleAs = a; }, lines: (l) => { kept.cart = [...l, ...kept.cart]; } });
+    (button(draw(CartScreen), 'sendDraft').props.onPress as () => void)();
+    await settle();
+    expect(now.sent).toHaveLength(1);
+    return kept;
+  }
+
+  it('keeps its customer and how it is paid (it was sent as a cash sale, without a word)', async () => {
+    const rice = { item: item('rice'), qty: 1 };
+    const next: SaleAs = { mode: 'sale', payment: 'credit' };
+    const kept = await after(null, NEW_SALE, (set) => { set.lines([rice]); set.saleAs(next); set.customer(raz); });
+    expect(kept).toEqual({ cart: [rice], customer: raz, saleAs: next });
+  });
+
+  it('takes nothing of the last one: neither its customer nor its credit', async () => {
+    expect(await after(las, { mode: 'sale', payment: 'credit' }, () => {})).toEqual({ cart: [], customer: null, saleAs: NEW_SALE });
+    // only the customer was chosen anew
+    now.sent = []; now.states = [];
+    expect(await after(las, { mode: 'sale', payment: 'credit' }, (set) => set.customer(raz))).toEqual({ cart: [], customer: raz, saleAs: NEW_SALE });
   });
 });
 

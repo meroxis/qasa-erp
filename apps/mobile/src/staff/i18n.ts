@@ -164,6 +164,7 @@ export const STAFF_T = {
   rsNoPlan: ['اشتراك الشركة لا يشمل المطاعم الآن: يمكنك القراءة فقط.', 'The company’s plan doesn’t include restaurants now: you can only look.', 'بەشداریی کۆمپانیاکە ئێستا چێشتخانە ناگرێتەوە: تەنها دەتوانیت بیبینیت.'],
   rsFamily: ['قسم العوائل', 'Family section', 'بەشی خێزانان'],
   rsFree: ['متاحة', 'Free', 'بەتاڵ'],
+  rsElsewhere: ['لفرع آخر', 'Another branch', 'هی لقێکی تر'],
   rsMinutes: ['{n} د', '{n} min', '{n} خولەک'],
   rsReadyN: ['{n} جاهز', '{n} ready', '{n} ئامادەیە'],
   rsUnsentN: ['{n} لم تُرسل', '{n} not sent', '{n} نەنێردراوە'],

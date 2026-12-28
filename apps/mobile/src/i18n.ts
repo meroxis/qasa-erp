@@ -222,7 +222,7 @@ const BASE = {
 
   // ——— outbox ———
   outbox: ['بانتظار الإرسال', 'Waiting to send', 'چاوەڕێی ناردن'],
-  outboxEmpty: ['أُرسل كل شيء.', 'Everything has been sent.', 'هەموو شتێک نێردرا.'],
+  outboxEmpty: ['لا شيء بانتظار الإرسال.', 'Nothing is waiting to be sent.', 'هیچ شتێک چاوەڕێی ناردن نییە.'],
   queued: ['محفوظ على الهاتف، يُرسل عند الاتصال ({n})', 'Kept on the phone, sent when connected ({n})', 'لەسەر مۆبایل پاشەکەوتە، کاتی پەیوەندی دەنێردرێت ({n})'],
   queuedOne: ['محفوظ على الهاتف، يُرسل وحده عند الاتصال.', 'Kept on the phone; it goes by itself once connected.', 'لەسەر مۆبایل پاشەکەوتە؛ کاتی پەیوەندی خۆی دەنێردرێت.'],
   sendNow: ['أرسل الآن', 'Send now', 'ئێستا بنێرە'],
@@ -332,6 +332,7 @@ const BASE = {
   phoneRefused: ['لا يقبل حاسوب المكتب هذا من هذا الهاتف.', 'The office PC doesn\'t take this from this phone.', 'کۆمپیوتەری نووسینگە ئەمە لەم مۆبایلەوە وەرناگرێت.'],
   tooLarge: ['هذا أكبر من أن يُعرض على الهاتف. افتحه على الحاسوب.', 'This is too much to show on a phone. Open it on the PC.', 'ئەمە زۆرە بۆ پیشاندان لەسەر مۆبایل. لەسەر کۆمپیوتەر بیکەرەوە.'],
   officeUpdate: ['حدّث قاصة على حاسوب المكتب إلى آخر إصدار لتستخدم من الهاتف: {f}', 'Update Qasa ERP on the office PC to the latest version to use from the phone: {f}', 'قاسە لەسەر کۆمپیوتەری نووسینگە بۆ دوایین وەشان نوێ بکەرەوە بۆ ئەوەی لە مۆبایلەوە ئەمانە بەکاربهێنیت: {f}'],
+  stillMaking: ['ما زال حاسوب المكتب يعمل على هذا. أعد المحاولة بعد لحظات.', 'The office PC is still working on this. Try again in a moment.', 'کۆمپیوتەری نووسینگە هێشتا کار لەسەر ئەمە دەکات. کەمێکی تر هەوڵ بدەرەوە.'],
   needsOnline: ['يحتاج هذا اتصالاً بحاسوب المكتب.', 'This needs a connection to the office PC.', 'ئەمە پێویستی بە پەیوەندی لەگەڵ کۆمپیوتەری نووسینگە هەیە.'],
   today: ['اليوم', 'Today', 'ئەمڕۆ'],
   yesterday: ['أمس', 'Yesterday', 'دوێنێ'],

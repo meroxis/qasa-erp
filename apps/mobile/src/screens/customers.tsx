@@ -3,13 +3,13 @@ import { Keyboard, View } from 'react-native';
 import { today, type Currency, type Party, type Statement } from '../api';
 import { readAmount, receiptBody } from '../documents';
 import { dateText, money, onePhone } from '../i18n';
-import { useLists } from '../lists';
+import { unlessChosen, useLists } from '../lists';
 import { sellingTerms } from '../own-safe';
 import { space } from '../theme';
 import {
-  Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook
+  Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook, useNotice
 } from '../ui';
-import { useLoad } from '../use-load';
+import { useBackOnline, useLoad } from '../use-load';
 import { useSending } from '../use-sending';
 
 /** What a customer owes, in words and money: "Owes 250,000 د.ع", "Owes nothing", "In credit 5,000 د.ع". */
@@ -32,13 +32,14 @@ export function CustomersScreen({ pick }: { pick?: 'sale' | undefined }) {
   const [list, setList] = useState<Party[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const again = useBackOnline(!!error);
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
       api.customers(text.trim(), 200).then((r) => { if (live) { setList(r.filter((c) => c.active !== false).slice(0, 60)); setError(null); } }, (e: unknown) => { if (live) setError(explain(e)); });
     }, text ? 300 : 0);
     return () => { live = false; clearTimeout(timer); };
-  }, [text, api, explain, attempt]);
+  }, [text, api, explain, attempt, again]);
 
   const choose = (c: Party | null) => {
     lists.setCustomer(c);
@@ -181,7 +182,7 @@ export function CollectScreen({ id }: { id: string }) {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const { busy, sending } = useSending();
-  const [message, setMessage] = useState<{ kind: 'ok' | 'bad'; text: string } | null>(null);
+  const [message, setMessage] = useNotice();
   const minor = readAmount(amount, currency);
   const back = () => nav({ type: 'back' });
   if (load.loading) return <Screen title={t('collectTitle')} onBack={back}><Skeleton rows={3} /></Screen>;
@@ -201,8 +202,9 @@ export function CollectScreen({ id }: { id: string }) {
       });
       const result = await queue('receipt', body, { title: customer.name, amount: minor, currency });
       Keyboard.dismiss();
-      setAmount('');
-      setNote('');
+      // (the next one begun meanwhile stays)
+      setAmount(unlessChosen(amount, ''));
+      setNote(unlessChosen(note, ''));
       // what is owed now, once the office has the receipt
       if (result !== 'queued') load.reload();
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : result === 'posted' ? t('collectPosted') : t('collectSent') });

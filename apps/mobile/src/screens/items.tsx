@@ -14,9 +14,9 @@ import { recall, remember } from '../office-cache';
 import { deleteTemporary } from '../staff/files';
 import { radius, space } from '../theme';
 import {
-  Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook
+  Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook, useNotice, useShown
 } from '../ui';
-import { useLoad } from '../use-load';
+import { useBackOnline, useLoad } from '../use-load';
 import { useSending } from '../use-sending';
 import { uuidV4 } from '../uuid';
 import { Scanner } from './scanner';
@@ -31,6 +31,7 @@ export function ItemsScreen() {
   const [results, setResults] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const again = useBackOnline(!!error);
   useEffect(() => {
     const q = text.trim();
     if (q.length < 2) return;
@@ -41,7 +42,7 @@ export function ItemsScreen() {
         .finally(() => { if (live) setBusy(false); });
     }, 300);
     return () => { live = false; clearTimeout(timer); };
-  }, [text, api, explain]);
+  }, [text, api, explain, again]);
 
   return (
     <Screen title={t('items')} large right={<IconButton icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'look' })} tone="accentText" />}>
@@ -192,7 +193,8 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
   const [lookup, setLookup] = useState<ItemLookup | 'looking' | null>(looksUp ? 'looking' : null);
   const [shooting, setShooting] = useState(false);
   const { busy, sending } = useSending();
-  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useNotice();
+  const shown = useShown();
   // the item being saved, with its key: saved again after a lost answer, or for its picture, it stays one item
   const made = useRef<{ what: string; key: string; id: string | null } | null>(null);
   const minor = readAmount(price, currency);
@@ -240,13 +242,13 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
       const asset = picked.canceled ? null : picked.assets[0];
       if (asset) await keepSmall(asset.uri, asset.width);
     } catch (e) {
-      setError(explain(e));
+      setMessage({ kind: 'bad', text: explain(e) });
     }
   }
 
   const save = () => sending(async () => {
     if (!name.trim() || minor === null) return;
-    setError(null);
+    setMessage(null);
     try {
       const names = { ar: '', en: '', ku: '', [lang]: name.trim().slice(0, 200) } as { ar: string; en: string; ku: string };
       const input = { name: names, barcode: barcode.slice(0, 64), unit, salePrice: minor, saleCurrency: currency };
@@ -257,9 +259,10 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
       // a picture the office's lookup found is saved with its barcode: the office keeps where it came from, for the credit
       if (photo) await api.setImage(item.id, photo.base64, lookupBarcodeFor(photo, barcode));
       toast(t('saved'), 'ok');
-      nav({ type: 'replace', route: { name: 'item', code: barcode, itemId: item.id, purpose: 'look' } });
+      // (left while it was on its way: whoever left is somewhere else by now)
+      if (shown.current) nav({ type: 'replace', route: { name: 'item', code: barcode, itemId: item.id, purpose: 'look' } });
     } catch (e) {
-      setError(explain(e));
+      setMessage({ kind: 'bad', text: explain(e) });
     }
   });
 
@@ -278,7 +281,7 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
   return (
     <View style={{ flex: 1 }}>
     <View style={{ flex: 1 }} importantForAccessibility={shooting ? 'no-hide-descendants' : 'auto'}>
-    <Screen title={t('addItem')} onBack={() => nav({ type: 'back' })}
+    <Screen title={t('addItem')} onBack={() => nav({ type: 'back' })} notice={message}
       footer={<Button icon="check" label={t('save')} onPress={() => void save()} busy={busy} disabled={!name.trim() || minor === null} />}>
       <Field label={t('barcode')} value={barcode} editable={false} />
       <Field label={t('name')} value={name} onChangeText={setName} autoFocus maxLength={200} />
@@ -312,7 +315,6 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
         onPress={() => { if (!permission?.granted) void requestPermission().then((r) => { if (r.granted) cameraOn(); }); else cameraOn(); }} />
       <Button kind="secondary" label={t('chooseFromGallery')} onPress={() => void choose()} />
       {photo && <Button kind="secondary" label={t('removePhoto')} onPress={() => setPhoto(null)} />}
-      {error && <Banner kind="bad" text={error} />}
     </Screen>
     </View>
     {shooting && viewfinder}
@@ -332,7 +334,7 @@ export function CountScreen() {
   const { api, nav, go, queueFor, explain, can, state } = useApp();
   const lists = useLists();
   const { busy, sending } = useSending('count');
-  const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn'; text: string } | null>(null);
+  const [message, setMessage] = useNotice();
   const warehouseId = lists.warehouseId;
   const open = useLoad(async (): Promise<OpenCount> => {
     const none: OpenCount = { warehouseId, session: null, asked: true };
@@ -383,7 +385,7 @@ export function CountScreen() {
   });
 
   return (
-    <Screen title={t('count')} onBack={() => nav({ type: 'back' })}
+    <Screen title={t('count')} onBack={() => nav({ type: 'back' })} notice={message}
       footer={lists.count.length ? <Button icon="send" label={t('sendCount')} onPress={() => void send()} busy={busy} disabled={!count} /> : undefined}>
       {lists.warehouses.length > 1 && (
         <View accessibilityRole="radiogroup" accessibilityLabel={t('warehouse')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
@@ -392,7 +394,6 @@ export function CountScreen() {
       )}
       {session && <Banner kind="info" icon="clipboard" text={t(adds ? 'openCountAddNote' : 'openCountNote')} />}
       {again.size > 0 && <Banner kind="warn" text={t('countAgainN', { c: (againNames.data ?? []).join(lang === 'en' ? ', ' : '، ') || String(again.size) })} />}
-      {message && <Banner kind={message.kind} text={message.text} />}
       <Button icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'count' })} />
       {!lists.count.length ? <EmptyState icon="clipboard" title={t('count')} text={t('countEmpty')} /> : (
         <Section title={t('linesN', { n: lists.count.length })}>

@@ -19,6 +19,21 @@ export function ok<T>(answer: Answer<T>): T {
   throw new OfficeError(answer.s, body?.error ?? 'error', body?.details ?? null);
 }
 
+/** The office is still making the first try of a change sent again with its key: not refused, and maybe done in a moment. */
+export const stillMaking = (e: unknown): boolean => e instanceof OfficeError && e.status === 409 && e.code === 'in_progress';
+
+/** A change with its key, asked about again with the same key while the office is still making its first try. */
+export async function waitedOut<T>(send: () => Promise<T>, waitMs = 1500, tries = 8): Promise<T> {
+  for (let left = tries; ; left--) {
+    try {
+      return await send();
+    } catch (e) {
+      if (!stillMaking(e) || left <= 1) throw e;
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+}
+
 export const q = (params: Record<string, string>) => '?' + Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
 
 /** Ids from the office go into paths only as they are: letters, digits, dashes, underscores. */

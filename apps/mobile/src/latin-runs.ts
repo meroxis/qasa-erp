@@ -9,7 +9,7 @@ export interface Run {
 }
 
 /** What the Arabic font draws: the script's letters, marks, digits and signs. */
-const ARABIC = /[\u0600-\u06FF\u0750-\u077F\u0870-\u08FF\uFB50-\uFDFF\uFE70-\uFEFE]/;
+export const ARABIC = /[\u0600-\u06FF\u0750-\u077F\u0870-\u08FF\uFB50-\uFDFF\uFE70-\uFEFE]/;
 /** Nothing to draw: spaces, joiners and the direction marks (ltr() in i18n.ts puts them round a number). */
 const UNSEEN = '[\\s\\u00A0\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u2069\\uFEFF]*';
 const EDGES = new RegExp(`^(${UNSEEN})(.*?)(${UNSEEN})$`, 's');

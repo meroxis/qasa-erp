@@ -88,6 +88,32 @@ async function erbilBranch(): Promise<{ branchId: string; raz: Headers; owner: H
   return { branchId, raz: await login('raz', 'raz-pass-1'), owner: await login((db.prepare('SELECT username FROM users WHERE id = ?').get(ownerId) as { username: string }).username, 'owner-pass-1') };
 }
 
+describe('a restaurant with branches', () => {
+  it('never calls a table free that another branch\'s guests sit at, and says nothing of their order', async () => {
+    const { raz, owner } = await erbilBranch();
+    const room = await req('POST', '/api/restaurant/room', { tables: 2, family: 0 }, owner);
+    expect(room.statusCode, room.body).toBe(200);
+    const [one, two] = room.json().tables as { id: string }[];
+    const open = async (tableId: string, h: Headers, warehouseId: string) => {
+      const res = await req('POST', '/api/restaurant/orders', { kind: 'table', tableId, guests: 2, warehouseId }, h);
+      expect(res.statusCode, res.body).toBe(201);
+      return res.json().id as string;
+    };
+    await open(one!.id, owner, hq);
+    const mine = await open(two!.id, raz, erbil);
+    const tables = async (h: Headers) => (await get('/api/restaurant/floor', h)).json().areas[0].tables as { id: string; order: { id: string } | null; taken?: true }[];
+    const seen = await tables(raz);
+    expect(seen.find((x) => x.id === one!.id)).toMatchObject({ order: null, taken: true });
+    expect(seen.find((x) => x.id === two!.id)).toMatchObject({ order: { id: mine } });
+    expect(seen.find((x) => x.id === two!.id)).not.toHaveProperty('taken');
+    // whoever sees every branch sees the order itself
+    const all = await tables(owner);
+    expect(all.every((x) => x.order && !('taken' in x))).toBe(true);
+    const busy = await req('POST', '/api/restaurant/orders', { kind: 'table', tableId: one!.id }, raz);
+    expect(busy.json().error).toBe('rs_table_busy');
+  });
+});
+
 /** `n` more documents like this one, a day newer: written straight into the books, as 500 requests are slow */
 function newer(table: string, like: string, n: number, extra: (i: number) => Record<string, string> = () => ({})) {
   const base = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(like) as Record<string, string | number | null>;

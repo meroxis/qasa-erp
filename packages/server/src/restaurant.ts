@@ -315,7 +315,8 @@ export interface FloorView {
   available: boolean;
   /** how many areas there are, those switched off too: none means the room was never set up */
   rooms: number;
-  areas: (AreaView & { tables: (TableView & { order: OrderSummary | null })[] })[];
+  /** `taken`: an order of a branch that isn't this user's is open on it (which, and what is on it, isn't theirs to see) */
+  areas: (AreaView & { tables: (TableView & { order: OrderSummary | null; taken?: true })[] })[];
   /** open orders to take away or to deliver, the oldest first */
   orders: OrderSummary[];
 }
@@ -327,9 +328,13 @@ export function floor(db: Db, actor: Actor | null): FloorView {
     .all(...(own ? own.warehouses : [])) as unknown as OrderRow[]);
   const byTable = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId!, o]));
   const tables = listTables(db).filter((t) => t.active);
+  const taken = new Set(own ? (db.prepare("SELECT table_id FROM rs_orders WHERE status = 'open' AND table_id IS NOT NULL").all() as { table_id: string }[]).map((r) => r.table_id) : []);
   return {
     available: restaurantAvailable(db), rooms: listAreas(db).length,
-    areas: listAreas(db).filter((a) => a.active).map((a) => ({ ...a, tables: tables.filter((t) => t.areaId === a.id).map((t) => ({ ...t, order: byTable.get(t.id) ?? null })) })),
+    areas: listAreas(db).filter((a) => a.active).map((a) => ({ ...a, tables: tables.filter((t) => t.areaId === a.id).map((t) => {
+      const order = byTable.get(t.id) ?? null;
+      return { ...t, order, ...(!order && taken.has(t.id) ? { taken: true as const } : {}) };
+    }) })),
     orders: open.filter((o) => !o.tableId)
   };
 }

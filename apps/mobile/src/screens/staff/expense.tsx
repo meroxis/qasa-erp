@@ -5,10 +5,11 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { today, type Currency, type Settings } from '../../api';
 import { readAmount } from '../../documents';
 import { dateText, money, nameIn, qty } from '../../i18n';
+import { unlessChosen } from '../../lists';
 import { recall, remember } from '../../office-cache';
 import { PHOTOS_MAX } from '../../outbox';
 import { radius, space } from '../../theme';
-import { Banner, Button, Chip, ErrorState, Field, IconButton, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook } from '../../ui';
+import { Banner, Button, Chip, ErrorState, Field, IconButton, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook, useNotice } from '../../ui';
 import { useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
 import type { MoneyAccount } from '../../staff/api';
@@ -56,7 +57,7 @@ export function ExpenseScreen() {
   const [photo, setPhoto] = useState<string | null>(null);
   const [shooting, setShooting] = useState(false);
   const { busy, sending } = useSending();
-  const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn' | 'info'; text: string } | null>(null);
+  const [message, setMessage] = useNotice();
   const minor = readAmount(amount, currency);
   const day = daysBefore(today(), back);
   const photos = outbox.filter((o) => o.blob).length;
@@ -97,10 +98,11 @@ export function ExpenseScreen() {
       const usd = currency === 'USD' && typeof rate === 'number' ? ` ${t('expUsdRate', { r: qty(rate * 1000) })}` : '';
       Keyboard.dismiss();
       setMessage({ kind: outcome === 'queued' ? 'info' : 'ok', text: outcome === 'queued' ? t('queuedOne') : t(OUTCOME_TEXT[outcome]) + usd });
-      setAmount('');
-      setNote('');
-      setPhoto(null);
-      setCategory(null);
+      // (the next expense begun while this one was on its way stays)
+      setAmount(unlessChosen(amount, ''));
+      setNote(unlessChosen(note, ''));
+      setPhoto(unlessChosen(photo, null));
+      setCategory(unlessChosen(category, null));
     } catch (e) {
       setMessage({ kind: 'bad', text: e instanceof Error && e.message === 'outbox_photos_full' ? t('expTooManyPhotos', { n: photos }) : explain(e) });
     }

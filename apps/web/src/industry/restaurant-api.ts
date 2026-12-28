@@ -28,11 +28,13 @@ export interface OrderView extends OrderSummary {
   lines: OrderLineView[];
   sales: { invoiceId: string; number: string | null; status: string; total: number }[];
 }
+/** A table as it is now. `taken`: an order of another branch's is open on it, which isn't this user's to see. */
+export type FloorTable = TableView & { order: OrderSummary | null; taken?: true };
 export interface FloorView {
   available: boolean;
   /** how many areas there are, those switched off too */
   rooms: number;
-  areas: (AreaView & { tables: (TableView & { order: OrderSummary | null })[] })[];
+  areas: (AreaView & { tables: FloorTable[] })[];
   orders: OrderSummary[];
 }
 export interface TicketView {

@@ -6,7 +6,7 @@ import {
   ActionKeys, approvalTabs, buttonsFor, kindKey, MAX_REASON, photoToShow, reasonOk, sendAction, toCheck, waitingSections, type ApprovalButton, type ApprovalTab
 } from '../../owner/approvals';
 import { radius, space } from '../../theme';
-import { Banner, Button, Card, EmptyState, ErrorState, Field, Group, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook } from '../../ui';
+import { Banner, Button, Card, EmptyState, ErrorState, Field, Group, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook, useNotice, useShown } from '../../ui';
 import { useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
 import { confirm } from '../../confirm';
@@ -75,10 +75,14 @@ export function ApprovalScreen({ id }: { id: string }) {
   const { busy, doing, sending } = useSending<EntryAction>();
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
-  const [message, setMessage] = useState<{ kind: 'warn' | 'bad'; text: string } | null>(null);
+  const [message, setMessage] = useNotice();
+  const shown = useShown();
   const online = state === 'online';
   const back = () => nav({ type: 'back' });
   const e = load.data;
+
+  // (left by the user while it was on its way: they are where they went)
+  const leave = () => { if (shown.current) back(); };
 
   const act = (b: ApprovalButton) => sending(async () => {
     if (!e) return;
@@ -88,7 +92,7 @@ export function ApprovalScreen({ id }: { id: string }) {
     const outcome = await sendAction(api, keys, e, b.action, reason.trim());
     if (outcome.kind === 'done') {
       toast(t(b.done), 'ok');
-      back();
+      leave();
     } else if (outcome.kind === 'changed') {
       // changed since it was shown: look again (a new look is a new action, with a new key)
       setMessage({ kind: 'warn', text: t('aprChanged') });
@@ -97,7 +101,7 @@ export function ApprovalScreen({ id }: { id: string }) {
       load.reload();
     } else if (outcome.kind === 'taken') {
       toast(t('aprTaken'));
-      back();
+      leave();
     } else {
       // refused: why; no answer: the same action again goes with the same key
       setMessage({ kind: 'bad', text: explain(outcome.error) });
@@ -126,8 +130,7 @@ export function ApprovalScreen({ id }: { id: string }) {
     </>
   ) : undefined;
   return (
-    <Screen title={e.number ?? t('aprDraft')} subtitle={t(kindKey(e.type))} onBack={back} onRefresh={() => { keys.clear(); load.reload(); }} refreshing={load.refreshing} footer={footer}>
-      {message && <Banner kind={message.kind} text={message.text} />}
+    <Screen title={e.number ?? t('aprDraft')} subtitle={t(kindKey(e.type))} onBack={back} notice={message} onRefresh={() => { keys.clear(); load.reload(); }} refreshing={load.refreshing} footer={footer}>
       <Card>
         <Txt v="caption" tone="ink2">{t('amount')}</Txt>
         <Txt v="numberLarge">{money(e.total, e.currency, lang)}</Txt>

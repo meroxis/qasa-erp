@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { directed } from '../src/direction';
+import { ltr, money } from '../src/i18n';
+
+// 1.3: a line was laid out by its first letter, whatever the app's language: "بدون بصل · 24,000 IQD" on an English
+// screen read "IQD 24,000 · بدون بصل"
+const [RLM, LRM, LRI, RLI, PDI] = ['\u200F', '\u200E', '\u2066', '\u2067', '\u2069'];
+
+describe('which way a line reads', () => {
+  it('a line put together of parts goes in the app\'s direction, each part in its own', () => {
+    const price = money(24_000, 'IQD', 'en');
+    expect(directed(`بدون بصل · ${price}`, false)).toBe(`${LRM}${RLI}بدون بصل${PDI} · ${price}`);
+    const dinars = money(5_500, 'IQD', 'ar');
+    expect(directed(`nosalt · ${dinars}`, true)).toBe(`${RLM}${LRI}nosalt${PDI} · ${dinars}`);
+    expect(directed('C0001 · 0750 445 1290', true)).toBe(`${RLM}${LRI}C0001${PDI} · ${LRI}0750 445 1290${PDI}`);
+  });
+
+  it('a text that begins with a Latin name reads from the right on an Arabic or Kurdish screen', () => {
+    expect(directed('Raz — التوصيل', true)).toBe(`${RLM}Raz — التوصيل`);
+    // and an Arabic name on an English screen stays as it is written
+    expect(directed('شاي Lipton', false)).toBe('شاي Lipton');
+  });
+
+  it('leaves alone what reads right already', () => {
+    for (const text of ['', ' ', 'مصروف جديد', 'بدون بصل · 2 × شاي', `المجموع: ${money(5000, 'IQD', 'ar')}`, 'Kebab (large)', '146,500', `${RLM}PIN دانرا`, `${ltr('12/11/2026')} · نقد`]) expect(directed(text, true), text).toBe(text);
+    for (const text of ['', 'New expense', 'no onion · IQD 5,000', 'كباب', '0750 445 1290', `${ltr('12/11/2026')} · Cash`]) expect(directed(text, false), text).toBe(text);
+  });
+
+  it('starts every line of a text on the same side', () => {
+    expect(directed('Bread\nهذه المادة متوقفة', true)).toBe(`${RLM}${LRI}Bread${PDI}\nهذه المادة متوقفة`);
+    expect(directed('خبز\nThis item is switched off', false)).toBe(`${LRM}${RLI}خبز${PDI}\nThis item is switched off`);
+    expect(directed('Bread\nThis item is switched off', false)).toBe('Bread\nThis item is switched off');
+  });
+
+  it('adds nothing that is drawn', () => {
+    for (const rtl of [true, false]) for (const text of ['nosalt · بدون بصل · 5', 'Raz — التوصيل\n12', 'خبز\nBread']) expect(directed(text, rtl).replace(/[\u200E\u200F\u2066-\u2069]/g, '')).toBe(text);
+  });
+});

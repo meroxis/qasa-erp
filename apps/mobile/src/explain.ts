@@ -26,7 +26,9 @@ export const BASE_ERRORS: Record<string, ErrorText> = {
   // (a change that waited keeps the refusal's code only)
   forbidden: 'forbidden',
   // an answer too big for one message (phone link 1.1): the office says so instead of dropping the link
-  answer_too_large: 'tooLarge'
+  answer_too_large: 'tooLarge',
+  // a change sent again while its first try is still being made
+  in_progress: 'stillMaking'
 };
 
 /** Every refusal the app explains: its own, and phone app 1.1's for the owner and the managers and for the staff. */

@@ -1,4 +1,4 @@
-import { OfficeError, ok, safeId } from '../answers';
+import { OfficeError, ok, safeId, stillMaking, waitedOut } from '../answers';
 import type { Names } from '../api';
 import { nameIn, translate, type Lang } from '../i18n';
 import type { Requests } from '../link';
@@ -23,7 +23,8 @@ export interface RsOrderSummary {
   billPrintedAt: string | null;
 }
 export interface RsOrder extends RsOrderSummary { lines: RsLine[] }
-export interface RsTable { id: string; name: string; seats: number; order: RsOrderSummary | null }
+/** `taken`: an order of another branch's is open on it, which isn't this user's to see */
+export interface RsTable { id: string; name: string; seats: number; order: RsOrderSummary | null; taken?: boolean }
 export interface RsFloor {
   available: boolean;
   areas: { id: string; name: Names; family: boolean; tables: RsTable[] }[];
@@ -87,8 +88,8 @@ export function keepPicks(orderId: string, picks: Picks): void {
 /** The phone is unpaired: what was picked was for that office's tables. */
 export const forgetPicks = (): void => kept.clear();
 
-/** The office said no: nothing was added. Anything else (no answer, an office in trouble) may have been done. */
-const refused = (e: unknown): boolean => e instanceof OfficeError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+/** The office said no: nothing was added. Anything else (no answer, an office in trouble or still at it) may have been done. */
+export const refused = (e: unknown): boolean => e instanceof OfficeError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429 && !stillMaking(e);
 
 /**
  * What the tables' screens show when reading them again failed: what was read last, as long as nobody said no (the link
@@ -96,6 +97,24 @@ const refused = (e: unknown): boolean => e instanceof OfficeError && e.status >=
  * refused (the order is gone, the user may no longer take orders) or when nothing was read yet.
  */
 export const stillShown = <T>(load: { data: T | undefined; error: unknown }): T | undefined => (refused(load.error) ? undefined : load.data);
+
+/**
+ * The room as read last, with an order as the office has just answered it: a table opened since, or one whose dishes went
+ * on it, shows so when the link is down and the room can't be read again.
+ */
+export function roomWith(room: RsFloor, order: RsOrder): RsFloor {
+  const { lines: _lines, ...summary } = order;
+  const open = order.status === 'open';
+  const others = room.orders.filter((o) => o.id !== order.id);
+  return {
+    ...room,
+    areas: room.areas.map((a) => ({
+      ...a,
+      tables: a.tables.map((t) => (open && t.id === order.tableId ? { ...t, order: summary } : t.order?.id === order.id ? { ...t, order: null } : t))
+    })),
+    orders: open && !order.tableId ? [...others, summary] : others
+  };
+}
 
 /** An order's dishes the kitchen hasn't got: those on the order not sent, and those still on this phone. */
 export function notSent(order: Pick<RsOrderSummary, 'id' | 'unsent'>): number {
@@ -173,16 +192,18 @@ export function lineState(l: Pick<RsLine, 'voided' | 'ticket' | 'readyAt' | 'ser
 /** Minutes a table has been eating (never below none). */
 export const minutesSince = (iso: string, now: number): number => Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000));
 
-export function waiterApi(link: Requests) {
+/** `waitMs`: between two questions about a change the office is still making. */
+export function waiterApi(link: Requests, waitMs?: number) {
   const order = (id: string) => `/api/restaurant/orders/${safeId(id)}`;
   return {
     rsFloor: async () => ok(await link.request<RsFloor>('GET', '/api/restaurant/floor')),
     rsOrder: async (id: string) => ok(await link.request<RsOrder>('GET', order(id))),
     /** a table's new order (or one to take away), with its key: a lost answer sent again opens one order */
     rsOpen: async (body: { kind: 'table' | 'takeaway'; tableId?: string; guests?: number }, key: string) =>
-      ok(await link.request<RsOrder>('POST', '/api/restaurant/orders', body, key)),
+      waitedOut(async () => ok(await link.request<RsOrder>('POST', '/api/restaurant/orders', body, key)), waitMs),
     /** dishes onto the order, with their key: sent again, they are added once */
-    rsAdd: async (id: string, dishes: readonly DishDraft[], key: string) => ok(await link.request<RsOrder>('POST', `${order(id)}/lines`, dishesBody(dishes), key)),
+    rsAdd: async (id: string, dishes: readonly DishDraft[], key: string) =>
+      waitedOut(async () => ok(await link.request<RsOrder>('POST', `${order(id)}/lines`, dishesBody(dishes), key)), waitMs),
     rsChangeLine: async (id: string, lineId: string, qtyMilli: number) => ok(await link.request<RsOrder>('PUT', `${order(id)}/lines/${safeId(lineId)}`, { qtyMilli })),
     rsRemoveLine: async (id: string, lineId: string) => ok(await link.request<RsOrder>('DELETE', `${order(id)}/lines/${safeId(lineId)}`)),
     /** `printing` 'none': the kitchen works on paper and no office PC prints what phones send now */

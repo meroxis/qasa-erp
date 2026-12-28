@@ -8,7 +8,7 @@ import { useLists, type Lists } from '../../lists';
 import type { Purpose } from '../../nav';
 import { recall, remember } from '../../office-cache';
 import { space } from '../../theme';
-import { Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Skeleton, Stepper, Txt, useApp, useLook } from '../../ui';
+import { Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Skeleton, Stepper, Txt, useApp, useLook, useNotice } from '../../ui';
 import { useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
 import type { BarcodeHit, Destination, OrderDetail } from '../../staff/api';
@@ -32,10 +32,10 @@ const leaves = ({ transferWarehouses: { from }, warehouses }: Pick<Lists, 'trans
 
 export function TransferScreen() {
   const { t, lang } = useLook();
-  const { api, nav, go, queueFor, explain } = useApp();
+  const { api, nav, go, queueFor, explain, state } = useApp();
   const lists = useLists();
   const { busy, sending } = useSending('transfer');
-  const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn' | 'info'; text: string } | null>(null);
+  const [message, setMessage] = useNotice();
   const warehouses = lists.warehouses;
   // someone limited to a branch sends from their own warehouses to any of the company's (an older office: their own only)
   const load = useLoad<Destination[] | null>(async () => {
@@ -94,10 +94,16 @@ export function TransferScreen() {
 
   const back = () => nav({ type: 'back' });
   if (!from || !places.some((w) => w.id !== from)) {
-    return <Screen title={t('mvTitle')} onBack={back}>{from && load.loading ? <Skeleton rows={3} /> : <EmptyState icon="truck" title={t('mvNeedsTwo')} />}</Screen>;
+    // (none read since the app was started, and the office can't be reached: how many there are isn't known)
+    const unread = !warehouses.length && state !== 'online';
+    return (
+      <Screen title={t('mvTitle')} onBack={back} notice={message}>
+        {from && load.loading ? <Skeleton rows={3} /> : <EmptyState icon="truck" title={t(unread ? 'mvTitle' : 'mvNeedsTwo')} text={unread ? t('needsOnline') : undefined} />}
+      </Screen>
+    );
   }
   return (
-    <Screen title={t('mvTitle')} onBack={back}
+    <Screen title={t('mvTitle')} onBack={back} notice={message}
       footer={lists.transfer.length ? <Button icon="truck" label={t('mvSend')} onPress={() => void send()} busy={busy} disabled={!!problem} /> : undefined}>
       <Section title={t('mvFrom')}>
         <View accessibilityRole="radiogroup" accessibilityLabel={t('mvFrom')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
@@ -110,7 +116,6 @@ export function TransferScreen() {
         </View>
       </Section>
       {problem === 'service' && <Banner kind="warn" text={t('mvService')} />}
-      {message && <Banner kind={message.kind} text={message.text} />}
       <Button icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'transfer' })} />
       {!lists.transfer.length ? <EmptyState icon="truck" title={t('mvTitle')} text={t('mvEmpty')} /> : (
         <Section title={t('linesN', { n: lists.transfer.length })}>

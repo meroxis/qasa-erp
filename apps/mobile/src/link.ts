@@ -11,7 +11,7 @@ import {
  * anything).
  *
  * A link that drops (the Wi-Fi went, the office PC slept, the relay restarted) connects again by itself, sooner at
- * first and then less often, and at once when the app comes back to the screen (resume()).
+ * first and then every quarter of a minute, and at once when the app comes back to the screen (resume()).
  */
 
 /** Meroxis' relay; a test build can point elsewhere with EXPO_PUBLIC_QASA_RELAY_URL (inlined by Expo at build time). */
@@ -71,8 +71,11 @@ const REQUEST_TIMEOUT_MS = 20_000;
  * Cloudflare, which closes a connection that has been quiet for 100 s (the phone would then show itself offline).
  */
 const KEEPALIVE_MS = 45_000;
-/** Waits between tries to connect again, each with a fifth either way at random (phones of one office spread out). */
-export const RECONNECT_MS = [1000, 2000, 5000, 10_000, 30_000, 60_000];
+/**
+ * Waits between tries to connect again, each with a fifth either way at random (phones of one office spread out). The
+ * phone isn't told when its network is back, and tries only while the app is on the screen: never long apart.
+ */
+export const RECONNECT_MS = [1000, 2000, 5000, 10_000, 15_000];
 /** Refusals that pass by themselves (the office is busy, or this phone tried too often): tried again later. */
 const PASSING: readonly string[] = ['too_many', 'busy'];
 
@@ -268,7 +271,7 @@ export class OfficeLink {
   private scheduleReconnect() {
     if (this.closed || this.paused || this.options.reconnect === false || this.retryTimer) return;
     const waits = this.options.reconnectMs ?? RECONNECT_MS;
-    const base = waits[Math.min(this.tries, waits.length - 1)] ?? 60_000;
+    const base = waits[Math.min(this.tries, waits.length - 1)] ?? 15_000;
     this.tries += 1;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;

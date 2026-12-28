@@ -39,10 +39,12 @@ vi.mock('../src/confirm', () => ({ confirm: async () => true }));
 vi.mock('../src/lists', async (original) => ({ ...(await original<typeof import('../src/lists')>()), useLists: () => now.lists }));
 vi.mock('../src/ui', async () => {
   const { translate: word } = await import('../src/i18n');
+  const { useState } = await import('react');
   const parts = ['Banner', 'Button', 'Card', 'Chip', 'EmptyState', 'ErrorState', 'Field', 'Group', 'IconButton', 'ListItem', 'Screen', 'Section', 'Segmented', 'Skeleton', 'Stepper', 'Txt'];
   const send = async (kind: string, body: Record<string, unknown>, summary?: { title?: string }) => { now.sent.push({ kind, body, ...(summary?.title ? { title: summary.title } : {}) }); return 'sent'; };
   return {
     ...Object.fromEntries(parts.map((p) => [p, p])),
+    useNotice: () => useState(null), useShown: () => ({ current: true }),
     useLook: () => ({ lang: 'en', t: (k: Key, v?: Record<string, string | number>) => word('en' as Lang, k, v) }),
     useApp: () => ({
       api: now.api, me: now.me, can: (f: string) => now.can.includes(f), nav: () => {}, go: () => {}, explain: String, queue: send,
@@ -156,7 +158,7 @@ describe('the safe of a sale and of a receipt', () => {
     for (const [saleAs, kind, body] of [[{ mode: 'sale', payment: 'credit' }, 'sale', { payment: 'credit', partyId: 'c-1' }], [{ mode: 'order', payment: 'cash' }, 'order', { partyId: 'c-1' }]] as const) {
       now.states = []; now.sent = [];
       const kept: unknown[] = [];
-      now.lists = { cart: [{ item, qty: 2 }], setCart: () => {}, customer, setCustomer: () => {}, warehouseId: 'w-1', setWarehouseId: () => {}, warehouses: [], saleAs, setSaleAs: (a: unknown) => kept.push(a) };
+      now.lists = { cart: [{ item, qty: 2 }], setCart: () => {}, customer, setCustomer: () => {}, warehouseId: 'w-1', setWarehouseId: () => {}, warehouses: [], saleAs, setSaleAs: (a: (now: unknown) => unknown) => kept.push(a(saleAs)) };
       const label = saleAs.mode === 'sale' ? 'sendDraft' : 'sendOrder';
       await press(draw(CartScreen), translate('en', label as Key));
       expect(now.sent).toMatchObject([{ kind, body }]);

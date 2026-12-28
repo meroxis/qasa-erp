@@ -10,6 +10,12 @@ type SetList<L> = (lines: L[] | ((now: L[]) => L[])) => void;
 export interface SaleAs { mode: 'sale' | 'order'; payment: Payment }
 export const NEW_SALE: SaleAs = { mode: 'sale', payment: 'cash' };
 
+/**
+ * For what a sale that has gone was made with: nothing of it for the next one, except what was chosen for the next one
+ * while it was still on its way.
+ */
+export const unlessChosen = <T>(gone: T, fresh: T) => (now: T): T => (now === gone ? fresh : now);
+
 /** What arrived of a purchase order, being counted. */
 export type Arrival = { orderId: string; lines: StockLine[] } | null;
 
@@ -18,10 +24,10 @@ export interface Lists {
   cart: CartLine[];
   setCart: SetList<CartLine>;
   customer: Party | null;
-  setCustomer(p: Party | null): void;
+  setCustomer(p: Party | null | ((now: Party | null) => Party | null)): void;
   /** as it was chosen, until the sale is sent or emptied (choosing the customer or an item leaves the sale's screen) */
   saleAs: SaleAs;
-  setSaleAs(as: SaleAs): void;
+  setSaleAs(as: SaleAs | ((now: SaleAs) => SaleAs)): void;
   count: CountLine[];
   setCount: SetList<CountLine>;
   /** the warehouse picked for sales and counts (the first active one until the user picks) */
