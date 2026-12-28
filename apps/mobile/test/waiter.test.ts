@@ -9,7 +9,7 @@ import { explainWith } from '../src/explain';
 import { LinkError } from '../src/link';
 import {
   addDish, areaTitle, dishesBody, forgetPicks, keepPicks, lineState, minutesSince, notSent, picksOf, putPicks, putsUnderWay, setDishCount, settleAll, settlePicks,
-  roomWith, stillShown, waiterApi, type DishDraft, type RsFloor, type RsOrder
+  roomWith, stillShown, watchPicks, waiterApi, type DishDraft, type RsFloor, type RsOrder
 } from '../src/staff/waiter';
 
 // Phone app 1.3, a restaurant's waiter: the tables, a table's order, dishes sent to the kitchen and what is ready taken
@@ -160,6 +160,26 @@ describe('dishes on their way to the office', () => {
     keepPicks('t13', { draft: [{ ...typing, note: 'no onion' }], sent: null });
     await putPicks('t13', o.add, key);
     expect(o.added).toEqual(['kebab1', 'quzi1']);
+  });
+
+  it('tells the open screen of every change, also by a sending an earlier screen of the table began', async () => {
+    const o = office();
+    keepPicks('t16', { draft: [pick('kebab'), pick('tea')], sent: null });
+    let answer: () => void = () => {};
+    // Back: both go. The table is opened again, and a note typed on the tea, before the office answers
+    const left = putPicks('t16', async (d, k) => { await new Promise<void>((resolve) => { answer = resolve; }); await o.add(d, k); }, key);
+    let drawn = picksOf('t16');
+    const leave = watchPicks(() => { drawn = picksOf('t16'); });
+    keepPicks('t16', { ...picksOf('t16'), draft: [pick('quzi')] });
+    answer();
+    await left;
+    expect(drawn).toEqual({ draft: [pick('quzi')], sent: null });
+    leave();
+    forgetPicks();
+    keepPicks('t16', { draft: [pick('tea')], sent: null });
+    expect(drawn.draft).toEqual([pick('quzi')]);
+    forgetPicks();
+    expect(readFileSync(join(root, 'src/screens/staff/tables.tsx'), 'utf8')).toContain('useEffect(() => watchPicks(redraw), []);');
   });
 
   it('changed while a lost answer is asked about, a dish waits too; the table left, all of them go on the order after it', async () => {

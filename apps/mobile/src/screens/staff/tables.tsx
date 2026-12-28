@@ -13,7 +13,7 @@ import { LinkError } from '../../link';
 import { recall, remember } from '../../office-cache';
 import {
   addDish, areaTitle, keepPicks, lineState, minutesSince, notSent, picksOf, putPicks, putsUnderWay, roomWith, RS_MAX_GUESTS, setDishCount, settleAll, settlePicks,
-  stillShown,
+  stillShown, watchPicks,
   type DishDraft, type LineState, type RsFloor, type RsOrder, type RsTable
 } from '../../staff/waiter';
 
@@ -177,7 +177,7 @@ export function TableOrderScreen({ id }: { id: string }) {
   const shown = useRef(true);
   // dishes whose answer was lost are asked about first (settlePicks): the order never shows them beside themselves
   const load = useLoad(async () => {
-    await settlePicks(id, addTo(api, id), () => { if (shown.current) redraw(); })
+    await settlePicks(id, addTo(api, id))
       .catch((e: unknown) => { if (picksOf(id).sent) throw e; setError(e); });
     const order = await api.rsOrder(id);
     keepOrder(id, order);
@@ -185,14 +185,15 @@ export function TableOrderScreen({ id }: { id: string }) {
   }, [id], recall<RsOrder>(orderKept(id)) ?? undefined);
   // what is picked, kept while the app is open (staff/waiter.ts): leaving the screen never throws it away
   const { draft, sent: waiting } = picksOf(id);
-  const setDraft = (change: (list: DishDraft[]) => DishDraft[]) => { const p = picksOf(id); keepPicks(id, { ...p, draft: change(p.draft) }); redraw(); };
+  const setDraft = (change: (list: DishDraft[]) => DishDraft[]) => { const p = picksOf(id); keepPicks(id, { ...p, draft: change(p.draft) }); };
   // the office's answer is the order as it is now: shown even if the link drops before it is read again, or dishes just
   // added would be nowhere on the screen
   const show = (order: RsOrder | undefined) => {
     const whole = keepOrder(id, order);
     if (whole && shown.current) load.set(whole);
   };
-  const put = () => putPicks(id, (dishes, key) => api.rsAdd(id, dishes, key).then(show), uuidV4, () => { if (shown.current) redraw(); });
+  useEffect(() => watchPicks(redraw), []);
+  const put = () => putPicks(id, (dishes, key) => api.rsAdd(id, dishes, key).then(show), uuidV4);
   const [noPrinter, setNoPrinter] = useState(false);
   const [search, setSearch] = useState('');
   const [found, setFound] = useState<Item[] | null>(null);

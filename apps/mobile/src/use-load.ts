@@ -34,15 +34,18 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly (string | numb
   const [loading, setLoading] = useState(last === undefined);
   const [refreshing, setRefreshing] = useState(false);
   const [tick, setTick] = useState(0);
+  const { state } = useApp();
   const key = JSON.stringify(deps);
   const slow = useRef({ key, times: 0 });
   const back = useBackOnline(!!error && slow.current.times < 2);
   useEffect(() => {
     let live = true;
     if (slow.current.key !== key) slow.current = { key, times: 0 };
+    // (an office that couldn't be found ends in the same word: that is no slow answer)
+    const linked = state === 'online';
     load().then(
       (value) => { if (live) { slow.current.times = 0; setData(value); setError(null); } },
-      (e: unknown) => { if (live) { if (e instanceof LinkError && e.code === 'timeout') slow.current.times++; setError(e); } }
+      (e: unknown) => { if (live) { if (linked && e instanceof LinkError && e.code === 'timeout') slow.current.times++; setError(e); } }
     ).finally(() => {
       if (!live) return;
       setLoading(false);

@@ -82,8 +82,18 @@ const NOTHING: Picks = { draft: [], sent: null };
 /** Kept while the app is open, so leaving a table's screen (Back, a call) never throws picked dishes away. */
 const kept = new Map<string, Picks>();
 export const picksOf = (orderId: string): Picks => kept.get(orderId) ?? NOTHING;
+const watching = new Set<() => void>();
 export function keepPicks(orderId: string, picks: Picks): void {
   if (picks.draft.length || picks.sent) kept.set(orderId, picks); else kept.delete(orderId);
+  for (const changed of watching) changed();
+}
+/**
+ * The open screen is told of every change of what is picked, also one made by a sending that an earlier screen of the
+ * same table began: its list goes by place, and a tap on an old drawing of it took off the dish after the one meant.
+ */
+export function watchPicks(changed: () => void): () => void {
+  watching.add(changed);
+  return () => { watching.delete(changed); };
 }
 /** The phone is unpaired: what was picked was for that office's tables. */
 export const forgetPicks = (): void => kept.clear();
@@ -132,14 +142,14 @@ export const putsUnderWay = (): Promise<unknown> | null => (putting.size ? Promi
  * or comes after it when more has been picked; and not at all when the office refused what is under way: that is picked
  * again, for the waiter to look at.
  */
-export function putPicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void = () => {}): Promise<void> {
+export function putPicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string): Promise<void> {
   const now = putting.get(orderId);
   const tapped = new Set(picksOf(orderId).draft);
   if (now && !now.settling && [...tapped].every((d) => now.tapped.has(d))) return now.work;
   if (!now && picksOf(orderId) === NOTHING) return Promise.resolve();
   return begin(orderId, false, tapped, async () => {
     if (now) await now.work;
-    await putAll(orderId, add, newKey, changed, tapped);
+    await putAll(orderId, add, newKey, tapped);
   });
 }
 /**
@@ -147,10 +157,10 @@ export function putPicks(orderId: string, add: (dishes: readonly DishDraft[], ke
  * those dishes, and an order read before that is known shows them twice; the one taken off then would be the only one.
  * What is still being picked stays on the phone.
  */
-export function settlePicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, changed: () => void = () => {}): Promise<void> {
+export function settlePicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>): Promise<void> {
   const now = putting.get(orderId);
   if (now) return now.work;
-  return picksOf(orderId).sent ? begin(orderId, true, new Set(), () => putAll(orderId, add, () => '', changed, new Set())) : Promise.resolve();
+  return picksOf(orderId).sent ? begin(orderId, true, new Set(), () => putAll(orderId, add, () => '', new Set())) : Promise.resolve();
 }
 /** The same for every order with dishes out: before the tables are read. What the office refused is picked again. */
 export async function settleAll(add: (orderId: string, dishes: readonly DishDraft[], key: string) => Promise<unknown>): Promise<void> {
@@ -162,22 +172,21 @@ function begin(orderId: string, settling: boolean, tapped: ReadonlySet<DishDraft
   putting.set(orderId, { work, settling, tapped });
   return work;
 }
-async function putAll(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void, tapped: ReadonlySet<DishDraft>): Promise<void> {
-  const set = (p: Picks) => { keepPicks(orderId, p); changed(); };
+async function putAll(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, tapped: ReadonlySet<DishDraft>): Promise<void> {
   for (;;) {
     const now = picksOf(orderId);
     // (a dish changed since is another one: it isn't among those tapped)
     const going = now.draft.filter((d) => tapped.has(d)).slice(0, RS_MAX_ADD);
     if (!now.sent && !going.length) return;
     const sent = now.sent ?? { key: newKey(), dishes: going };
-    if (!now.sent) set({ draft: now.draft.filter((d) => !going.includes(d)), sent });
+    if (!now.sent) keepPicks(orderId, { draft: now.draft.filter((d) => !going.includes(d)), sent });
     try {
       await add(sent.dishes, sent.key);
     } catch (e) {
-      if (refused(e)) set({ draft: [...sent.dishes, ...picksOf(orderId).draft], sent: null });
+      if (refused(e)) keepPicks(orderId, { draft: [...sent.dishes, ...picksOf(orderId).draft], sent: null });
       throw e;
     }
-    set({ draft: picksOf(orderId).draft, sent: null });
+    keepPicks(orderId, { draft: picksOf(orderId).draft, sent: null });
   }
 }
 

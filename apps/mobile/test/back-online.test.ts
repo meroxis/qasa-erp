@@ -81,6 +81,12 @@ describe('a page opened without the link', () => {
     await draw(load);
     for (let i = 0; i < 4; i++) await cut();
     expect(asked).toBe(4);
+    // the office not found from another network is no slow answer
+    Object.assign(h, { cells: [], at: 0, effects: [], state: 'offline' });
+    asked = 0;
+    await draw(load);
+    for (let i = 0; i < 4; i++) await cut();
+    expect(asked).toBe(3);
     expect(readFileSync(join(import.meta.dirname, '../src/screens/owner/approvals.tsx'), 'utf8')).toContain("<ErrorState text={t('aprPhotoFailed')} onRetry={photo.reload} />");
   });
 

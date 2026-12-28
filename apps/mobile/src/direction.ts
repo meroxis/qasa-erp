@@ -20,6 +20,9 @@ function sideOf(text: string): 'right' | 'left' | null {
   return r < 0 ? (l < 0 ? null : 'left') : l < 0 || r < l ? 'right' : 'left';
 }
 
+/** "Main → Shop" as the app's language reads it: an arrow isn't turned round by the text it stands in, whatever the names are in. */
+export const fromTo = (from: string, to: string, rtl: boolean): string => (rtl ? `\u2067${from} ← ${to}\u2069` : `\u2066${from} → ${to}\u2069`);
+
 /** The text with the marks (they aren't drawn) that lay each of its lines out as an app in this direction reads it. */
 export function directed(text: string, rtl: boolean): string {
   const app = rtl ? 'right' : 'left';

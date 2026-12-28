@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { directed } from '../src/direction';
+import { directed, fromTo } from '../src/direction';
 import { ltr, money } from '../src/i18n';
 
 // 1.3: a line was laid out by its first letter, whatever the app's language: "بدون بصل · 24,000 IQD" on an English
@@ -27,6 +27,15 @@ describe('which way a line reads', () => {
     expect(directed(`سند قبض · ${party}`, true)).toBe(`سند قبض · ${party}`);
     expect(directed(`${party} · ${money(5000, 'IQD', 'ar')}`, true)).toBe(`${RLM}${party} · ${money(5000, 'IQD', 'ar')}`);
     expect(directed(`PO-2026-0004 · ${party}`, true)).toBe(`${RLM}${LRI}PO-2026-0004${PDI} · ${party}`);
+  });
+
+  it('"from → to" points the way the app is read, whatever the names are written in', () => {
+    for (const [from, to] of [['Main', 'الفرع'], ['المخزن', 'Shop'], ['Main', 'Shop'], ['المخزن', 'الفرع']] as const) {
+      expect(directed(fromTo(from, to, true), true)).toBe(`${RLI}${from} ← ${to}${PDI}`);
+      expect(directed(fromTo(from, to, false), false)).toBe(`${LRI}${from} → ${to}${PDI}`);
+      // inside a line of the waiting list its own marks hold it together
+      expect(directed(`نقل · ${fromTo(from, to, true)}`, true)).toContain(`${RLI}${from} ← ${to}${PDI}`);
+    }
   });
 
   it('never turns the groups of a number round', () => {

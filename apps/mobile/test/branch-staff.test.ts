@@ -11,6 +11,7 @@ import { afterSale, NEW_SALE, type Sale } from '../src/lists';
 import { CollectScreen } from '../src/screens/customers';
 import { CartScreen } from '../src/screens/sell';
 import { TransferScreen } from '../src/screens/staff/transfer';
+import { fromTo } from '../src/direction';
 import { staffApi, type Destination } from '../src/staff/api';
 
 // Someone limited to a branch: a sale and a receipt go on a safe of their own (the office refuses them the company's),
@@ -223,7 +224,7 @@ describe('where a transfer may go', () => {
     expect(chips(nodes, 'mvFrom')).toEqual(['Store w-2 *']);
     expect(chips(nodes, 'mvTo')).toEqual(['Store w-1 *', 'Store w-3']);
     await press(nodes, translate('en', 'mvSend'));
-    expect(now.sent).toMatchObject([{ kind: 'transfer', title: 'Store w-2 → Store w-1', body: { warehouseId: 'w-2', toWarehouseId: 'w-1' } }]);
+    expect(now.sent).toMatchObject([{ kind: 'transfer', title: fromTo('Store w-2', 'Store w-1', false), body: { warehouseId: 'w-2', toWarehouseId: 'w-1' } }]);
     // kept for when the link drops
     now.api = { transferDestinations: offline };
     draw(TransferScreen);

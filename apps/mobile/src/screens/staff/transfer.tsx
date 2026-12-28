@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { refused } from '../../answers';
 import { OfficeError, today, type ItemDetail } from '../../api';
+import { fromTo } from '../../direction';
 import { readQty } from '../../documents';
 import { withItem } from '../../explain';
 import { nameIn, qty } from '../../i18n';
@@ -32,7 +33,7 @@ const leaves = ({ transferWarehouses: { from }, warehouses }: Pick<Lists, 'trans
  */
 
 export function TransferScreen() {
-  const { t, lang } = useLook();
+  const { t, lang, rtl } = useLook();
   const { api, nav, go, queueFor, explain, state } = useApp();
   const lists = useLists();
   const { busy, sending } = useSending('transfer');
@@ -83,7 +84,7 @@ export function TransferScreen() {
     const items = lines.map((l) => nameIn(lang, l.item.name));
     try {
       const body = transferBody({ date: today(), from, to, notes: t('phoneNote'), lines });
-      const title = `${name(from)} → ${name(to)}`;
+      const title = fromTo(name(from), name(to), rtl);
       const { result, answer } = await queueFor('transfer', body, { title, lines: lines.length, items });
       lists.setTransfer((now) => stockLeftAfter(now, lines));
       const draftId = (answer as { id?: unknown } | null)?.id;
