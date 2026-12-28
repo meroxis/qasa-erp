@@ -227,6 +227,11 @@ const BASE = {
   queuedOne: ['محفوظ على الهاتف، يُرسل وحده عند الاتصال.', 'Kept on the phone; it goes by itself once connected.', 'لەسەر مۆبایل پاشەکەوتە؛ کاتی پەیوەندی خۆی دەنێردرێت.'],
   sendNow: ['أرسل الآن', 'Send now', 'ئێستا بنێرە'],
   refusedBy: ['رفضه الحاسوب: {r}', 'Refused by the PC: {r}', 'کۆمپیوتەرەکە ڕەتی کردەوە: {r}'],
+  refusedApart: [
+    '{w}: رفضه الحاسوب، وبقي وحده في «بانتظار الإرسال».\n{r}',
+    '{w}: refused by the PC, and kept apart under Waiting to send.\n{r}',
+    '{w}: کۆمپیوتەرەکە ڕەتی کردەوە، و بە جیا لە «چاوەڕێی ناردن» ماوەتەوە.\n{r}'
+  ],
   refusedN: ['رفض الحاسوب {n} — افتحها لمعرفة السبب.', 'The PC refused {n} — open them to see why.', 'کۆمپیوتەرەکە {n} دانەی ڕەتکردەوە — بیانکەرەوە بۆ زانینی هۆکار.'],
   deleteItem: ['حذف من الهاتف', 'Delete from the phone', 'سڕینەوە لە مۆبایل'],
   deleteConfirm: ['حذف هذا من الهاتف؟ لم يصل إلى المكتب ولا يمكن استرجاعه.', 'Delete this from the phone? It has not reached the office, and it can\'t be brought back.', 'ئەمە لە مۆبایل بسڕدرێتەوە؟ نەگەیشتووەتە نووسینگە و ناگەڕێندرێتەوە.'],

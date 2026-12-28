@@ -57,6 +57,16 @@ describe('which way a line reads', () => {
     for (const text of [`${ltr('1/12/2026')} – ${ltr('31/12/2026')}`, '146,500', '12/11/2026']) expect(directed(text, true)).toBe(text);
   });
 
+  it('a phone number behind an Arabic word keeps its order, in every language of the app', () => {
+    for (const rtl of [true, false]) {
+      expect(directed('هاتف 0770 555 0102', rtl)).toBe(`هاتف ${LRI}0770 555 0102${PDI}`);
+      expect(directed('هاتف ٠٧٧٠ ٥٥٥ ٠١٠٢', rtl)).toBe(`هاتف ${LRI}٠٧٧٠${LRM} ٥٥٥${LRM} ٠١٠٢${PDI}`);
+      expect(directed('هاتف +964 770 555 0102، بعد الظهر', rtl)).toBe(`هاتف ${LRI}+964 770 555 0102${PDI}، بعد الظهر`);
+      // sizes, amounts and counts beside each other are read in their own order
+      for (const text of ['بيبسي 330 24', 'حليب 0.5 12', 'شاي 5,000 2']) expect(directed(text, rtl)).toBe(text);
+    }
+  });
+
   it('leaves alone what reads right already', () => {
     for (const text of ['', ' ', 'مصروف جديد', 'بدون بصل · 2 × شاي', `المجموع: ${money(5000, 'IQD', 'ar')}`, 'Kebab (large)', '146,500', `${RLM}PIN دانرا`, `${ltr('12/11/2026')} · نقد`]) expect(directed(text, true), text).toBe(text);
     for (const text of ['', 'New expense', 'no onion · IQD 5,000', 'كباب', '0750 445 1290', `${ltr('12/11/2026')} · Cash`]) expect(directed(text, false), text).toBe(text);

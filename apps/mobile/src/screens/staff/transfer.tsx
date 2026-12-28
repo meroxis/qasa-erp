@@ -82,10 +82,16 @@ export function TransferScreen() {
     setMessage(null);
     const lines = lists.transfer;
     const items = lines.map((l) => nameIn(lang, l.item.name));
+    const title = fromTo(name(from), name(to), rtl);
+    // refused after the next move was begun (another item scanned, another warehouse chosen): this one waits apart
+    let kept = false;
+    const apart = () => {
+      const { transfer, transferWarehouses: w } = lists.now();
+      return (kept = stockLeftAfter(transfer, lines).length > 0 || w.from !== lists.transferWarehouses.from || w.to !== chosenTo);
+    };
     try {
       const body = transferBody({ date: today(), from, to, notes: t('phoneNote'), lines });
-      const title = fromTo(name(from), name(to), rtl);
-      const { result, answer } = await queueFor('transfer', body, { title, lines: lines.length, items });
+      const { result, answer } = await queueFor('transfer', body, { title, lines: lines.length, items }, undefined, undefined, apart);
       lists.setTransfer((now) => stockLeftAfter(now, lines));
       const draftId = (answer as { id?: unknown } | null)?.id;
       if (result === 'queued' || typeof draftId !== 'string') {
@@ -95,7 +101,9 @@ export function TransferScreen() {
       // the draft is there: posted now, with a key of its own for this post (kept on the phone until it is done)
       await post(draftId, title, items);
     } catch (e) {
-      setMessage({ kind: 'bad', text: withItem(explain(e), e, items) });
+      const why = withItem(explain(e), e, items);
+      if (kept) lists.setTransfer((now) => stockLeftAfter(now, lines));
+      setMessage({ kind: 'bad', text: kept ? t('refusedApart', { w: title, r: why }) : why });
     }
   });
 

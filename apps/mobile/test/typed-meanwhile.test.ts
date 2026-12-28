@@ -20,6 +20,15 @@ it('an expense of the same kind begun meanwhile keeps its kind, and an arrival t
   expect(read('staff/receive.tsx')).toMatch(/if \(waited\.current && !queued\) \{\s+load\.reload\(\);\s+if \(message\?\.kind === 'info'\) setMessage\(null\);/);
 });
 
+it('what the office refused after the next one was begun waits apart, on every page where the next one takes its place', () => {
+  expect(readFileSync(join(import.meta.dirname, '../App.tsx'), 'utf8')).toContain('if (!apart?.()) await outbox.remove(item.id);');
+  for (const file of ['sell.tsx', 'customers.tsx', 'staff/expense.tsx', 'staff/transfer.tsx']) {
+    expect(read(file), file).toMatch(/\(kept = /);
+    expect(read(file), file).toMatch(/if \(kept\) (cleared\(\)|lists\.\w+\()/);
+    expect(read(file), file).toContain("t('refusedApart', {");
+  }
+});
+
 it('nothing is taken off a list on its way: picked anew for the next one, it would be taken for what was sent', () => {
   expect(read('sell.tsx')).toContain("right={lists.cart.length && !busy ? <IconButton icon=\"trash\"");
   expect(read('sell.tsx')).toContain('{!busy && <IconButton icon="trash"');

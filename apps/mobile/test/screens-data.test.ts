@@ -17,7 +17,7 @@ import { ReceiveOrderScreen } from '../src/screens/staff/receive';
 const now = vi.hoisted(() => ({
   states: [] as unknown[], cursor: 0, loads: [] as (() => Promise<unknown>)[], data: [] as unknown[], at: 0,
   api: {} as Record<string, unknown>, can: [] as string[], lists: {} as Record<string, unknown>, state: 'online', result: 'sent',
-  sent: [] as { kind: string; body: unknown; target?: string }[], during: null as (() => void) | null
+  sent: [] as { kind: string; body: unknown; target?: string }[], during: null as (() => void) | null, refusal: null as Error | null, apart: [] as unknown[]
 }));
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
@@ -42,8 +42,9 @@ vi.mock('../src/lists', async (original) => ({ ...(await original<typeof import(
 vi.mock('../src/ui', async () => {
   const { translate: word } = await import('../src/i18n');
   const { useState } = await import('react');
-  const queue = async (kind: string, body: unknown, _s: unknown, target?: string) => {
+  const queue = async (kind: string, body: unknown, _s: unknown, target?: string, apart?: () => boolean) => {
     now.during?.();
+    if (now.refusal) { now.apart.push(apart?.()); throw now.refusal; }
     now.sent.push({ kind, body, ...(target ? { target } : {}) });
     return now.result;
   };
@@ -142,14 +143,14 @@ describe('the next sale, begun while the last one is on its way', () => {
     const kept = { cart: [{ item: item('lamb'), qty: 1 }] as unknown[], customer, saleAs };
     now.can = ['sale', 'order'];
     now.lists = {
-      warehouses: [store('w-1')], warehouseId: 'w-1', ...kept,
+      warehouses: [store('w-1')], warehouseId: 'w-1', ...kept, now: () => ({ sale: kept, transfer: [], transferWarehouses: { from: null, to: null } }),
       saleGone: (gone: Sale) => { Object.assign(kept, afterSale(kept as unknown as Sale, gone)); }
     };
     now.data[0] = { settings: null, cash: '1811', rateX100: 142_000 };
     now.during = () => meanwhile({ customer: (c) => { kept.customer = c; }, saleAs: (a) => { kept.saleAs = a; }, lines: (l) => { kept.cart = [...l, ...kept.cart]; } });
     (button(draw(CartScreen), 'sendDraft').props.onPress as () => void)();
     await settle();
-    expect(now.sent).toHaveLength(1);
+    expect(now.sent).toHaveLength(now.refusal ? 0 : 1);
     return kept;
   }
 
@@ -166,6 +167,26 @@ describe('the next sale, begun while the last one is on its way', () => {
     now.sent = []; now.states = [];
     now.data = [];
     expect(await after(null, NEW_SALE, (set) => set.customer(raz))).toEqual({ cart: [], customer: raz, saleAs: NEW_SALE });
+  });
+
+  it('is never made one with a sale the office refused meanwhile: that one waits apart, with its own customer', async () => {
+    const rice = { item: item('rice'), qty: 1 };
+    const lamb = { item: item('lamb'), qty: 1 };
+    const credit: SaleAs = { mode: 'sale', payment: 'credit' };
+    now.refusal = new OfficeError(400, 'validation', [{ code: 'inactive_item', line: 1 }]);
+    try {
+      const kept = await after(las, credit, (set) => { set.lines([rice]); set.customer(raz); });
+      expect(kept).toEqual({ cart: [rice], customer: raz, saleAs: credit });
+      expect(now.apart).toEqual([true]);
+      expect(JSON.stringify(now.states)).toContain('Las: refused by the PC, and kept apart under Waiting to send.');
+      // nothing begun meanwhile: it is still the sale on the screen, to be put right
+      now.apart = []; now.states = []; now.data = [];
+      expect(await after(las, credit, () => {})).toEqual({ cart: [lamb], customer: las, saleAs: credit });
+      expect(now.apart).toEqual([false]);
+      expect(JSON.stringify(now.states)).not.toContain('kept apart');
+    } finally {
+      now.refusal = null; now.apart = [];
+    }
   });
 
   it('never turns into a cash sale by itself: begun under "On credit" it stays on credit, and asks for its customer', async () => {

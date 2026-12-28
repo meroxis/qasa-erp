@@ -20,15 +20,16 @@ export const unlessChosen = <T>(gone: T, fresh: T) => (now: T): T => (now === go
 export interface Sale { cart: CartLine[]; customer: Party | null; saleAs: SaleAs }
 export const NO_SALE: Sale = { cart: [], customer: null, saleAs: NEW_SALE };
 
+/** Something was added or chosen for the next sale since `sent` was sent: `now` is no longer only that one. */
+export const nextBegun = (now: Sale, sent: Sale): boolean => leftAfter(now.cart, sent.cart).length > 0 || now.customer !== sent.customer;
+
 /**
  * What the sale's screen holds once `gone` has been sent (a slow office answers long after): what was added and chosen
  * for the next sale stays. How that one goes stays as the screen showed it, also when it wasn't tapped again: a next
  * sale begun under "On credit" asks for its customer, and never turns into a cash sale by itself.
  */
 export function afterSale(now: Sale, gone: Sale): Sale {
-  const cart = leftAfter(now.cart, gone.cart);
-  const begun = cart.length > 0 || now.customer !== gone.customer;
-  return { cart, customer: unlessChosen(gone.customer, null)(now.customer), saleAs: begun ? now.saleAs : unlessChosen(gone.saleAs, NEW_SALE)(now.saleAs) };
+  return { cart: leftAfter(now.cart, gone.cart), customer: unlessChosen(gone.customer, null)(now.customer), saleAs: nextBegun(now, gone) ? now.saleAs : unlessChosen(gone.saleAs, NEW_SALE)(now.saleAs) };
 }
 
 /** What arrived of a purchase order, being counted. */
@@ -43,6 +44,8 @@ export interface Lists {
   /** as it was chosen, until the sale is sent or emptied (choosing the customer or an item leaves the sale's screen) */
   saleAs: SaleAs;
   setSaleAs(as: SaleAs): void;
+  /** what the lists hold at this moment: a sending that ends has its screen's copy from before it */
+  now(): { sale: Sale; transfer: StockLine[]; transferWarehouses: { from: string | null; to: string | null } };
   /** `gone` was sent: what is left is the next sale (afterSale) */
   saleGone(gone: Sale): void;
   count: CountLine[];

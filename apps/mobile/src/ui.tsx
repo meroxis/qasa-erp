@@ -50,14 +50,16 @@ export interface AppCtx {
   /**
    * A change for the office: kept in the outbox (encrypted) first, then sent with its own key. 'sent': the office has
    * it; 'posted': the office has it and it is in the books already (a receipt from someone who may approve vouchers);
-   * 'queued': it goes by itself once connected. A refusal from the office is thrown (and nothing is kept).
+   * 'queued': it goes by itself once connected. A refusal from the office is thrown, and nothing is kept, unless `apart`
+   * says so when it comes: the screen has gone on to the next one, and the refused one waits with its reason (Waiting to
+   * send) instead of becoming one with it.
    */
-  queue(kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string): Promise<'sent' | 'posted' | 'queued'>;
+  queue(kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string, apart?: () => boolean): Promise<'sent' | 'posted' | 'queued'>;
   /**
    * 1.1: as queue, with the office's answer (when it was sent) for the screen to read, and `blob`: a photo kept beside
    * the change in the outbox (an expense's receipt), sent with it.
    */
-  queueFor(kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string, blob?: string): Promise<{ result: 'sent' | 'posted' | 'queued'; answer: unknown }>;
+  queueFor(kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string, blob?: string, apart?: () => boolean): Promise<{ result: 'sent' | 'posted' | 'queued'; answer: unknown }>;
   sendOutbox(): void;
   retryOutbox(id: string): Promise<void>;
   deleteOutbox(id: string): Promise<void>;

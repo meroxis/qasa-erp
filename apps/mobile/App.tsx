@@ -366,7 +366,7 @@ function Main() {
   const ctx: AppCtx | null = useMemo(() => {
     if (!api || !there) return null;
     /** A change for the office: kept (encrypted) before the first try, then sent with its own key; see AppCtx.queueFor. */
-    const queueFor = async (kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string, blob?: string) => {
+    const queueFor = async (kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string, blob?: string, apart?: () => boolean) => {
       // kept before the first try: nothing is lost if the answer never comes. Whose it is, is as this screen knew it
       const item = await outbox.add(kind, body, summary, target, blob, owner);
       const last: { e: unknown; b?: unknown } = { e: null };
@@ -378,14 +378,14 @@ function Main() {
       const outcome = await outbox.sendOne(item.id, sender(last));
       if (outcome === 'sent') return { result: (kind === 'receipt' || kind === 'expense') && receiptPosted(last.b) ? 'posted' as const : 'sent' as const, answer: last.b };
       if (outcome === 'wait') return { result: 'queued' as const, answer: null };
-      // refused at once, on the screen that made it: shown there, not kept
-      await outbox.remove(item.id);
+      // refused at once, on the screen that made it: shown there, not kept (unless that screen holds the next one by now)
+      if (!apart?.()) await outbox.remove(item.id);
       throw last.e instanceof OfficeError ? last.e : new OfficeError(400, outcome.refused, null);
     };
     return {
       api, state, via, detail, company: companyName(lang, me?.companyNames, office?.company), me, can, outbox: mine, others,
-      async queue(kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string) {
-        return (await queueFor(kind, body, summary, target)).result;
+      async queue(kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string, apart?: () => boolean) {
+        return (await queueFor(kind, body, summary, target, undefined, apart)).result;
       },
       queueFor,
       sendOutbox: () => { link?.resume(); if (known) replay(); },
@@ -415,8 +415,11 @@ function Main() {
     version: VERSION
   };
 
+  const held = useRef({ sale, transfer, transferWarehouses });
+  useEffect(() => { held.current = { sale, transfer, transferWarehouses }; });
   const lists: Lists = {
     ...sale,
+    now: () => held.current,
     setCart: (lines) => setSale((now) => ({ ...now, cart: typeof lines === 'function' ? lines(now.cart) : lines })),
     setCustomer: (customer) => setSale((now) => ({ ...now, customer })),
     setSaleAs: (saleAs) => setSale((now) => ({ ...now, saleAs })),

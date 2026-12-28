@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Keyboard, View } from 'react-native';
 import { today, type Currency, type Party, type Statement } from '../api';
 import { readAmount, receiptBody } from '../documents';
@@ -184,6 +184,8 @@ export function CollectScreen({ id }: { id: string }) {
   const { busy, sending } = useSending();
   const [message, setMessage] = useNotice();
   const minor = readAmount(amount, currency);
+  const typed = useRef(amount);
+  useEffect(() => { typed.current = amount; }, [amount]);
   const back = () => nav({ type: 'back' });
   if (load.loading) return <Screen title={t('collectTitle')} onBack={back}><Skeleton rows={3} /></Screen>;
   // (an error with the customer here is the debt that couldn't be read again: the form stays, and what was said of the receipt)
@@ -195,21 +197,24 @@ export function CollectScreen({ id }: { id: string }) {
     if (!customer.accountCode) { setMessage({ kind: 'bad', text: t('noAccount') }); return; }
     setMessage(null);
     Keyboard.dismiss();
+    // (the next one begun meanwhile stays)
+    const cleared = () => { setAmount(unlessChosen(amount, '')); setNote(unlessChosen(note, '')); };
+    // refused after the next amount was typed: this one waits apart, and isn't written over
+    let kept = false;
     try {
       const body = receiptBody({
         customer: { id: customer.id, name: customer.name, accountCode: customer.accountCode }, amount: minor, currency,
         rateX100, cashAccount: cash, date: today(),
         description: t('receiptDescription', { c: customer.name }), note
       });
-      const result = await queue('receipt', body, { title: customer.name, amount: minor, currency });
-      // (the next one begun meanwhile stays)
-      setAmount(unlessChosen(amount, ''));
-      setNote(unlessChosen(note, ''));
+      const result = await queue('receipt', body, { title: customer.name, amount: minor, currency }, undefined, () => (kept = typed.current !== amount));
+      cleared();
       // what is owed now, once the office has the receipt
       if (result !== 'queued') load.reload();
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : result === 'posted' ? t('collectPosted') : t('collectSent') });
     } catch (e) {
-      setMessage({ kind: 'bad', text: explain(e) });
+      if (kept) cleared();
+      setMessage({ kind: 'bad', text: kept ? t('refusedApart', { w: money(minor, currency, lang), r: explain(e) }) : explain(e) });
     }
   });
 

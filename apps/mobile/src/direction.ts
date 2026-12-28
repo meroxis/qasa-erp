@@ -30,6 +30,15 @@ const isGroups = (text: string) => sideOf(text) === null && GROUPS.test(text.rep
 /** The digits ٠–٩ count as letters written from the right: a mark before each space holds their groups in order. */
 const steady = (text: string) => (isGroups(text) ? text.replace(/([\u0660-\u0669])(?=\s)/g, '$1\u200E') : text);
 
+/**
+ * A phone number (or another long one that begins with a nought) in the middle of Arabic words: its groups would go the
+ * other way round behind them. Numbers that only stand beside each other ("330 24") stay in the order they are read.
+ */
+const PHONE = /(^|[^\d\u0660-\u0669\u06F0-\u06F9.,])([+0\u0660\u06F0][\d\u0660-\u0669\u06F0-\u06F9]{2,}(?:[ \u00A0-][\d\u0660-\u0669\u06F0-\u06F9]{2,})+)/g;
+const withPhones = (text: string) => (RIGHT.test(text)
+  ? text.replace(PHONE, (all, before: string, number: string) => (number.replace(/[ \u00A0+-]/g, '').length < 7 ? all : `${before}\u2066${steady(number)}\u2069`))
+  : text);
+
 /** "Main → Shop" as the app's language reads it: an arrow isn't turned round by the text it stands in, whatever the names are in. */
 export const fromTo = (from: string, to: string, rtl: boolean): string => (rtl ? `\u2067${from} ← ${to}\u2069` : `\u2066${from} → ${to}\u2069`);
 
@@ -40,7 +49,7 @@ export function directed(text: string, rtl: boolean): string {
   const alone = (part: string) => `${rtl ? '\u2066' : '\u2067'}${part}\u2069`;
   const lines = text.split('\n');
   return lines.map((written) => {
-    const parts = written.split(BETWEEN).map(steady);
+    const parts = written.split(BETWEEN).map((part) => withPhones(steady(part)));
     const line = parts.join(BETWEEN);
     if (parts.length > 1) {
       // (a part of nothing but digits reads from the left in every language; one of both scripts from the right in an app

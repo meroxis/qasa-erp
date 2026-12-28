@@ -3,7 +3,7 @@ import { today } from '../api';
 import { cartCurrency, lineAmount, linesIn, orderBody, paymentReady, saleBody, total, type Payment } from '../documents';
 import { withItem } from '../explain';
 import { money, nameIn, onePhone } from '../i18n';
-import { NEW_SALE, useLists } from '../lists';
+import { NEW_SALE, nextBegun, useLists } from '../lists';
 import { lastTerms, sellingTerms } from '../own-safe';
 import { space } from '../theme';
 import { Banner, Button, Card, Chip, EmptyState, Group, IconButton, ListItem, Screen, Section, Segmented, Stepper, Txt, useApp, useLook, useNotice } from '../ui';
@@ -46,19 +46,25 @@ export function CartScreen() {
     const notes = t('phoneNote');
     const items = lines.map((l) => names(l.item));
     const { saleAs } = lists;
+    // refused after the next sale was begun: this one waits apart, with its customer, and never becomes one with that one
+    const sent = { cart: lists.cart, customer, saleAs };
+    let kept = false;
+    const apart = () => (kept = nextBegun(lists.now().sale, sent));
     const summary = { title: customer?.name ?? t('walkIn'), amount: sum, currency, lines: lines.length, items };
     try {
       const { cash, rateX100 } = terms.data ?? lastTerms();
       const result = mode === 'order'
-        ? await queue('order', orderBody({ lines, currency, date, customer: customer!, notes, names }), summary)
+        ? await queue('order', orderBody({ lines, currency, date, customer: customer!, notes, names }), summary, undefined, apart)
         : await queue('sale', saleBody({
           lines, currency, date, warehouseId: lists.warehouseId!, customer, payment, notes,
           cashAccount: cash, rateX100
-        }), summary);
+        }), summary, undefined, apart);
       lists.saleGone({ cart: lines, customer, saleAs });
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : mode === 'order' ? t('orderSent') : t('draftSent') });
     } catch (e) {
-      setMessage({ kind: 'bad', text: withItem(explain(e), e, items) });
+      const why = withItem(explain(e), e, items);
+      if (kept) lists.saleGone({ cart: lines, customer, saleAs });
+      setMessage({ kind: 'bad', text: kept ? t('refusedApart', { w: summary.title, r: why }) : why });
     }
   });
 

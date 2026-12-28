@@ -26,6 +26,7 @@ const now = vi.hoisted(() => ({
 }));
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
+  useEffect: () => {}, useRef: (v: unknown) => ({ current: v }),
   useState: (first: unknown) => {
     const i = now.cursor++;
     if (!(i in now.states)) now.states[i] = typeof first === 'function' ? (first as () => unknown)() : first;
