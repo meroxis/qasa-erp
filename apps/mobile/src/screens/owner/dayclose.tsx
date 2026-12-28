@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { today, type Money } from '../../api';
 import { dateText, money } from '../../i18n';
-import { askMine, drawerTone, METHOD_KEY, stepDay, yesterdayOf } from '../../owner/dayclose';
+import { askMine, blindShifts, drawerTone, METHOD_KEY, stepDay, yesterdayOf } from '../../owner/dayclose';
 import { space } from '../../theme';
 import { Banner, Card, Chip, EmptyState, ErrorState, Group, IconButton, ListItem, Screen, Section, Skeleton, Txt, useApp, useLook } from '../../ui';
 import { useLoad } from '../../use-load';
@@ -20,6 +20,7 @@ export function DayCloseScreen() {
   const mine = askMine(me);
   const load = useLoad(() => api.dayClose(date, mine), [date, mine]);
   const c = load.data;
+  const blind = blindShifts(c?.registers ?? []);
   const both = (m: Money) => [m.IQD || !m.USD ? money(m.IQD, 'IQD', lang) : null, m.USD ? money(m.USD, 'USD', lang) : null].filter(Boolean).join(' · ');
   const yesterday = yesterdayOf(day);
   return (
@@ -39,10 +40,11 @@ export function DayCloseScreen() {
         : load.error || !c ? <ErrorState text={explain(load.error)} onRetry={load.reload} />
         : (
           <>
+            {blind !== 'none' && <Banner kind="info" text={t('dayBlind')} />}
             <Card>
               <Txt v="caption" tone="ink2">{t('dayNet')}</Txt>
-              <Txt v="numberLarge">{money(c.sales.net, 'IQD', lang)}</Txt>
-              <Txt v="caption" tone="ink3">{[t('invoicesN', { n: c.sales.invoices }), c.sales.returns ? t('dayReturns', { a: money(c.sales.returns, 'IQD', lang) }) : null].filter(Boolean).join(' · ')}</Txt>
+              <Txt v="numberLarge">{blind === 'all' ? '—' : money(c.sales.net, 'IQD', lang)}</Txt>
+              {blind !== 'all' && <Txt v="caption" tone="ink3">{[t('invoicesN', { n: c.sales.invoices }), c.sales.returns ? t('dayReturns', { a: money(c.sales.returns, 'IQD', lang) }) : null].filter(Boolean).join(' · ')}</Txt>}
             </Card>
             {c.methods.length > 0 && (
               <Section title={t('dayByMethod')}>
@@ -60,10 +62,10 @@ export function DayCloseScreen() {
                       <View key={r.shiftId} style={{ padding: space.l, gap: 4 }} accessible>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.m }}>
                           <Txt v="bodyStrong" style={{ flex: 1 }}>{r.register}</Txt>
-                          <Txt v="number">{both(r.sales)}</Txt>
+                          <Txt v="number">{r.blind ? '—' : both(r.sales)}</Txt>
                         </View>
                         <Txt v="caption" tone="ink3">{[t('dayOpenedBy', { u: r.openedBy }), r.status === 'open' ? t('dayStillOpen') : null].filter(Boolean).join(' · ')}</Txt>
-                        <Txt v="caption" tone="ink2">{[`${t('dayExpected')}: ${both(r.expected)}`, r.counted ? `${t('dayCounted')}: ${both(r.counted)}` : null].filter(Boolean).join(' · ')}</Txt>
+                        <Txt v="caption" tone="ink2">{[`${t('dayExpected')}: ${r.blind ? '—' : both(r.expected)}`, r.counted ? `${t('dayCounted')}: ${both(r.counted)}` : null].filter(Boolean).join(' · ')}</Txt>
                         {tone && r.difference ? <Txt v="caption" tone={tone.tone}>{tone.key === 'dayMatches' ? t('dayMatches') : `${t(tone.key)}: ${both({ IQD: Math.abs(r.difference.IQD), USD: Math.abs(r.difference.USD) })}`}</Txt> : null}
                       </View>
                     );
@@ -76,7 +78,7 @@ export function DayCloseScreen() {
               {c.flow ? <ListItem title={t('dayMoneyIn')} value={money(c.flow.in, 'IQD', lang)} valueTone="ok" /> : null}
               {c.flow ? <ListItem title={t('dayMoneyOut')} value={money(c.flow.out, 'IQD', lang)} /> : null}
               <ListItem title={t('dayDebtsCollected')} value={money(c.debts.collected, 'IQD', lang)} valueTone="ok" />
-              <ListItem title={t('dayDebtsNew')} value={money(c.debts.added, 'IQD', lang)} valueTone={c.debts.added ? 'bad' : 'ink'} />
+              <ListItem title={t('dayDebtsNew')} value={blind === 'all' ? '—' : money(c.debts.added, 'IQD', lang)} valueTone={c.debts.added ? 'bad' : 'ink'} />
             </Group>
             {c.lowStock.count > 0 && <Card><Txt tone="warn">{t('dayLowStock', { n: c.lowStock.count })}</Txt></Card>}
           </>

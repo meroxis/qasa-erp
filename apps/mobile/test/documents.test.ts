@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../src/api';
 import {
-  addLine, cartCurrency, countListBody, countSessionBody, lineAmount, linesIn, orderBody, paymentReady, readAmount, readQty, receiptBody, receiptPosted, saleBody, setCount, total
+  addLine, cartCurrency, countListBody, countSessionBody, lineAmount, linesIn, orderBody, paymentReady, readAmount, readQty, receiptBody, receiptPosted, saleBody, setCount, total, leftAfter
 } from '../src/documents';
 
 const item = (id: string, salePrice: number, saleCurrency: 'IQD' | 'USD' = 'IQD'): Item => ({
@@ -79,5 +79,15 @@ describe('what the phone sends the office', () => {
     const lines = [{ item: item('a', 1), qty: 12.5 }];
     expect(countSessionBody(lines)).toEqual({ counts: [{ itemId: 'a', countedMilli: 12_500 }] });
     expect(countListBody('w1', lines, (i) => i.name.ku)).toEqual({ warehouseId: 'w1', lines: [{ itemId: 'a', code: 'A', name: 'کێبڵ', qty: 12.5 }] });
+  });
+});
+
+describe('a list once it has gone', () => {
+  it('keeps what was added while it was on its way, another of the same item too', () => {
+    const line = (id: string, qty: number) => ({ item: { id } as Item, qty });
+    expect(leftAfter([line('b', 1), line('a', 2)], [line('a', 2)])).toEqual([line('b', 1)]);
+    expect(leftAfter([line('a', 3.25)], [line('a', 2)])).toEqual([line('a', 1.25)]);
+    expect(leftAfter([line('a', 1)], [line('a', 2)])).toEqual([]);
+    expect(leftAfter([], [line('a', 2)])).toEqual([]);
   });
 });

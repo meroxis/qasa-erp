@@ -5,12 +5,17 @@ import { readQty } from '../../documents';
 import { nameIn, qty } from '../../i18n';
 import { useLists } from '../../lists';
 import type { Purpose } from '../../nav';
+import { recall, remember } from '../../office-cache';
 import { space } from '../../theme';
 import { Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Skeleton, Stepper, Txt, useApp, useLook } from '../../ui';
 import { useLoad } from '../../use-load';
-import type { BarcodeHit, OrderDetail } from '../../staff/api';
-import { addStockLine, arrivalProblem, moreThanThere, scannedQtyMilli, setStockLine, transferBody, transferProblem, type StockLine } from '../../staff/stock';
+import { useSending } from '../../use-sending';
+import type { BarcodeHit, Destination, OrderDetail } from '../../staff/api';
+import { addStockLine, arrivalProblem, moreThanThere, scannedQtyMilli, setStockLine, stockLeftAfter, transferBody, transferProblem, type StockLine } from '../../staff/stock';
 import { confirm } from '../items';
+
+/** Where a transfer may go, as read last: it can still be recorded when the link drops (office-cache.ts). */
+const DESTINATIONS = 'transfer.destinations';
 
 /**
  * Moving stock between warehouses by scanning: from and to (two active warehouses), the items with their quantities,
@@ -22,14 +27,21 @@ import { confirm } from '../items';
 
 export function TransferScreen() {
   const { t, lang } = useLook();
-  const { nav, go, queueFor, explain } = useApp();
+  const { api, nav, go, queueFor, explain } = useApp();
   const lists = useLists();
-  const [busy, setBusy] = useState(false);
+  const { busy, sending } = useSending('transfer');
   const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn' | 'info'; text: string } | null>(null);
   const warehouses = lists.warehouses;
+  // someone limited to a branch sends from their own warehouses to any of the company's (an older office: their own only)
+  const load = useLoad<Destination[] | null>(async () => {
+    const read = await api.transferDestinations().catch(() => recall<Destination[]>(DESTINATIONS));
+    if (read) remember(DESTINATIONS, read);
+    return read;
+  }, []);
+  const places: readonly Destination[] = load.data ?? warehouses;
   const from = lists.transferWarehouses.from ?? warehouses[0]?.id ?? null;
-  const to = lists.transferWarehouses.to ?? warehouses.find((w) => w.id !== from)?.id ?? null;
-  const name = (id: string | null) => nameIn(lang, warehouses.find((w) => w.id === id)?.name);
+  const to = lists.transferWarehouses.to ?? (warehouses.find((w) => w.id !== from) ?? places.find((w) => w.id !== from))?.id ?? null;
+  const name = (id: string | null) => nameIn(lang, [...warehouses, ...places].find((w) => w.id === id)?.name);
   const setWarehouses = (f: string | null, tt: string | null) => lists.setTransferWarehouses({ from: f, to: tt });
   const problem = transferProblem({ from: from ?? '', to: to ?? '', lines: lists.transfer });
 
@@ -48,17 +60,17 @@ export function TransferScreen() {
     }
   }
 
-  async function send() {
+  const send = () => sending(async () => {
     if (problem || !from || !to) return;
     const sure = await confirm(t('mvTitle'), t('mvConfirm', { n: lists.transfer.length, f: name(from), t: name(to) }), t('mvSend'), t('cancel'));
     if (!sure) return;
-    setBusy(true);
     setMessage(null);
+    const lines = lists.transfer;
     try {
-      const body = transferBody({ date: today(), from, to, notes: t('phoneNote'), lines: lists.transfer });
+      const body = transferBody({ date: today(), from, to, notes: t('phoneNote'), lines });
       const title = `${name(from)} → ${name(to)}`;
-      const { result, answer } = await queueFor('transfer', body, { title, lines: lists.transfer.length });
-      lists.setTransfer([]);
+      const { result, answer } = await queueFor('transfer', body, { title, lines: lines.length });
+      lists.setTransfer((now) => stockLeftAfter(now, lines));
       const draftId = (answer as { id?: unknown } | null)?.id;
       if (result === 'queued' || typeof draftId !== 'string') {
         setMessage({ kind: 'info', text: `${t('queuedOne')} ${t('mvQueuedNote')}` });
@@ -68,13 +80,13 @@ export function TransferScreen() {
       await post(draftId, title);
     } catch (e) {
       setMessage({ kind: 'bad', text: explain(e) });
-    } finally {
-      setBusy(false);
     }
-  }
+  });
 
   const back = () => nav({ type: 'back' });
-  if (warehouses.length < 2) return <Screen title={t('mvTitle')} onBack={back}><EmptyState icon="truck" title={t('mvNeedsTwo')} /></Screen>;
+  if (!from || !places.some((w) => w.id !== from)) {
+    return <Screen title={t('mvTitle')} onBack={back}>{from && load.loading ? <Skeleton rows={3} /> : <EmptyState icon="truck" title={t('mvNeedsTwo')} />}</Screen>;
+  }
   return (
     <Screen title={t('mvTitle')} onBack={back}
       footer={lists.transfer.length ? <Button icon="truck" label={t('mvSend')} onPress={() => void send()} busy={busy} disabled={!!problem} /> : undefined}>
@@ -85,7 +97,7 @@ export function TransferScreen() {
       </Section>
       <Section title={t('mvTo')}>
         <View accessibilityRole="radiogroup" accessibilityLabel={t('mvTo')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
-          {warehouses.filter((w) => w.id !== from).map((w) => <Chip key={w.id} label={nameIn(lang, w.name)} on={w.id === to} onPress={() => setWarehouses(from, w.id)} />)}
+          {places.filter((w) => w.id !== from).map((w) => <Chip key={w.id} label={nameIn(lang, w.name)} on={w.id === to} onPress={() => setWarehouses(from, w.id)} />)}
         </View>
       </Section>
       {problem === 'same_warehouse' && lists.transfer.length > 0 && <Banner kind="warn" text={t('errSameWarehouse')} />}

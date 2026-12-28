@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import { today, type Settings } from '../api';
-import { cartCurrency, lineAmount, linesIn, orderBody, paymentReady, saleBody, total, type Payment } from '../documents';
+import { today } from '../api';
+import { cartCurrency, leftAfter, lineAmount, linesIn, orderBody, paymentReady, saleBody, total, type Payment } from '../documents';
 import { money, nameIn } from '../i18n';
 import { useLists } from '../lists';
+import { lastSafe, sellingTerms } from '../own-safe';
 import { space } from '../theme';
 import { Banner, Button, Card, Chip, EmptyState, Group, IconButton, ListItem, Screen, Section, Segmented, Stepper, Txt, useApp, useLook } from '../ui';
 import { useLoad } from '../use-load';
+import { useSending } from '../use-sending';
 
 /**
  * The sale being made: its lines with their quantities, the customer (or a walk-in customer paying cash), the
@@ -16,12 +18,13 @@ import { useLoad } from '../use-load';
  */
 export function CartScreen() {
   const { t, lang } = useLook();
-  const { api, go, queue, explain, can } = useApp();
+  const { api, go, queue, explain, me, can } = useApp();
   const lists = useLists();
-  const settings = useLoad<Settings | null>(() => api.settings().catch(() => null), []);
+  const limited = me?.user?.branchLimited === true;
+  const terms = useLoad(() => sellingTerms(api, limited, can('figures')), [limited]);
   const [mode, setMode] = useState<'sale' | 'order'>(can('sale') ? 'sale' : 'order');
   const [payment, setPayment] = useState<Payment>('cash');
-  const [busy, setBusy] = useState(false);
+  const { busy, sending } = useSending('cart');
   const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn'; text: string } | null>(null);
   const currency = cartCurrency(lists.cart);
   const lines = linesIn(lists.cart, currency);
@@ -30,12 +33,11 @@ export function CartScreen() {
   const customer = lists.customer;
   const names = (i: { name: { ar: string; en: string; ku: string } }) => nameIn(lang, i.name);
 
-  async function send() {
+  const send = () => sending(async () => {
     if (!lines.length) return;
     if (mode === 'order' && !customer) { setMessage({ kind: 'warn', text: t('orderNeedsCustomer') }); return; }
     if (mode === 'sale' && !lists.warehouseId) return;
     if (mode === 'sale' && !paymentReady(payment, customer)) { setMessage({ kind: 'warn', text: t('creditNeedsCustomer') }); return; }
-    setBusy(true);
     setMessage(null);
     const date = today();
     const notes = t('phoneNote');
@@ -45,18 +47,16 @@ export function CartScreen() {
         ? await queue('order', orderBody({ lines, currency, date, customer: customer!, notes, names }), summary)
         : await queue('sale', saleBody({
           lines, currency, date, warehouseId: lists.warehouseId!, customer, payment, notes,
-          cashAccount: settings.data?.postingAccounts.cash ?? '1811', rateX100: settings.data?.defaultRateX100 ?? 142_000
+          cashAccount: terms.data?.cash ?? lastSafe(), rateX100: terms.data?.settings?.defaultRateX100 ?? 142_000
         }), summary);
-      lists.setCart(lists.cart.filter((l) => !lines.includes(l)));
+      lists.setCart((now) => leftAfter(now, lines));
       lists.setCustomer(null);
       setPayment('cash');
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : mode === 'order' ? t('orderSent') : t('draftSent') });
     } catch (e) {
       setMessage({ kind: 'bad', text: explain(e) });
-    } finally {
-      setBusy(false);
     }
-  }
+  });
 
   const modes = [...(can('sale') ? [{ value: 'sale' as const, label: t('modeSale') }] : []), ...(can('order') ? [{ value: 'order' as const, label: t('modeOrder') }] : [])];
   return (

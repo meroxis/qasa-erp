@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { dateText, KEYS, LANGS, ltr, money, parseNumber, privacyUrl, qty, translate, type Lang } from '../src/i18n';
+import { companyName, dateText, KEYS, LANGS, ltr, money, parseNumber, privacyUrl, qty, translate, type Lang } from '../src/i18n';
 import { contrast, PALETTES, type Palette } from '../src/theme';
 
 const root = join(__dirname, '..');
@@ -22,6 +22,35 @@ describe('colours', () => {
   it('measures contrast as WCAG does', () => {
     expect(contrast('#000000', '#FFFFFF')).toBeCloseTo(21, 5);
     expect(contrast('#777777', '#FFFFFF')).toBeCloseTo(4.48, 2);
+  });
+});
+
+describe('the reading side', () => {
+  const sources = ['App.tsx', ...readdirSync(join(root, 'src'), { recursive: true }).map((f) => join('src', String(f))).filter((f) => f.endsWith('.tsx'))];
+
+  // in a screen drawn right to left React Native turns a text's 'left' and 'right' over (1.3: every Arabic and Kurdish
+  // text stood on the left, away from its icon); a text field takes them as they are
+  it('is said as start and end on every text; only a text field names a side', () => {
+    const sides = sources.flatMap((f) => [...readFileSync(join(root, f), 'utf8').matchAll(/textAlign: ([^,}\r\n]+)/g)].map((m) => ({ f, value: m[1]!.trim() })));
+    expect(sides.filter((s) => !["'start'", "'end'", "'center'"].includes(s.value))).toEqual([{ f: join('src', 'ui.tsx'), value: "rtl ? 'right' : 'left'" }]);
+    const ui = readFileSync(join(root, 'src/ui.tsx'), 'utf8');
+    expect(ui).toMatch(/startAlign = \(rtl: boolean\): TextStyle => \(\{ textAlign: 'start'/);
+    const field = ui.slice(ui.indexOf('export function Field('), ui.indexOf('/** Two to four choices'));
+    expect(field).toContain("textAlign: rtl ? 'right' : 'left'");
+  });
+});
+
+describe('the company\'s name', () => {
+  const names = { ar: 'شركة النخلة', en: 'Palm Company', ku: 'کۆمپانیای دارخورما' };
+  it('is the one of the app\'s language, from an office that sends the three', () => {
+    for (const lang of LANGS) expect(companyName(lang, names, 'شركة النخلة')).toBe(names[lang]);
+    expect(companyName('en', { ar: 'شركة النخلة', en: '', ku: '' }, 'x')).toBe('شركة النخلة');
+  });
+  it('is the one given when paired, from an older office or before the first answer', () => {
+    expect(companyName('en', undefined, 'شركة النخلة')).toBe('شركة النخلة');
+    expect(companyName('en', { ar: '', en: '', ku: '' }, 'شركة النخلة')).toBe('شركة النخلة');
+    expect(companyName('en', undefined, undefined)).toBe('');
+    expect(readFileSync(join(root, 'App.tsx'), 'utf8')).toContain('company: companyName(lang, me?.companyNames, office?.company)');
   });
 });
 

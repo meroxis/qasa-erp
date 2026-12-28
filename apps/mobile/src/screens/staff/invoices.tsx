@@ -2,7 +2,7 @@ import { View } from 'react-native';
 import { today } from '../../api';
 import { dateText, money, nameIn, qty } from '../../i18n';
 import { space } from '../../theme';
-import { Button, Card, EmptyState, ErrorState, Group, ListItem, Screen, Section, Skeleton, Txt, useApp, useLook } from '../../ui';
+import { Banner, Button, Card, EmptyState, ErrorState, Group, ListItem, Screen, Section, Skeleton, Txt, useApp, useLook } from '../../ui';
 import { useLoad } from '../../use-load';
 import { daysBefore } from '../../staff/expense';
 
@@ -23,11 +23,13 @@ export function InvoicesScreen({ partyId }: { partyId: string }) {
   const { customer, invoices } = load.data;
   return (
     <Screen title={t('shrInvoices')} subtitle={customer.name} onBack={back} onRefresh={load.reload} refreshing={load.refreshing}>
+      {/* someone who closes blind gets the list without its totals: a dash in each, and why (an invoice opened has its own) */}
+      {invoices.some((i) => i.blind) && <Banner kind="info" text={t('shrBlind')} />}
       {!invoices.length ? <EmptyState icon="doc" title={t('shrNoInvoices')} /> : (
         <Group>
           {invoices.map((i) => (
             <ListItem key={i.id} icon="doc" title={i.number ?? '—'} subtitle={`${dateText(i.date)} · ${t(i.payment === 'credit' ? 'payCredit' : 'payCash')}`}
-              value={money(i.total, i.currency, lang)} onPress={() => go({ name: 'invoice', id: i.id })} />
+              value={i.blind ? '—' : money(i.total, i.currency, lang)} onPress={() => go({ name: 'invoice', id: i.id })} />
           ))}
         </Group>
       )}

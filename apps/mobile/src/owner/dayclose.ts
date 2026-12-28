@@ -1,7 +1,7 @@
 import type { Money } from '../api';
 import type { Key } from '../i18n';
 import { lockRequired, type Me } from '../roles';
-import type { DayMethod } from './api';
+import type { DayMethod, DayRegister } from './api';
 
 /**
  * The end-of-day close on the phone (phone app 1.1), read only. A phone that keeps no PIN asks for its user's own part
@@ -25,6 +25,15 @@ export const yesterdayOf = (today: string) => stepDay(today, -1, today);
 export const METHOD_KEY: Record<DayMethod, Key> = {
   cash: 'payCash', bank: 'dayMBank', card: 'dayMCard', fib: 'dayMFib', zaincash: 'dayMZainCash', qi: 'dayMQi', credit: 'payCredit', loyalty: 'dayMLoyalty'
 };
+
+/**
+ * Whose figures the office left out because their cashier closes blind (an open shift's sales, new debts and expected
+ * cash arrive as zeros): 'some' of the registers, or 'all', and then none of the day's sales is known.
+ */
+export function blindShifts(registers: readonly Pick<DayRegister, 'blind'>[]): 'none' | 'some' | 'all' {
+  if (!registers.some((r) => r.blind)) return 'none';
+  return registers.every((r) => r.blind) ? 'all' : 'some';
+}
 
 /** A closed drawer counted against what was expected (counted − expected): short, over, or matching. null: not counted yet. */
 export function drawerTone(difference: Money | null): { key: 'dayShort' | 'dayOver' | 'dayMatches'; tone: 'bad' | 'warn' | 'ok' } | null {

@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { today, type Currency, type Party, type Settings, type Statement } from '../api';
+import { today, type Currency, type Party, type Statement } from '../api';
 import { readAmount, receiptBody } from '../documents';
 import { dateText, money } from '../i18n';
 import { useLists } from '../lists';
+import { sellingTerms } from '../own-safe';
 import { space } from '../theme';
 import {
   Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook
 } from '../ui';
 import { useLoad } from '../use-load';
+import { useSending } from '../use-sending';
 
 /** What a customer owes, in words and money: "Owes 250,000 د.ع", "Owes nothing", "In credit 5,000 د.ع". */
 function balanceText(t: ReturnType<typeof useLook>['t'], lang: ReturnType<typeof useLook>['lang'], balance: number | undefined): { text: string; tone: 'ink' | 'bad' | 'ok' | 'ink3' } {
@@ -167,31 +169,31 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 
 export function CollectScreen({ id }: { id: string }) {
   const { t, lang } = useLook();
-  const { api, nav, queue, explain } = useApp();
+  const { api, nav, queue, explain, me, can } = useApp();
+  const limited = me?.user?.branchLimited === true;
   const load = useLoad(async () => {
-    const [customer, settings] = await Promise.all([api.customer(id), api.settings().catch((): Settings | null => null)]);
-    return { customer, settings };
-  }, [id]);
+    const [customer, terms] = await Promise.all([api.customer(id), sellingTerms(api, limited, can('figures'))]);
+    return { customer, ...terms };
+  }, [id, limited]);
   const [currency, setCurrency] = useState<Currency>('IQD');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, sending } = useSending();
   const [message, setMessage] = useState<{ kind: 'ok' | 'bad'; text: string } | null>(null);
   const minor = readAmount(amount, currency);
   const back = () => nav({ type: 'back' });
   if (load.loading) return <Screen title={t('collectTitle')} onBack={back}><Skeleton rows={3} /></Screen>;
   if (load.error || !load.data) return <Screen title={t('collectTitle')} onBack={back}><ErrorState text={explain(load.error)} onRetry={load.reload} /></Screen>;
-  const { customer, settings } = load.data;
+  const { customer, settings, cash } = load.data;
 
-  async function send() {
+  const send = () => sending(async () => {
     if (minor === null) return;
     if (!customer.accountCode) { setMessage({ kind: 'bad', text: t('noAccount') }); return; }
-    setBusy(true);
     setMessage(null);
     try {
       const body = receiptBody({
         customer: { id: customer.id, name: customer.name, accountCode: customer.accountCode }, amount: minor, currency,
-        rateX100: settings?.defaultRateX100 ?? 142_000, cashAccount: settings?.postingAccounts.cash ?? '1811', date: today(),
+        rateX100: settings?.defaultRateX100 ?? 142_000, cashAccount: cash, date: today(),
         description: t('receiptDescription', { c: customer.name }), note
       });
       const result = await queue('receipt', body, { title: customer.name, amount: minor, currency });
@@ -200,10 +202,8 @@ export function CollectScreen({ id }: { id: string }) {
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : result === 'posted' ? t('collectPosted') : t('collectSent') });
     } catch (e) {
       setMessage({ kind: 'bad', text: explain(e) });
-    } finally {
-      setBusy(false);
     }
-  }
+  });
 
   const b = balanceText(t, lang, customer.balance);
   return (

@@ -10,6 +10,7 @@ import { PHOTOS_MAX } from '../../outbox';
 import { radius, space } from '../../theme';
 import { Banner, Button, Chip, ErrorState, Field, IconButton, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook } from '../../ui';
 import { useLoad } from '../../use-load';
+import { useSending } from '../../use-sending';
 import type { MoneyAccount } from '../../staff/api';
 import {
   CATEGORY_TEXT, DAYS_BACK, daysBefore, EXPENSE_CATEGORIES, expenseBody, expenseOutcome, NOTE_MAX, OUTCOME_TEXT, PHOTO_STEPS, photoFits, resizeFor,
@@ -54,7 +55,7 @@ export function ExpenseScreen() {
   const [note, setNote] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [shooting, setShooting] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, sending } = useSending();
   const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn' | 'info'; text: string } | null>(null);
   const minor = readAmount(amount, currency);
   const day = daysBefore(today(), back);
@@ -83,11 +84,10 @@ export function ExpenseScreen() {
     }
   }
 
-  async function save(data: { accounts: MoneyAccount[]; cash: string | null }) {
+  const save = (data: { accounts: MoneyAccount[]; cash: string | null }) => sending(async () => {
     const from = cash ?? defaultCash(data);
     if (!category || minor === null || !from) return;
     if (photo && photos >= PHOTOS_MAX) { setMessage({ kind: 'warn', text: t('expTooManyPhotos', { n: photos }) }); return; }
-    setBusy(true);
     setMessage(null);
     try {
       const body = expenseBody({ category, amount: minor, currency, cashAccountCode: from, date: day, note, lang });
@@ -102,10 +102,8 @@ export function ExpenseScreen() {
       setCategory(null);
     } catch (e) {
       setMessage({ kind: 'bad', text: e instanceof Error && e.message === 'outbox_photos_full' ? t('expTooManyPhotos', { n: photos }) : explain(e) });
-    } finally {
-      setBusy(false);
     }
-  }
+  });
 
   if (shooting) {
     return (

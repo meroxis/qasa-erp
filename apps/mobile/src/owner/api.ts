@@ -86,6 +86,8 @@ export type DayMethod = 'cash' | 'bank' | 'card' | 'fib' | 'zaincash' | 'qi' | '
 export interface DayRegister {
   shiftId: string; number: string; register: string; openedBy: string; status: 'open' | 'closed';
   sales: Money; count: number; expected: Money; counted: Money | null; difference: Money | null;
+  /** an open shift of a cashier who closes blind (an office of 2.0 on): its sales and expected cash are left out (zeros) */
+  blind?: true;
 }
 
 /** The end-of-day close (GET /api/brief/day-close): what the office sends this phone of it. */

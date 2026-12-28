@@ -4,7 +4,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { FONT_SOURCES } from '../fonts';
 import type { PdfFonts } from './pdf';
-import { shareExpired } from './share';
+import { inTime, PDF_LIMIT_MS, shareExpired } from './share';
 
 /**
  * The files the app leaves on the phone for a moment, and where they go: a receipt's photo from the camera, an item's
@@ -75,12 +75,13 @@ export function pdfFonts(): Promise<PdfFonts | null> {
 
 /**
  * Makes the PDF of `html` (A4) and hands it to Android's share sheet as `<ref>.pdf`. The previous PDF goes first; this
- * one stays until the next share, the next start, or SHARE_KEEP_MS after now.
+ * one stays until the next share, the next start, or SHARE_KEEP_MS after now. A PDF not made within PDF_LIMIT_MS is given
+ * up (PdfTooLate): one that comes later is deleted, never opened or shared.
  */
 export async function sharePdf(html: string, ref: string, dialogTitle: string): Promise<void> {
   emptyShareFolder();
   // A4 in points; the page's own print rules (pdf.ts) set its margins
-  const made = await Print.printToFileAsync({ html, width: 595, height: 842 });
+  const made = await inTime(Print.printToFileAsync({ html, width: 595, height: 842 }), PDF_LIMIT_MS, (late) => deleteTemporary(late.uri));
   const dir = shareDir();
   dir.create({ intermediates: true, idempotent: true });
   const target = new File(dir, `${ref}.pdf`);

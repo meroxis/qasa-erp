@@ -83,6 +83,11 @@ export const OWNER_T = {
     'Only the registers you opened yourself are shown here, with the sales and new debts of their shifts and the receipts you made.',
     'لێرە تەنها ئەو کاشێرانە دەردەکەون کە خۆت کردووتەتەوە، لەگەڵ فرۆشتن و قەرزە نوێیەکانی شەفتەکانیان و ئەو سەنەدانەی وەرگرتن کە خۆت دروستت کردوون.'
   ],
+  dayBlind: [
+    'الإغلاق أعمى: مبيعات الوردية المفتوحة وديونها الجديدة ونقدها المتوقع لا تظهر هنا حتى تُغلق.',
+    'Blind close: the sales, new debts and expected cash of the open shift are not shown here until it is closed.',
+    'داخستنی کوێر: فرۆشتن و قەرزە نوێیەکان و پارەی چاوەڕوانکراوی شەفتە کراوەکە لێرە دەرناکەون تا دادەخرێت.'
+  ],
   dayOpenedBy: ['فتحه {u}', 'Opened by {u}', 'کراوەتەوە لەلایەن {u}'],
   dayStillOpen: ['لا يزال مفتوحاً', 'Still open', 'هێشتا کراوەیە'],
   dayExpected: ['المتوقع', 'Expected', 'چاوەڕوانکراو'],

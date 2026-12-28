@@ -5,7 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { featuresOf, needsNewerOffice, BUSINESS_FEATURES, type Me } from '../src/roles';
 import { LANGS, translate } from '../src/i18n';
 import { OfficeError } from '../src/answers';
-import { addDish, dishesBody, forgetPicks, keepPicks, lineState, minutesSince, picksOf, putPicks, setDishCount, type DishDraft } from '../src/staff/waiter';
+import { LinkError } from '../src/link';
+import {
+  addDish, areaTitle, dishesBody, forgetPicks, keepPicks, lineState, minutesSince, notSent, picksOf, putPicks, putsUnderWay, setDishCount, stillShown, type DishDraft
+} from '../src/staff/waiter';
 
 // Phone app 1.3, a restaurant's waiter: the tables, a table's order, dishes sent to the kitchen and what is ready taken
 // to the table (an office of Qasa ERP 2.1 offers 'waiter' to restaurants only).
@@ -111,6 +114,36 @@ describe('dishes on their way to the office', () => {
     expect(o.added).toEqual(['kebab1', 'tea1']);
   });
 
+  it('counts them as not sent on the tables at once, and says when they are on their order', async () => {
+    const o = office();
+    expect(putsUnderWay()).toBeNull();
+    // nothing picked: nothing to wait for
+    await putPicks('t6', o.add, key);
+    expect(putsUnderWay()).toBeNull();
+    keepPicks('t6', { draft: [pick('kebab'), pick('tea')], sent: null });
+    expect(notSent({ id: 't6', unsent: 1 })).toBe(3);
+    let answer: () => void = () => {};
+    const left = putPicks('t6', async (d, k) => { await new Promise<void>((resolve) => { answer = resolve; }); await o.add(d, k); }, key);
+    // the table is left and the room is on the screen: it is read again after this
+    const ended = putsUnderWay();
+    expect(ended).not.toBeNull();
+    expect(notSent({ id: 't6', unsent: 1 })).toBe(3);
+    // asked again (the table opened again and sent): it waits for the same dishes, and never goes ahead of them
+    expect(putPicks('t6', o.add, key)).toBe(left);
+    answer();
+    await ended;
+    expect(o.added).toEqual(['kebab1', 'tea1']);
+    expect(notSent({ id: 't6', unsent: 3 })).toBe(3);
+    expect(putsUnderWay()).toBeNull();
+    // no link: still ended (never thrown), and the dishes still count as not sent
+    keepPicks('t6', { draft: [pick('tea')], sent: null });
+    const failed = putPicks('t6', async () => { throw new LinkError('closed'); }, key).catch(() => 'failed');
+    await putsUnderWay();
+    expect(await failed).toBe('failed');
+    expect(notSent({ id: 't6', unsent: 0 })).toBe(1);
+    forgetPicks();
+  });
+
   it('keeps picks in the app\'s memory only: never in a file or the outbox, and gone when the phone is unpaired', () => {
     keepPicks('t5', { draft: [pick('tea')], sent: { key: 'key-9', dishes: [pick('kebab')] } });
     forgetPicks();
@@ -122,7 +155,65 @@ describe('dishes on their way to the office', () => {
   });
 });
 
+describe('what the tables\' screens show', () => {
+  const order = { id: 'o', number: '4' };
+
+  it('keep the order that was read when the link drops or the office is in trouble; not when the office says no', () => {
+    expect(stillShown({ data: order, error: null })).toBe(order);
+    for (const error of [new LinkError('closed'), new LinkError('timeout'), new OfficeError(503, 'busy', null), new OfficeError(429, 'busy', null)]) expect(stillShown({ data: order, error }), String(error)).toBe(order);
+    for (const status of [403, 404]) expect(stillShown({ data: order, error: new OfficeError(status, 'no', null) }), String(status)).toBeUndefined();
+    // nothing read yet: the error with "Try again"
+    expect(stillShown({ data: undefined, error: new LinkError('closed') })).toBeUndefined();
+    const source = readFileSync(join(root, 'src/screens/staff/tables.tsx'), 'utf8');
+    expect(source).toContain('const data = stillShown(load);');
+    expect(source).toContain('const o = stillShown(load);');
+    expect(source).not.toMatch(/load\.error \|\|/);
+  });
+
+  it('say "Family section" once: not beside a name that says it, as on the PC', () => {
+    const area = (name: { ar: string; en: string; ku: string }, family = true) => ({ name, family });
+    // the names the office gives a new room's family section are the phone's words for it
+    const server = readFileSync(join(root, '../../packages/server/src/restaurant.ts'), 'utf8');
+    const [, ar, en, ku] = /name: \{ ar: '([^']+)', en: '([^']+)', ku: '([^']+)' \}, family: true/.exec(server)!;
+    for (const lang of LANGS) {
+      const own = { ar: ar!, en: en!, ku: ku! };
+      expect(areaTitle(lang, area(own))).toBe(own[lang]);
+      expect(areaTitle(lang, area({ ar: 'الحديقة', en: 'Garden', ku: 'باخچە' }))).toBe(`${{ ar: 'الحديقة', en: 'Garden', ku: 'باخچە' }[lang]} · ${translate(lang, 'rsFamily')}`);
+      expect(areaTitle(lang, area({ ar: 'الصالة', en: 'Hall', ku: 'هۆڵ' }, false))).toBe({ ar: 'الصالة', en: 'Hall', ku: 'هۆڵ' }[lang]);
+    }
+  });
+});
+
 describe('the screens', () => {
+  const source = readFileSync(join(root, 'src/screens/staff/tables.tsx'), 'utf8');
+
+  it('ask for the guests at the foot of the screen, in sight from every table, with the word beside the number', () => {
+    const footer = source.slice(source.indexOf('footer={!data?.available'), source.indexOf("{load.loading ? <Skeleton rows={6} />"));
+    expect(footer).toContain("t('rsOpenTable', { t: opening.name })");
+    expect(footer).toContain("<Txt style={{ flex: 1 }}>{t('rsGuests')}</Txt>");
+    expect(source.slice(source.indexOf("{load.loading ? <Skeleton rows={6} />"))).not.toContain("t('rsOpenTable'");
+  });
+
+  it('show what a search of the menu finds above the order, however long the order is', () => {
+    expect(source.indexOf("t('rsSearchMenu')")).toBeGreaterThan(0);
+    expect(source.indexOf("t('rsSearchMenu')")).toBeLessThan(source.indexOf("t('rsOnOrder')"));
+    expect(source.indexOf('found.map(')).toBeLessThan(source.indexOf("t('rsOnOrder')"));
+  });
+
+  it('take "not connected" off the order once the link is back, and read the tables again after dishes left behind', () => {
+    expect(source).toMatch(/if \(state !== 'online'\) return;\s+setError\(\(e: unknown\) => \(e instanceof LinkError \? null : e\)\);\s+if \(load\.error\) load\.reload\(\);\s+\}, \[state\]\);/);
+    expect(source).toContain("useEffect(() => { if (state === 'online' && load.error) load.reload(); }, [state]);");
+    // what the office answered to dishes added or sent is the order: shown, should the link drop before it is read again
+    expect(source).toContain('api.rsAdd(id, dishes, key).then(show)');
+    expect(source).toMatch(/api\.rsSend\(o\.id\);\s+show\(order\);/);
+    expect(source).toContain('void putsUnderWay()?.then(() => { if (live) load.reload(); });');
+  });
+
+  it('give a takeaway\'s number once, in its title', () => {
+    expect(source).toContain('o.tableName ? `#${o.number}` : null');
+    expect(source).not.toContain('subtitle={`#${o.number}');
+  });
+
   it('say plainly when no PC prints the kitchen\'s tickets, and put picked dishes on the order when left', () => {
     const source = readFileSync(join(root, 'src/screens/staff/tables.tsx'), 'utf8');
     expect(source).toContain("setNoPrinter(printing === 'none')");

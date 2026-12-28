@@ -1,5 +1,6 @@
 import { OfficeError, ok, safeId } from '../answers';
 import type { Names } from '../api';
+import { nameIn, translate, type Lang } from '../i18n';
 import type { OfficeLink } from '../link';
 
 /**
@@ -27,6 +28,16 @@ export interface RsFloor {
   available: boolean;
   areas: { id: string; name: Names; family: boolean; tables: RsTable[] }[];
   orders: RsOrderSummary[];
+}
+
+/**
+ * An area's heading: its name, and that it is the family section unless its name says so already (as the PC's room does:
+ * areaIsFamily in apps/web/src/pages/Restaurant.tsx; rsFamily is the name the office gives a new room's family section).
+ */
+export function areaTitle(lang: Lang, area: Pick<RsFloor['areas'][number], 'name' | 'family'>): string {
+  const name = nameIn(lang, area.name);
+  const family = translate(lang, 'rsFamily');
+  return area.family && name.trim() !== family ? `${name} · ${family}` : name;
 }
 
 /** At most this many dishes on one request, and characters in a dish's note ("no onion"), as the office takes. */
@@ -79,31 +90,49 @@ export const forgetPicks = (): void => kept.clear();
 /** The office said no: nothing was added. Anything else (no answer, an office in trouble) may have been done. */
 const refused = (e: unknown): boolean => e instanceof OfficeError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
 
-const putting = new Set<string>();
+/**
+ * What the tables' screens show when reading them again failed: what was read last, as long as nobody said no (the link
+ * dropped, the office is in trouble), so what a waiter is picking or typing stays on the screen. Nothing when the office
+ * refused (the order is gone, the user may no longer take orders) or when nothing was read yet.
+ */
+export const stillShown = <T>(load: { data: T | undefined; error: unknown }): T | undefined => (refused(load.error) ? undefined : load.data);
+
+/** An order's dishes the kitchen hasn't got: those on the order not sent, and those still on this phone. */
+export function notSent(order: Pick<RsOrderSummary, 'id' | 'unsent'>): number {
+  const { draft, sent } = picksOf(order.id);
+  return order.unsent + draft.length + (sent?.dishes.length ?? 0);
+}
+
+const putting = new Map<string, Promise<void>>();
+/** The picked dishes going onto their orders at this moment: done when all of them have an answer (null: none are). */
+export const putsUnderWay = (): Promise<unknown> | null => (putting.size ? Promise.allSettled([...putting.values()]) : null);
 /**
  * Puts what is picked on the order: first what went out before and got no answer, exactly as it was, then the rest.
  * Throws as the office or the link does: what was refused is picked again, what got no answer waits as it was sent.
+ * Asked again while it is under way, it is the same one.
  */
-export async function putPicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void = () => {}): Promise<void> {
-  if (putting.has(orderId)) return;
-  putting.add(orderId);
+export function putPicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void = () => {}): Promise<void> {
+  const underWay = putting.get(orderId);
+  if (underWay) return underWay;
+  if (picksOf(orderId) === NOTHING) return Promise.resolve();
+  const work = putAll(orderId, add, newKey, changed).finally(() => putting.delete(orderId));
+  putting.set(orderId, work);
+  return work;
+}
+async function putAll(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void): Promise<void> {
   const set = (p: Picks) => { keepPicks(orderId, p); changed(); };
-  try {
-    for (;;) {
-      const now = picksOf(orderId);
-      if (!now.sent && !now.draft.length) return;
-      const sent = now.sent ?? { key: newKey(), dishes: now.draft.slice(0, RS_MAX_ADD) };
-      if (!now.sent) set({ draft: now.draft.slice(RS_MAX_ADD), sent });
-      try {
-        await add(sent.dishes, sent.key);
-      } catch (e) {
-        if (refused(e)) set({ draft: [...sent.dishes, ...picksOf(orderId).draft], sent: null });
-        throw e;
-      }
-      set({ draft: picksOf(orderId).draft, sent: null });
+  for (;;) {
+    const now = picksOf(orderId);
+    if (!now.sent && !now.draft.length) return;
+    const sent = now.sent ?? { key: newKey(), dishes: now.draft.slice(0, RS_MAX_ADD) };
+    if (!now.sent) set({ draft: now.draft.slice(RS_MAX_ADD), sent });
+    try {
+      await add(sent.dishes, sent.key);
+    } catch (e) {
+      if (refused(e)) set({ draft: [...sent.dishes, ...picksOf(orderId).draft], sent: null });
+      throw e;
     }
-  } finally {
-    putting.delete(orderId);
+    set({ draft: picksOf(orderId).draft, sent: null });
   }
 }
 

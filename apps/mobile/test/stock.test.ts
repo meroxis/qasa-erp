@@ -8,7 +8,7 @@ import { outcomeOf, type OutboxItem } from '../src/outbox';
 import type { OrderDetail } from '../src/staff/api';
 import {
   addStockLine, arrivalBody, arrivalProblem, arrivalWaiting, moreThanThere, receivable, scannedQtyMilli, setStockLine, toComeOf, transferBody, transferProblem,
-  wholeUnits, type StockLine
+  wholeUnits, type StockLine, stockLeftAfter
 } from '../src/staff/stock';
 
 // 1.1: stock moved between warehouses and goods received against an order, from what was scanned
@@ -158,5 +158,13 @@ describe('goods received against a purchase order', () => {
     expect(arrivalWaiting([item({ error: 'po_receipt_pending' })], 'po-1')).toBe(false);
     expect(arrivalWaiting([item({ kind: 'transfer' })], 'po-1')).toBe(false);
     expect(arrivalWaiting([], 'po-1')).toBe(false);
+  });
+});
+
+describe('a transfer once it has gone', () => {
+  it('keeps what was added while it was on its way', () => {
+    const line = (id: string, qtyMilli: number) => ({ item: { id, code: id, name: { ar: '', en: id, ku: '' }, unit: 'piece' }, qtyMilli });
+    expect(stockLeftAfter([line('b', 1000), line('a', 5000)], [line('a', 2000)])).toEqual([line('b', 1000), line('a', 3000)]);
+    expect(stockLeftAfter([line('a', 2000)], [line('a', 2000)])).toEqual([]);
   });
 });

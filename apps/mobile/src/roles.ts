@@ -19,6 +19,8 @@ export interface Me {
   separateDuties?: boolean | undefined;
   user: { id: string | null; name: string; username?: string; roles: string[]; permissions: string[]; branchLimited?: boolean } | null;
   phoneLink?: PhoneLinkInfo | undefined;
+  /** the company's name in the three languages (an office of Qasa ERP 2.1 on) */
+  companyNames?: { ar: string; en: string; ku: string } | undefined;
 }
 
 export type Feature =

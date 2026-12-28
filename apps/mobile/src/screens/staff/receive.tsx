@@ -6,6 +6,7 @@ import { useLists } from '../../lists';
 import { space } from '../../theme';
 import { Banner, Button, Card, EmptyState, ErrorState, Group, ListItem, Screen, Section, Skeleton, Txt, useApp, useLook } from '../../ui';
 import { useLoad } from '../../use-load';
+import { useSending } from '../../use-sending';
 import type { OrderLine } from '../../staff/api';
 import { arrivalBody, arrivalWaiting, receivable, setStockLine, wholeUnits } from '../../staff/stock';
 import { StockLineRow } from './transfer';
@@ -51,7 +52,7 @@ export function ReceiveOrderScreen({ id }: { id: string }) {
   const { api, nav, go, queueFor, explain, outbox } = useApp();
   const lists = useLists();
   const load = useLoad(() => api.purchaseOrder(id), [id]);
-  const [busy, setBusy] = useState(false);
+  const { busy, sending } = useSending();
   const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn' | 'info'; text: string } | null>(null);
   // what arrived is for this order: another order's list starts again
   useEffect(() => {
@@ -65,10 +66,9 @@ export function ReceiveOrderScreen({ id }: { id: string }) {
   const order = load.data;
   const state = receivable(order);
 
-  async function send() {
+  const send = () => sending(async () => {
     if (!arrived.length || state !== 'ok') return;
     if (arrivalWaiting(outbox, id)) { setMessage({ kind: 'warn', text: t('rcvAlreadyQueued') }); return; }
-    setBusy(true);
     setMessage(null);
     try {
       // dated the day it was scanned; to the order's warehouse, or (an order that names none) the one picked for stock
@@ -79,10 +79,8 @@ export function ReceiveOrderScreen({ id }: { id: string }) {
       if (result !== 'queued') load.reload();
     } catch (e) {
       setMessage({ kind: 'bad', text: explain(e) });
-    } finally {
-      setBusy(false);
     }
-  }
+  });
 
   return (
     <Screen title={order.number} subtitle={`${t('rcvSupplier')}: ${order.party.name}`} onBack={back} onRefresh={load.reload} refreshing={load.refreshing}

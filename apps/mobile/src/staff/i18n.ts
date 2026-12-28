@@ -41,12 +41,14 @@ export const STAFF_T = {
 
   // ——— a customer's invoice or statement as a PDF ———
   shrInvoices: ['الفواتير', 'Invoices', 'پسوولەکان'],
+  shrBlind: ['الإغلاق أعمى: مبالغ المبيعات مخفية هنا.', 'Blind close: the sales amounts are hidden here.', 'داخستنی کوێر: بڕی پارەی فرۆشتنەکان لێرە شاردراوەتەوە.'],
   shrNoInvoices: ['لا فواتير مرحّلة لهذا الزبون في آخر 3 أشهر.', 'No posted invoices for this customer in the last 3 months.', 'هیچ پسوولەیەکی پۆستکراو بۆ ئەم کڕیارە لە 3 مانگی ڕابردوودا نییە.'],
   shrSendPdf: ['إرسال كملف PDF', 'Send as PDF', 'ناردن وەک PDF'],
   shrHow: ['يُنشأ ملف PDF على هذا الهاتف، ثم تختار واتساب (أو تطبيقاً آخر) والمحادثة. لا يُرسل شيء دون ضغطتك.', 'A PDF is made on this phone; then you pick WhatsApp (or another app) and the chat. Nothing is sent without your tap.', 'فایلێکی PDF لەسەر ئەم مۆبایلە دروست دەکرێت؛ پاشان واتسئاپ (یان ئەپێکی تر) و گفتوگۆکە هەڵدەبژێریت. هیچ شتێک بەبێ لێدانی تۆ نانێردرێت.'],
   shrLang: ['لغة الملف', 'Language of the file', 'زمانی فایلەکە'],
   shrMaking: ['جارٍ إنشاء ملف PDF…', 'Making the PDF…', 'فایلی PDF دروست دەکرێت…'],
   shrFailed: ['تعذّر إنشاء ملف PDF.', 'Couldn’t make the PDF.', 'نەتوانرا فایلی PDF دروست بکرێت.'],
+  shrTooLong: ['استغرق إنشاء ملف PDF وقتاً طويلاً فتوقف. حاول مجدداً.', 'Making the PDF took too long and was stopped. Try again.', 'دروستکردنی فایلی PDF زۆری خایاند و وەستێنرا. دووبارە هەوڵ بدەرەوە.'],
   shrOpenChat: ['فتح محادثة الزبون مع رسالة', 'Open the customer’s chat with a message', 'کردنەوەی گفتوگۆی کڕیار لەگەڵ نامەیەک'],
   shrNoNumber: ['لا يوجد لهذا الزبون رقم موبايل صالح لواتساب.', 'This customer has no mobile number WhatsApp can use.', 'ئەم کڕیارە ژمارەی مۆبایلی دروستی بۆ واتسئاپ نییە.'],
   shrMsgInvoice: ['فاتورة رقم {n} بتاريخ {d}', 'Invoice {n} of {d}', 'پسوولەی ژمارە {n} لە بەرواری {d}'],
@@ -134,7 +136,7 @@ export const STAFF_T = {
   rsTables: ['الطاولات', 'Tables', 'مێزەکان'],
   rsNoRoom: ['لا طاولات بعد: يُعِدّها المدير في صفحة المطعم على الحاسوب.', 'No tables yet: an admin sets them up on the Restaurant page on the PC.', 'هێشتا هیچ مێزێک نییە: بەڕێوەبەر لە پەڕەی چێشتخانە لەسەر کۆمپیوتەر دایدەنێت.'],
   rsNoPlan: ['اشتراك الشركة لا يشمل المطاعم الآن: يمكنك القراءة فقط.', 'The company’s plan doesn’t include restaurants now: you can only look.', 'بەشداریی کۆمپانیاکە ئێستا چێشتخانە ناگرێتەوە: تەنها دەتوانیت بیبینیت.'],
-  rsFamily: ['قسم العوائل', 'Family section', 'بەشی خێزانی'],
+  rsFamily: ['قسم العوائل', 'Family section', 'بەشی خێزانان'],
   rsFree: ['متاحة', 'Free', 'بەتاڵ'],
   rsMinutes: ['{n} د', '{n} min', '{n} خولەک'],
   rsReadyN: ['{n} جاهز', '{n} ready', '{n} ئامادەیە'],

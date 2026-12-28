@@ -1,5 +1,5 @@
 import { ok, q, safeId } from '../answers';
-import type { Currency, Item, Names } from '../api';
+import type { Currency, Item, Names, Warehouse } from '../api';
 import type { Lang } from '../i18n';
 import type { OfficeLink } from '../link';
 
@@ -21,6 +21,8 @@ export interface VoucherAnswer {
 export interface InvoiceSummary {
   id: string; kind: string; status: string; number: string | null; date: string; partyId: string | null; partyName: string | null;
   currency: Currency; total: number; payment: 'cash' | 'credit';
+  /** a sale in a list, for someone who closes blind (an office of 2.0 on): its total is left out (zero) */
+  blind?: true;
 }
 
 export interface InvoiceLine {
@@ -53,6 +55,9 @@ export type PrintDesigns = Partial<Record<string, PrintDesign>>;
 
 /** A stock transfer as the office answers it (a phone never gets its value). */
 export interface StockDocAnswer { id: string; kind: string; status: 'draft' | 'posted' | 'cancelled'; number: string | null }
+
+/** A warehouse a transfer may go to, by name. */
+export type Destination = Pick<Warehouse, 'id' | 'code' | 'name'>;
 
 export interface OrderSummary {
   id: string; number: string; date: string; partyId: string; partyName: string; currency: Currency; expectedDate: string | null;
@@ -93,6 +98,14 @@ export function staffApi(link: OfficeLink) {
     printProfile: async () => ok(await link.request<PrintProfile>('GET', '/api/print-profile')),
     printDesigns: async () => ok(await link.request<PrintDesigns>('GET', '/api/print-designs')),
     itemByBarcode: async (code: string) => ok(await link.request<BarcodeHit>('GET', '/api/items' + q({ barcode: code }))),
+    /**
+     * where a transfer may go: every warehouse of the company in use, by name, also for someone limited to a branch (null:
+     * an office from before 2.1 has no such list, or refuses the phone)
+     */
+    transferDestinations: async (): Promise<Destination[] | null> => {
+      const a = await link.request<Destination[]>('GET', '/api/warehouses/destinations');
+      return a.s === 403 || a.s === 404 ? null : ok(a);
+    },
     openOrders: async () => ok(await link.request<OrderSummary[]>('GET', '/api/purchase-orders' + q({ status: 'open' }))),
     purchaseOrder: async (id: string) => ok(await link.request<OrderDetail>('GET', `/api/purchase-orders/${safeId(id)}`)),
     // ——— the changes the outbox sends, each with its own key ———

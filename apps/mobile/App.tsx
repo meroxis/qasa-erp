@@ -8,7 +8,7 @@ import { OfficeError, officeApi, type Party, type Warehouse } from './src/api';
 import type { CartLine, CountLine } from './src/documents';
 import { explainWith } from './src/explain';
 import { FONT_SOURCES } from './src/fonts';
-import { isRtl, translate, type Key, type Lang } from './src/i18n';
+import { companyName, isRtl, translate, type Key, type Lang } from './src/i18n';
 import type { IconName } from './src/icons';
 import { LinkError, OfficeLink, type LinkState, type OfficeInfo, type Route as LinkRoute, type SocketLike } from './src/link';
 import { ListsCtx, type Lists } from './src/lists';
@@ -269,7 +269,7 @@ function Main() {
       throw last.e instanceof OfficeError ? last.e : new OfficeError(400, outcome.refused, null);
     };
     return {
-      api, state, via, detail, company: office?.company ?? '', me, can, outbox: items,
+      api, state, via, detail, company: companyName(lang, me?.companyNames, office?.company), me, can, outbox: items,
       async queue(kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string) {
         return (await queueFor(kind, body, summary, target)).result;
       },
@@ -283,7 +283,7 @@ function Main() {
       reconnect: () => { link?.resume(); },
       explain, toast, refreshMe
     };
-  }, [api, state, via, detail, office, me, can, items, outbox, sender, link, replay, explain, toast, refreshMe]);
+  }, [api, state, via, detail, lang, office, me, can, items, outbox, sender, link, replay, explain, toast, refreshMe]);
 
   const prefs: Prefs = {
     theme: themeChoice,

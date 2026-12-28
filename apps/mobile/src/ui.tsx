@@ -76,8 +76,12 @@ export function useApp(): AppCtx {
 
 const SYSTEM_WEIGHT: Record<Weight, TextStyle['fontWeight']> = { regular: '400', semibold: '600', bold: '700' };
 
-/** Aligned to the reading side: right in Arabic and Kurdish, left in English. */
-export const startAlign = (rtl: boolean): TextStyle => ({ textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr' });
+/**
+ * Aligned to the reading side: right in Arabic and Kurdish, left in English. Said as 'start', never as a side: inside a
+ * screen drawn right to left (Screen's `direction`) React Native turns 'left' and 'right' over, for Latin text and numbers
+ * as well as for Arabic (its TextLayoutManager.kt, getTextAlignment), so 'right' put every text on the left.
+ */
+export const startAlign = (rtl: boolean): TextStyle => ({ textAlign: 'start', writingDirection: rtl ? 'rtl' : 'ltr' });
 
 export function useTextStyle(v: TextVariant, numeric = false): TextStyle {
   const { lang, fonts, rtl } = useLook();
@@ -234,7 +238,7 @@ export function ListItem({ title, subtitle, value, valueTone = 'ink', icon, onPr
         <Txt v="bodyStrong" numberOfLines={2}>{title}</Txt>
         {subtitle ? <Txt v="caption" tone="ink3" numberOfLines={2}>{subtitle}</Txt> : null}
       </View>
-      {value ? <Txt v="number" tone={valueTone} style={{ textAlign: rtl ? 'left' : 'right' }}>{value}</Txt> : null}
+      {value ? <Txt v="number" tone={valueTone} style={{ textAlign: 'end' }}>{value}</Txt> : null}
       {right}
       {chevron && <Icon name="forward" color={p.ink3} size={20} rtl={rtl} />}
     </View>
@@ -285,6 +289,7 @@ export function Field({ label, hint, error, numeric, ...input }: TextInputProps 
         {...input}
         style={[text, {
           minHeight: numeric ? 60 : 52, borderRadius: radius.m, borderWidth: 1.5, borderColor: error ? p.bad : p.line, backgroundColor: input.editable === false ? p.surface2 : p.surface,
+          // a side here, not 'start': a text field takes 'left' and 'right' as they are, and 'start' by what is typed (Latin would go left)
           paddingHorizontal: space.l, paddingVertical: space.s, color: p.ink, textAlign: rtl ? 'right' : 'left'
         }, input.style]}
       />

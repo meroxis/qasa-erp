@@ -369,6 +369,9 @@ export function nameIn(lang: Lang, names: { ar?: string; en?: string; ku?: strin
   return names[lang] || names.ar || names.en || names.ku || '';
 }
 
+/** The company's name in the app's language; from an office that doesn't send the three names, the one it gave when paired. */
+export const companyName = (lang: Lang, names: Parameters<typeof nameIn>[1], paired: string | undefined): string => nameIn(lang, names) || paired || '';
+
 // ——— numbers as the desktop shows them: Western digits, grouped, the sign and "$" kept with the digits ———
 
 /** Left-to-right isolate: "$1,500.00" keeps its "$" on the left inside Arabic and Kurdish text. */

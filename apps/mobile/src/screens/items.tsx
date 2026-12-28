@@ -4,7 +4,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { exactMatch, type Currency, type Item, type ItemDetail, type PartHit } from '../api';
-import { addCount, addLine, countListBody, countSessionBody, readAmount, readQty } from '../documents';
+import { addCount, addLine, countListBody, countSessionBody, leftAfter, readAmount, readQty } from '../documents';
 import { lookupBarcodeFor, namesFor, photoAfterLookup, SOURCE_NAMES, type ChosenPhoto, type ItemLookup } from '../item-lookup';
 import { money, nameIn, qty as qtyText } from '../i18n';
 import { useLists } from '../lists';
@@ -15,6 +15,8 @@ import {
   Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook
 } from '../ui';
 import { useLoad } from '../use-load';
+import { useSending } from '../use-sending';
+import { uuidV4 } from '../uuid';
 import { Scanner } from './scanner';
 import { StockItemScreen } from './staff/transfer';
 
@@ -185,8 +187,10 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
   const looksUp = can('itemLookup');
   const [lookup, setLookup] = useState<ItemLookup | 'looking' | null>(looksUp ? 'looking' : null);
   const [shooting, setShooting] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, sending } = useSending();
   const [error, setError] = useState<string | null>(null);
+  // the item being saved, with its key: saved again after a lost answer, or for its picture, it stays one item
+  const made = useRef<{ what: string; key: string; id: string | null } | null>(null);
   const minor = readAmount(price, currency);
 
   useEffect(() => {
@@ -236,23 +240,24 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
     }
   }
 
-  async function save() {
+  const save = () => sending(async () => {
     if (!name.trim() || minor === null) return;
-    setBusy(true);
     setError(null);
     try {
       const names = { ar: '', en: '', ku: '', [lang]: name.trim().slice(0, 200) } as { ar: string; en: string; ku: string };
-      const item = await api.createItem({ name: names, barcode: barcode.slice(0, 64), unit, salePrice: minor, saleCurrency: currency });
+      const input = { name: names, barcode: barcode.slice(0, 64), unit, salePrice: minor, saleCurrency: currency };
+      const what = JSON.stringify(input);
+      if (made.current?.what !== what) made.current = { what, key: uuidV4(), id: null };
+      const item = made.current;
+      item.id ??= (await api.createItem(input, item.key)).id;
       // a picture the office's lookup found is saved with its barcode: the office keeps where it came from, for the credit
       if (photo) await api.setImage(item.id, photo.base64, lookupBarcodeFor(photo, barcode));
       toast(t('saved'), 'ok');
       nav({ type: 'replace', route: { name: 'item', code: barcode, itemId: item.id, purpose: 'look' } });
     } catch (e) {
       setError(explain(e));
-    } finally {
-      setBusy(false);
     }
-  }
+  });
 
   const found = lookup !== null && lookup !== 'looking' && lookup.found ? lookup : null;
   if (shooting) {
@@ -312,7 +317,7 @@ export function CountScreen() {
   const { t, lang } = useLook();
   const { api, nav, go, queue, explain, can } = useApp();
   const lists = useLists();
-  const [busy, setBusy] = useState(false);
+  const { busy, sending } = useSending('count');
   const [message, setMessage] = useState<{ kind: 'ok' | 'bad'; text: string } | null>(null);
   const warehouseId = lists.warehouseId;
   const open = useLoad(async () => (warehouseId && can('countSession') ? api.openCount(warehouseId).catch(() => null) : null), [warehouseId]);
@@ -325,25 +330,23 @@ export function CountScreen() {
   const soFar = new Map((session?.lines ?? []).filter((l) => !again.has(l.itemId)).map((l) => [l.itemId, l.countedMilli]));
   const againNames = useLoad(async () => (await Promise.all([...again].slice(0, 20).map((id) => api.item(id).then((i) => nameIn(lang, i.name), () => '')))).filter(Boolean), [[...again].join()]);
 
-  async function send() {
-    if (!lists.count.length) return;
-    setBusy(true);
+  const send = () => sending(async () => {
+    const lines = lists.count;
+    if (!lines.length) return;
     setMessage(null);
     try {
-      const summary = { title: warehouse ? nameIn(lang, warehouse.name) : t('count'), lines: lists.count.length };
+      const summary = { title: warehouse ? nameIn(lang, warehouse.name) : t('count'), lines: lines.length };
       const result = session
-        ? await queue('countSession', countSessionBody(lists.count, adds, again), summary, session.id)
-        : await queue('count', countListBody(warehouseId, lists.count, (i) => nameIn(lang, i.name)), summary);
-      lists.setCount([]);
+        ? await queue('countSession', countSessionBody(lines, adds, again), summary, session.id)
+        : await queue('count', countListBody(warehouseId, lines, (i) => nameIn(lang, i.name)), summary);
+      lists.setCount((now) => leftAfter(now, lines));
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : session ? t('countSessionSent') : t('countSent') });
       // what the count has now, for "counted so far"
       if (session && result !== 'queued') open.reload();
     } catch (e) {
       setMessage({ kind: 'bad', text: explain(e) });
-    } finally {
-      setBusy(false);
     }
-  }
+  });
 
   return (
     <Screen title={t('count')} onBack={() => nav({ type: 'back' })}

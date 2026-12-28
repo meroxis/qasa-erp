@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Image, View } from 'react-native';
 import { dateText, money, nameIn } from '../../i18n';
-import type { EntrySummary } from '../../owner/api';
+import type { EntryAction, EntrySummary } from '../../owner/api';
 import {
   ActionKeys, approvalTabs, buttonsFor, kindKey, MAX_REASON, photoToShow, reasonOk, sendAction, toCheck, waitingSections, type ApprovalButton, type ApprovalTab
 } from '../../owner/approvals';
 import { radius, space } from '../../theme';
 import { Banner, Button, Card, EmptyState, ErrorState, Field, Group, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook } from '../../ui';
 import { useLoad } from '../../use-load';
+import { useSending } from '../../use-sending';
 import { confirm } from '../items';
 
 /**
@@ -71,7 +72,7 @@ export function ApprovalScreen({ id }: { id: string }) {
   const { api, nav, me, state, explain, toast } = useApp();
   const load = useLoad(() => api.entry(id), [id]);
   const [keys] = useState(() => new ActionKeys());
-  const [busy, setBusy] = useState<string | null>(null);
+  const { busy, doing, sending } = useSending<EntryAction>();
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState<{ kind: 'warn' | 'bad'; text: string } | null>(null);
@@ -79,34 +80,29 @@ export function ApprovalScreen({ id }: { id: string }) {
   const back = () => nav({ type: 'back' });
   const e = load.data;
 
-  async function act(b: ApprovalButton) {
-    if (!e || busy) return;
+  const act = (b: ApprovalButton) => sending(async () => {
+    if (!e) return;
     if (b.action === 'reject' && !reasonOk(reason)) { setMessage({ kind: 'bad', text: t('errRejectReason') }); return; }
     if (b.confirm && !(await confirm(t(b.label), t(b.confirm), t(b.label), t('cancel')))) return;
-    setBusy(b.action);
     setMessage(null);
-    try {
-      const outcome = await sendAction(api, keys, e, b.action, reason.trim());
-      if (outcome.kind === 'done') {
-        toast(t(b.done), 'ok');
-        back();
-      } else if (outcome.kind === 'changed') {
-        // changed since it was shown: look again (a new look is a new action, with a new key)
-        setMessage({ kind: 'warn', text: t('aprChanged') });
-        setRejecting(false);
-        keys.clear();
-        load.reload();
-      } else if (outcome.kind === 'taken') {
-        toast(t('aprTaken'));
-        back();
-      } else {
-        // refused: why; no answer: the same action again goes with the same key
-        setMessage({ kind: 'bad', text: explain(outcome.error) });
-      }
-    } finally {
-      setBusy(null);
+    const outcome = await sendAction(api, keys, e, b.action, reason.trim());
+    if (outcome.kind === 'done') {
+      toast(t(b.done), 'ok');
+      back();
+    } else if (outcome.kind === 'changed') {
+      // changed since it was shown: look again (a new look is a new action, with a new key)
+      setMessage({ kind: 'warn', text: t('aprChanged') });
+      setRejecting(false);
+      keys.clear();
+      load.reload();
+    } else if (outcome.kind === 'taken') {
+      toast(t('aprTaken'));
+      back();
+    } else {
+      // refused: why; no answer: the same action again goes with the same key
+      setMessage({ kind: 'bad', text: explain(outcome.error) });
     }
-  }
+  }, b.action);
 
   if (load.loading) return <Screen title={t('aprTitle')} onBack={back}><Skeleton rows={1} height={140} /><Skeleton rows={4} /></Screen>;
   if (load.error || !e) return <Screen title={t('aprTitle')} onBack={back}><ErrorState text={explain(load.error)} onRetry={load.reload} /></Screen>;
@@ -117,14 +113,14 @@ export function ApprovalScreen({ id }: { id: string }) {
   const cash = e.cashAccountCode ? e.lines.find((l) => l.accountCode === e.cashAccountCode) : undefined;
   const footer = rejecting && reject ? (
     <>
-      <Button kind="danger" icon="close" label={t('aprReject')} onPress={() => void act(reject)} busy={busy === 'reject'} disabled={!online || !reasonOk(reason)} hint={online ? undefined : t('needsOnline')} />
+      <Button kind="danger" icon="close" label={t('aprReject')} onPress={() => void act(reject)} busy={doing === 'reject'} disabled={!online || !reasonOk(reason)} hint={online ? undefined : t('needsOnline')} />
       <Button kind="ghost" label={t('cancel')} onPress={() => { setRejecting(false); setMessage(null); }} />
     </>
   ) : buttons.length ? (
     <>
       {!online && <Txt v="caption" tone="ink3" style={{ textAlign: 'center' }}>{t('needsOnline')}</Txt>}
       {buttons.map((b) => (
-        <Button key={b.action} kind={b.kind} label={t(b.label)} busy={busy === b.action} disabled={!online || (!!busy && busy !== b.action)}
+        <Button key={b.action} kind={b.kind} label={t(b.label)} busy={doing === b.action} disabled={!online || (busy && doing !== b.action)}
           onPress={() => (b.action === 'reject' ? setRejecting(true) : void act(b))} />
       ))}
     </>
