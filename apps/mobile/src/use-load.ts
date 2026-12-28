@@ -19,12 +19,12 @@ export function useBackOnline(missing: boolean): number {
 
 /**
  * Something a screen reads from the office: loading (for the skeleton), the answer, or the error (for the retry), and
- * reload() for pull to refresh. set() is for an answer to a change that already holds the whole thing. `deps` are plain
- * values (ids, a period); a change loads again (the last answer stays until then). An answer that arrives after the
- * screen has gone, or after a newer request, is dropped. `last`: what was read before (office-cache.ts), shown
- * at once while it is read again, and as long as the office can't be reached. What couldn't be read is read again when
- * the link is back; but an answer that took too long closed the link itself, so after the second of those it waits for
- * the person.
+ * reload() for pull to refresh, or to try again (loading, when nothing was read yet). set() is for an answer to a change
+ * that already holds the whole thing. `deps` are plain values (ids, a period); a change loads again (the last answer
+ * stays until then). An answer that arrives after the screen has gone, or after a newer request, is dropped. `last`:
+ * what was read before (office-cache.ts), shown at once while it is read again, and as long as the office can't be
+ * reached. What couldn't be read is read again when the link is back; but an answer that took too long closed the link
+ * itself, so after the second of those it waits for the person.
  */
 export function useLoad<T>(load: () => Promise<T>, deps: readonly (string | number | boolean | null | undefined)[], last?: T): {
   data: T | undefined; error: unknown; loading: boolean; refreshing: boolean; reload(): void; set(value: T): void;
@@ -56,5 +56,5 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly (string | numb
     // function each render
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tick, back]);
-  return { data, error, loading, refreshing, reload: () => { slow.current.times = 0; setRefreshing(true); setTick((n) => n + 1); }, set: (value) => { setData(value); setError(null); } };
+  return { data, error, loading, refreshing, reload: () => { slow.current.times = 0; if (data === undefined) setLoading(true); else setRefreshing(true); setTick((n) => n + 1); }, set: (value) => { setData(value); setError(null); } };
 }

@@ -78,6 +78,9 @@ describe('a page opened without the link', () => {
     h.at = 0;
     useLoad(load, []).reload();
     h.at = 0;
+    // (and seen to be asked for: "Try again" that shows nothing is tapped again and again)
+    expect(useLoad(load, [])).toMatchObject({ loading: true, refreshing: false });
+    h.at = 0;
     await draw(load);
     for (let i = 0; i < 4; i++) await cut();
     expect(asked).toBe(4);
