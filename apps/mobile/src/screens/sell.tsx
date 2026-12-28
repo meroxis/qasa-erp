@@ -6,7 +6,7 @@ import { money, nameIn, onePhone } from '../i18n';
 import { nextBegun, useLists } from '../lists';
 import { lastTerms, sellingTerms } from '../own-safe';
 import { space } from '../theme';
-import { Banner, Button, Card, Chip, EmptyState, Group, IconButton, ListItem, Screen, Section, Segmented, Stepper, Txt, useApp, useLook, useNotice } from '../ui';
+import { Banner, Button, Card, Chip, EmptyState, Group, IconButton, ListItem, Screen, Section, Segmented, Stepper, Txt, useApp, useLook, useNotice, useShown } from '../ui';
 import { useLoad } from '../use-load';
 import { useSending } from '../use-sending';
 
@@ -29,6 +29,7 @@ export function CartScreen() {
   const setPayment = (p: Payment) => lists.setSaleAs({ ...lists.saleAs, payment: p });
   const { busy, sending } = useSending('cart');
   const [message, setMessage] = useNotice();
+  const shown = useShown();
   const currency = cartCurrency(lists.cart);
   const lines = linesIn(lists.cart, currency);
   const others = lists.cart.length - lines.length;
@@ -64,6 +65,9 @@ export function CartScreen() {
     } catch (e) {
       const why = withItem(explain(e), e, items);
       if (kept) lists.saleGone({ cart: lines, customer, saleAs }, sent.cart);
+      // refused with this page closed: nothing of it went, and all of it waits with its customer. Whoever is choosing the
+      // next customer or item at that moment would give it to them
+      else if (!shown.current) lists.saleGone({ cart: [], customer, saleAs }, sent.cart);
       setMessage({ kind: 'bad', text: kept ? t('refusedApart', { w: summary.title, r: why }) : why });
     }
   });

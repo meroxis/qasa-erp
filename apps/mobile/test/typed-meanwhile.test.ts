@@ -74,6 +74,12 @@ it('what is left of a sale in two currencies keeps its customer, and is never pu
   expect(opened).toEqual({ ...waits, rest: [{ cart: [dolma], customer: raz, saleAs: credit }] });
   expect(takeUp(opened, next.rest![0]!)).toBe(opened);
   expect(takeUp({ ...NO_SALE, rest: next.rest! }, next.rest![0]!)).toEqual(waits);
+  // refused with the Sell page closed (a customer is being chosen for the next one): all of it waits
+  const refused = afterSale({ cart: whole, customer: las, saleAs: credit }, { cart: [], customer: las, saleAs: credit }, whole);
+  expect(refused).toMatchObject({ cart: [], customer: null, rest: [{ cart: whole, customer: las, saleAs: credit }] });
+  expect(afterSale({ cart: [dolma, ...whole], customer: raz, saleAs: credit }, { cart: [], customer: las, saleAs: credit }, whole))
+    .toEqual({ cart: [dolma], customer: raz, saleAs: credit, rest: [{ cart: whole, customer: las, saleAs: credit }] });
+  expect(read('sell.tsx')).toContain('else if (!shown.current) lists.saleGone({ cart: [], customer, saleAs }, sent.cart);');
   // "New sale" on the page of Raz while Las's isn't sent yet
   expect(newSaleFor({ cart: [tray], customer: las, saleAs: credit }, raz)).toEqual({ cart: [], customer: raz, saleAs: NEW_SALE, rest: [waits] });
   expect(newSaleFor({ cart: [tray], customer: null, saleAs: NEW_SALE }, raz)).toEqual({ cart: [tray], customer: raz, saleAs: NEW_SALE });
