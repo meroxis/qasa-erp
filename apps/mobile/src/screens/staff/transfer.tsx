@@ -42,11 +42,13 @@ export function TransferScreen() {
     const read = await api.transferDestinations().catch(() => recall<Destination[]>(DESTINATIONS));
     if (read) remember(DESTINATIONS, read);
     return read;
-  }, []);
+  }, [], recall<Destination[]>(DESTINATIONS) ?? undefined);
   const places: readonly Destination[] = load.data ?? warehouses;
   const from = leaves(lists);
   const chosenTo = lists.transferWarehouses.to;
-  const to = (chosenTo !== from && [...places, ...warehouses].some((w) => w.id === chosenTo) ? chosenTo : null) ?? (warehouses.find((w) => w.id !== from) ?? places.find((w) => w.id !== from))?.id ?? null;
+  // the one chosen, or none while it isn't among them (not read yet, or no longer theirs): never another in its place
+  const first = warehouses.find((w) => w.id !== from) ?? places.find((w) => w.id !== from);
+  const to = (chosenTo && chosenTo !== from ? [...places, ...warehouses].find((w) => w.id === chosenTo) : first)?.id ?? null;
   const name = (id: string | null) => nameIn(lang, [...warehouses, ...places].find((w) => w.id === id)?.name);
   const setWarehouses = (f: string | null, tt: string | null) => lists.setTransferWarehouses({ from: f, to: tt });
   const problem = transferProblem({ from: from ?? '', to: to ?? '', lines: lists.transfer });
@@ -107,7 +109,6 @@ export function TransferScreen() {
           {places.filter((w) => w.id !== from).map((w) => <Chip key={w.id} label={nameIn(lang, w.name)} on={w.id === to} onPress={() => setWarehouses(from, w.id)} />)}
         </View>
       </Section>
-      {problem === 'same_warehouse' && lists.transfer.length > 0 && <Banner kind="warn" text={t('errSameWarehouse')} />}
       {problem === 'service' && <Banner kind="warn" text={t('mvService')} />}
       {message && <Banner kind={message.kind} text={message.text} />}
       <Button icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'transfer' })} />

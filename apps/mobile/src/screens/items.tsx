@@ -329,7 +329,7 @@ interface OpenCount { warehouseId: string | null; session: CountSession | null; 
 
 export function CountScreen() {
   const { t, lang } = useLook();
-  const { api, nav, go, queue, explain, can, state } = useApp();
+  const { api, nav, go, queueFor, explain, can, state } = useApp();
   const lists = useLists();
   const { busy, sending } = useSending('count');
   const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn'; text: string } | null>(null);
@@ -364,12 +364,16 @@ export function CountScreen() {
     const items = lines.map((l) => nameIn(lang, l.item.name));
     try {
       const summary = { title: warehouse ? nameIn(lang, warehouse.name) : t('count'), lines: lines.length, items };
-      const result = session
-        ? await queue('countSession', countSessionBody(lines, adds, again), summary, session.id)
-        : await queue('count', countListBody(warehouseId, lines, (i) => nameIn(lang, i.name)), summary);
+      const list = countListBody(warehouseId, lines, (i) => nameIn(lang, i.name));
+      // (the open count may be finished on the PC before this gets there: it goes as a list then, never nowhere)
+      const { result, answer } = session
+        ? await queueFor('countSession', { ...countSessionBody(lines, adds, again), list }, summary, session.id)
+        : await queueFor('count', list, summary);
+      const asList = (answer as { asList?: unknown } | null)?.asList === true;
       lists.setCount((now) => leftAfter(now, lines));
       // not known whether a count is open: said, so whoever finishes one on the PC looks for this list
       if (result === 'queued' && !count?.asked) setMessage({ kind: 'warn', text: `${t('queuedOne')} ${t('countAsList')}` });
+      else if (asList) setMessage({ kind: 'warn', text: t('countOverList') });
       else setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : session ? t('countSessionSent') : t('countSent') });
       // what the count has now, for "counted so far"
       if (session && result !== 'queued') open.reload();

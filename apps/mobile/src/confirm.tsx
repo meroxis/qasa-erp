@@ -15,6 +15,9 @@ export function confirm(title: string, text: string, yes: string, no: string, to
   return asker.ask({ title, text, yes, no, tone });
 }
 
+/** The question on the screen is answered no: what it was about is no longer there (another company, the phone removed). */
+export const dropQuestion = (): void => asker.drop();
+
 /** Where confirm()'s questions are shown: once in what App.tsx draws, inside LookCtx. */
 export function ConfirmHost() {
   const { p, rtl } = useLook();

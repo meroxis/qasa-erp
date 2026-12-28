@@ -82,9 +82,22 @@ function bytesOf(data: unknown): Uint8Array | null {
   return null;
 }
 
+/** Where the API calls (api.ts) send their requests: the link, one connection of it, or known-office.ts. */
+export type Requests = Pick<OfficeLink, 'request'>;
+
+/** Who answered the handshake: the phone's id in the company the PC has open, and that company's name. */
+export interface AnsweredBy { deviceId: string; company: string }
+
+/** One connection of a link, from its handshake until it drops. */
+export interface Connection extends Requests {
+  readonly live: boolean;
+  readonly by: AnsweredBy;
+}
+
 export class OfficeLink {
   private socket: SocketLike | null = null;
   private session: Session | null = null;
+  private by: AnsweredBy = { deviceId: '', company: '' };
   private nextId = 1;
   private waiting = new Map<number, { resolve(a: Answer): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> }>();
   private connecting: Promise<void> | null = null;
@@ -196,6 +209,7 @@ export class OfficeLink {
             const done = hs.finish(data);
             this.session = done.session;
             this.socket = socket;
+            this.by = { deviceId: done.deviceId, company: done.company };
             settled = true;
             clearTimeout(timer);
             if (this.options.pairing) {
@@ -299,6 +313,24 @@ export class OfficeLink {
   async request<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'count', path?: string, body?: unknown, key?: string): Promise<Answer<T>> {
     await this.connect();
     return (await this.send({ m: method, ...(path ? { p: path } : {}), ...(body !== undefined ? { b: body } : {}), ...(key ? { k: key } : {}) })) as Answer<T>;
+  }
+
+  /**
+   * The connection there is now, and no other: once it has dropped nothing more is sent over it, whatever the link has
+   * connected to since (the PC may have another company open by then).
+   */
+  here(): Connection {
+    const link = this;
+    const { socket, by } = this;
+    const live = () => !!socket && link.socket === socket;
+    return {
+      by,
+      get live() { return live(); },
+      async request<T = unknown>(method: string, path?: string, body?: unknown, key?: string): Promise<Answer<T>> {
+        if (!live()) throw new LinkError('closed');
+        return (await link.send({ m: method, ...(path ? { p: path } : {}), ...(body !== undefined ? { b: body } : {}), ...(key ? { k: key } : {}) })) as Answer<T>;
+      }
+    };
   }
 
   /** The app went to the background: no tries to connect until it is back. */

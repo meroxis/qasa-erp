@@ -26,6 +26,11 @@ export const STAFF_T = {
     'It reaches the PC as a list of its own (Settings → Office network → Phones), not inside an open count.',
     'وەک لیستێکی جیا دەگاتە کۆمپیوتەر (ڕێکخستنەکان ← تۆڕی نووسینگە ← مۆبایلەکان)، نەک لەناو جەردێکی کراوەدا.'
   ],
+  countOverList: [
+    'انتهى الجرد المفتوح على الحاسوب قبل وصول هذه الكميات: وصلت قائمةً منفصلة (الإعدادات ← شبكة المكتب ← الهواتف).',
+    'The open count was finished on the PC before this got there: it is there as a list of its own (Settings → Office network → Phones).',
+    'جەردە کراوەکە لەسەر کۆمپیوتەر تەواو کرا پێش ئەوەی ئەم بڕانە بگەن: وەک لیستێکی جیا گەیشتن (ڕێکخستنەکان ← تۆڕی نووسینگە ← مۆبایلەکان).'
+  ],
   kindArrival: ['استلام بضاعة', 'Goods received', 'وەرگرتنی کاڵا'],
 
   // ——— an expense with the photo of its receipt ———

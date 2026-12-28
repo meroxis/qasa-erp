@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import type { Item } from '../../api';
+import type { Item, OfficeApi } from '../../api';
 import { money, nameIn, qty } from '../../i18n';
 import { Icon } from '../../icons';
 import { radius, space } from '../../theme';
@@ -27,12 +27,24 @@ const REFRESH_MS = 10_000;
 /** The room and an order as read last: opened again without the link, they are shown with what is not sent (office-cache.ts). */
 const FLOOR = 'rs.floor';
 const orderKept = (id: string) => `rs.order.${id}`;
+/**
+ * The office's answer to a change of an order is the order as it is now: kept as read, also when its screen has gone (the
+ * dishes put on it while leaving), or it would open without them once the link is down and they would be picked twice.
+ * A try sent again is answered with less than the order: what was kept is then too old, and is forgotten.
+ */
+function keepOrder(id: string, order: RsOrder | undefined): RsOrder | null {
+  const whole = Array.isArray(order?.lines) ? order : null;
+  remember(orderKept(id), whole);
+  return whole;
+}
+/** Dishes onto an order. */
+const addTo = (api: Pick<OfficeApi, 'rsAdd'>, id: string) => (dishes: readonly DishDraft[], key: string) => api.rsAdd(id, dishes, key).then((order) => keepOrder(id, order));
 
 export function TablesScreen() {
   const { t, lang, p, rtl } = useLook();
   const { api, nav, go, explain, toast, state } = useApp();
   const load = useLoad(async () => {
-    await settleAll((id, dishes, key) => api.rsAdd(id, dishes, key));
+    await settleAll((id, dishes, key) => addTo(api, id)(dishes, key));
     const floor = await api.rsFloor();
     remember(FLOOR, floor);
     return floor;
@@ -159,7 +171,7 @@ export function TableOrderScreen({ id }: { id: string }) {
   const shown = useRef(true);
   // dishes whose answer was lost are asked about first (settlePicks): the order never shows them beside themselves
   const load = useLoad(async () => {
-    await settlePicks(id, (dishes, key) => api.rsAdd(id, dishes, key), () => { if (shown.current) redraw(); })
+    await settlePicks(id, addTo(api, id), () => { if (shown.current) redraw(); })
       .catch((e: unknown) => { if (picksOf(id).sent) throw e; setError(e); });
     const order = await api.rsOrder(id);
     remember(orderKept(id), order);
@@ -169,8 +181,11 @@ export function TableOrderScreen({ id }: { id: string }) {
   const { draft, sent: waiting } = picksOf(id);
   const setDraft = (change: (list: DishDraft[]) => DishDraft[]) => { const p = picksOf(id); keepPicks(id, { ...p, draft: change(p.draft) }); redraw(); };
   // the office's answer is the order as it is now: shown even if the link drops before it is read again, or dishes just
-  // added would be nowhere on the screen (a try sent again is answered with less than the order: read as usual then)
-  const show = (order: RsOrder | undefined) => { if (shown.current && Array.isArray(order?.lines)) load.set(order); };
+  // added would be nowhere on the screen
+  const show = (order: RsOrder | undefined) => {
+    const whole = keepOrder(id, order);
+    if (whole && shown.current) load.set(whole);
+  };
   const put = () => putPicks(id, (dishes, key) => api.rsAdd(id, dishes, key).then(show), uuidV4, () => { if (shown.current) redraw(); });
   const [noPrinter, setNoPrinter] = useState(false);
   const [search, setSearch] = useState('');
@@ -278,7 +293,7 @@ export function TableOrderScreen({ id }: { id: string }) {
       {o.ready > 0 && open && (
         <Card>
           <Txt v="bodyStrong" tone="ok">{t('rsReadyN', { n: o.ready })}</Txt>
-          <Button icon="bell" label={t('rsServed')} onPress={() => void run(() => api.rsServed(o.id))} busy={busy} />
+          <Button icon="bell" label={t('rsServed')} onPress={() => void run(() => api.rsServed(o.id).then(show))} busy={busy} />
         </Card>
       )}
       <Section title={t('rsOnOrder')}>
@@ -291,7 +306,7 @@ export function TableOrderScreen({ id }: { id: string }) {
                   value={t(STATE_KEY[state])} valueTone={STATE_TONE[state]}
                   right={open && state === 'unsent' && !waiting ? (
                     <Stepper value={Math.round(l.qtyMilli / 1000)} min={0} label={nameIn(lang, l.name)}
-                      onChange={(n) => void run(() => (n <= 0 ? api.rsRemoveLine(o.id, l.id) : api.rsChangeLine(o.id, l.id, n * 1000)))} />
+                      onChange={(n) => void run(() => (n <= 0 ? api.rsRemoveLine(o.id, l.id) : api.rsChangeLine(o.id, l.id, n * 1000)).then(show))} />
                   ) : undefined} />
               );
             })}

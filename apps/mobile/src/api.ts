@@ -1,6 +1,6 @@
 import { OfficeError, ok, q, safeId } from './answers';
 import { NOTHING_FOUND, readLookup, type ItemLookup } from './item-lookup';
-import type { OfficeLink } from './link';
+import type { Requests } from './link';
 import { ownerApi } from './owner/api';
 import type { Me } from './roles';
 import { staffApi } from './staff/api';
@@ -83,11 +83,11 @@ export { OfficeError, ok, q, safeId };
  * The office's API as the phone calls it: phone app 1.0's calls, then 1.1's for the owner and the managers
  * (owner/api.ts) and for the staff (staff/api.ts). No call is in two of them (logic.test.ts).
  */
-export function officeApi(link: OfficeLink) {
+export function officeApi(link: Requests) {
   return { ...coreApi(link), ...ownerApi(link), ...staffApi(link), ...waiterApi(link) };
 }
 
-export function coreApi(link: OfficeLink) {
+export function coreApi(link: Requests) {
   return {
     me: async () => ok(await link.request<Me>('GET', '/api/auth/me')),
     settings: async () => ok(await link.request<Settings>('GET', '/api/settings')),

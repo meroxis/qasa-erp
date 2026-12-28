@@ -34,14 +34,19 @@ export class Asker {
     open.resolve(yes);
   }
 
+  /** The question that is open, if any, is answered no. */
+  drop(): void {
+    if (this.open) this.answer(this.open.question, false);
+  }
+
   /** The box is on the screen (ConfirmHost); what this returns takes it away. */
   host(show: (question: Question | null) => void): () => void {
     // the box of another screen that is still there: its question goes with it
-    if (this.open) this.answer(this.open.question, false);
+    this.drop();
     this.show = show;
     return () => {
       if (this.show !== show) return;
-      if (this.open) this.answer(this.open.question, false);
+      this.drop();
       this.show = null;
     };
   }

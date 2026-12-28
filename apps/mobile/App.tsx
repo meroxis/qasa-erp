@@ -10,8 +10,9 @@ import { explainWith } from './src/explain';
 import { FONT_SOURCES } from './src/fonts';
 import { companyName, isRtl, translate, type Key, type Lang } from './src/i18n';
 import type { IconName } from './src/icons';
-import { LinkError, OfficeLink, type LinkState, type OfficeInfo, type Route as LinkRoute, type SocketLike } from './src/link';
-import { ConfirmHost } from './src/confirm';
+import { KnownOffice } from './src/known-office';
+import { LinkError, OfficeLink, type AnsweredBy, type Connection, type LinkState, type OfficeInfo, type Route as LinkRoute, type SocketLike } from './src/link';
+import { ConfirmHost, dropQuestion } from './src/confirm';
 import { ListsCtx, NEW_SALE, type Arrival, type Lists, type SaleAs } from './src/lists';
 import { shouldLock, type LockSettings } from './src/lock';
 import { canGoBack, current, initialNav, navigate, type Tab } from './src/nav';
@@ -59,9 +60,12 @@ function deviceLanguage(): Lang {
   return code === 'ar' ? 'ar' : code === 'ckb' || code === 'ku' ? 'ku' : 'en';
 }
 
-/** Whose work what is made on the phone is: the company it is paired with and who it acts as there (outbox.ts). */
-const ownerOf = (office: OfficeInfo, me: Me | null, lang: Lang): Owner => ({
-  office: `${office.serverKey}|${office.company}`, ...(me?.companyTag ? { company: me.companyTag } : {}), user: whoIs(me),
+/**
+ * Whose work what is made on the phone is: the company it is paired with and who it acts as there (outbox.ts). `by`: who
+ * answered last; an office from before 2.1 sends no tag of its company, and its PC may have another one open.
+ */
+const ownerOf = (office: OfficeInfo, me: Me | null, lang: Lang, by: AnsweredBy | null): Owner => ({
+  office: `${office.serverKey}|${by && by.deviceId !== office.deviceId ? by.company : office.company}`, ...(me?.companyTag ? { company: me.companyTag } : {}), user: whoIs(me),
   name: [companyName(lang, me?.companyNames, office.company), actsAs(me)].filter(Boolean).join(' · ')
 });
 
@@ -83,6 +87,8 @@ function Main() {
   const [bioReady, setBioReady] = useState(false);
   const [link, setLink] = useState<OfficeLink | null>(null);
   const [state, setState] = useState<LinkState>('offline');
+  const [at, setAt] = useState<Connection | null>(null);
+  const [by, setBy] = useState<AnsweredBy | null>(null);
   const [via, setVia] = useState<LinkRoute | null>(null);
   const [detail, setDetail] = useState<string | undefined>();
   const [pairNote, setPairNote] = useState<string | null>(null);
@@ -129,7 +135,13 @@ function Main() {
   const makeLink = useCallback((info: OfficeInfo, phone: KeyPair, phoneName: string, pairing?: { id: string; secret: Uint8Array }) => {
     const l = new OfficeLink({
       office: info, phone, name: phoneName, pairing, socket, app: APP,
-      onState: (st, d, v) => { setState(st); setDetail(d); setVia(v ?? null); },
+      onState: (st, d, v) => {
+        const here = st === 'online' ? l.here() : null;
+        setState(st);
+        setDetail(d);
+        setVia(v ?? null);
+        setAt(here);
+      },
       onPaired: (deviceId, company) => {
         const saved = { ...info, deviceId, company: company || info.company };
         void saveOffice(saved);
@@ -137,6 +149,7 @@ function Main() {
       }
     });
     setLink((old) => { old?.close(); return l; });
+    setBy(null);
     return l;
   }, []);
 
@@ -145,7 +158,9 @@ function Main() {
     if (office?.deviceId && key && !link) void makeLink(office, key, name || 'Phone').connect().catch(() => {});
   }, [office, key, link, name, makeLink]);
 
-  const api = useMemo(() => (link ? officeApi(link) : null), [link]);
+  // (a change goes only over a connection in which the office has said whose it is: known-office.ts)
+  const there = useMemo(() => (link ? new KnownOffice(link) : null), [link]);
+  const api = useMemo(() => (there ? officeApi(there) : null), [there]);
 
   // what screens keep in memory of the office belongs to the office paired now (office-cache.ts): another office, or
   // none, forgets it
@@ -153,29 +168,33 @@ function Main() {
 
   // and what is made on the phone, to the company and the person it is paired for: nothing of theirs is sent for another
   // (an office that removed the phone keeps its place, `office` without a device: what an older app kept was for it)
-  const owner = useMemo(() => (office?.deviceId ? ownerOf(office, me, lang) : null), [office, me, lang]);
+  const owner = useMemo(() => (office?.deviceId ? ownerOf(office, me, lang, by) : null), [office, me, lang, by]);
   useEffect(() => {
-    if (office) void outbox.setOwner(owner, ownerOf(office, me, lang)).catch(() => {});
-  }, [outbox, owner, office, me, lang]);
+    if (office) void outbox.setOwner(owner, ownerOf(office, me, lang, by)).catch(() => {});
+  }, [outbox, owner, office, me, lang, by]);
 
   /** One change from the outbox to the office, with its own key (`last` keeps the office's answer for the screen). */
   const sender = useCallback((last?: { e: unknown; b?: unknown }) => async (item: OutboxItem, blob: () => Promise<string | null>): Promise<unknown> => {
-    if (!api) throw new LinkError('closed');
     try {
+      if (!there) throw new LinkError('closed');
+      // this connection from here to the end: what it needs first (the safe, a photo) may take long enough for it to drop
+      const now = officeApi(there.now());
       let change = item;
       if (lacksTerms(item.body)) {
         // written before the office had said the safe or the rate: they are kept with it first, so every try is the same
-        change = { ...item, body: fillTerms(item.body, await sellingTerms(api, me?.user?.branchLimited === true, featuresOf(me).has('figures'))) };
+        change = { ...item, body: fillTerms(item.body, await sellingTerms(now, me?.user?.branchLimited === true, featuresOf(me).has('figures'))) };
         await outbox.fill(item.id, change.body);
       }
-      const answer = await sendItem(api, change, blob);
+      const answer = await sendItem(now, change, blob);
       if (last) last.b = answer;
+      // (told on its screen when it was sent from there)
+      else if ((answer as { asList?: unknown } | null)?.asList === true) setToastText({ text: t('countOverList'), kind: 'plain' });
       return answer;
     } catch (e) {
       if (last) last.e = e;
       throw e;
     }
-  }, [api, me, outbox]);
+  }, [there, me, outbox, t]);
 
   // what waited goes by itself; receipts (and expenses) that went say what the office made of them (and stay under
   // Waiting to send)
@@ -194,6 +213,7 @@ function Main() {
    * with nothing picked, whether they unpaired it, the office removed it or it answers for another company.
    */
   const startAnew = useCallback(() => {
+    dropQuestion();
     forgetOffice();
     forgetPicks();
     cleanTemporaryFiles();
@@ -213,29 +233,43 @@ function Main() {
   // whenever the link comes up: who the phone acts as now (the admin may have changed the role), and which company the
   // PC has open. Nothing is sent before it has said so (`known`): it could be for another one.
   const [known, setKnown] = useState(false);
-  const meNow = useRef<Me | null>(null);
-  meNow.current = me;
-  const gotMe = useCallback((m: Me) => {
-    if (anotherOwner(meNow.current, m)) {
+  const last = useRef({ me, by, lang });
+  last.current = { me, by, lang };
+  const gotMe = useCallback((m: Me, from: AnsweredBy) => {
+    if (!office || !there) return;
+    const before = last.current;
+    // (without a tag of the company to compare: by the phone's id there, which each company of a PC gives it)
+    const elsewhere = !(m.companyTag && before.me?.companyTag) && from.deviceId !== (before.by?.deviceId ?? office.deviceId);
+    if (elsewhere || anotherOwner(before.me, m)) {
+      there.another();
       startAnew();
       setOfficeScope(officeScope(office));
     }
+    // (before anything can be sent over this connection, not once the screens are drawn again)
+    void outbox.setOwner(ownerOf(office, m, before.lang, from)).catch(() => {});
+    setBy(from);
     setMe(m);
     void saveMe(m);
-  }, [office, startAnew]);
+  }, [office, there, outbox, startAnew]);
   const refreshMe = useCallback(() => {
-    if (api) void api.me().then(gotMe).catch(() => {});
-  }, [api, gotMe]);
+    if (at) void officeApi(at).me().then((m) => gotMe(m, at.by)).catch(() => {});
+  }, [at, gotMe]);
   useEffect(() => {
-    if (state !== 'online' || !api) return;
+    // (while pairing: once it is kept which office this is)
+    if (!at || !there || !office?.deviceId) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let over = false;
     const ask = () => {
-      api.me().then((m) => { if (!over) { gotMe(m); setKnown(true); } }).catch(() => { if (!over) timer = setTimeout(ask, 5_000); });
+      officeApi(at).me().then((m) => {
+        if (over) return;
+        gotMe(m, at.by);
+        there.known(at);
+        setKnown(true);
+      }).catch(() => { if (!over) timer = setTimeout(ask, 5_000); });
     };
     ask();
-    return () => { over = true; clearTimeout(timer); setKnown(false); };
-  }, [state, api, gotMe]);
+    return () => { over = true; clearTimeout(timer); there.lost(); setKnown(false); };
+  }, [at, there, office?.deviceId, gotMe]);
   useEffect(() => {
     if (!known || !api) return;
     void api.warehouses().then((w) => {
@@ -320,27 +354,30 @@ function Main() {
     if (detail !== 'unknown_device' || !office) return;
     link?.close();
     setLink(null);
-    void outbox.setOwner(null, ownerOf(office, me, lang)).catch(() => {});
+    void outbox.setOwner(null, ownerOf(office, me, lang, by)).catch(() => {});
     setOffice(null);
     startAnew();
     setPairNote(t('unknownDevice'));
     void forgetMe();
     void saveOffice({ ...office, deviceId: null });
-  }, [detail, office, link, t, lang, outbox, me, startAnew]);
+  }, [detail, office, link, t, lang, outbox, me, by, startAnew]);
 
   const setLang = useCallback((l: Lang) => { setLangState(l); void saveLang(l); }, []);
   const features = useMemo(() => featuresOf(me), [me]);
   const can = useCallback((f: Feature) => features.has(f), [features]);
 
   const ctx: AppCtx | null = useMemo(() => {
-    if (!api) return null;
+    if (!api || !there) return null;
     /** A change for the office: kept (encrypted) before the first try, then sent with its own key; see AppCtx.queueFor. */
     const queueFor = async (kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string, blob?: string) => {
-      // kept before the first try: nothing is lost if the answer never comes
-      const item = await outbox.add(kind, body, summary, target, blob);
+      // kept before the first try: nothing is lost if the answer never comes. Whose it is, is as this screen knew it
+      const item = await outbox.add(kind, body, summary, target, blob, owner);
       const last: { e: unknown; b?: unknown } = { e: null };
-      // (just connected, and the PC hasn't said for which company: it goes by itself once it has)
-      if (state === 'online' && !known) return { result: 'queued' as const, answer: null };
+      // not connected, or the PC hasn't said for which company: it goes by itself once it has
+      if (!there.ready) {
+        link?.resume();
+        return { result: 'queued' as const, answer: null };
+      }
       const outcome = await outbox.sendOne(item.id, sender(last));
       if (outcome === 'sent') return { result: (kind === 'receipt' || kind === 'expense') && receiptPosted(last.b) ? 'posted' as const : 'sent' as const, answer: last.b };
       if (outcome === 'wait') return { result: 'queued' as const, answer: null };
@@ -361,14 +398,14 @@ function Main() {
         if (known) replay();
       },
       deleteOutbox: (id) => outbox.remove(id),
-      deleteOthers: () => outbox.removeOthers(),
+      deleteOthers: () => outbox.removeAll(others.map((i) => i.id)),
       nav: dispatch,
       go: (route) => dispatch({ type: 'push', route }),
       back: () => dispatch({ type: 'back' }),
       reconnect: () => { link?.resume(); },
       explain, toast, refreshMe
     };
-  }, [api, state, known, via, detail, lang, office, me, can, mine, others, outbox, sender, link, replay, explain, toast, refreshMe]);
+  }, [api, there, state, known, via, detail, lang, office, me, owner, can, mine, others, outbox, sender, link, replay, explain, toast, refreshMe]);
 
   const prefs: Prefs = {
     theme: themeChoice,

@@ -50,6 +50,20 @@ describe('a question to the person', () => {
     expect(await answer).toBe(false);
   });
 
+  it('is a no when what it was about is gone (the phone answers for another company)', async () => {
+    const { asker, box } = hosted();
+    asker.drop();
+    const answer = asker.ask(Q('move the stock'));
+    asker.drop();
+    expect([await answer, box.shown]).toEqual([false, null]);
+    const next = Q('next');
+    const later = asker.ask(next);
+    asker.answer(next, true);
+    expect(await later).toBe(true);
+    const app = readFileSync(join(__dirname, '../App.tsx'), 'utf8');
+    expect(app.slice(app.indexOf('const startAnew = '), app.indexOf('}, []);', app.indexOf('const startAnew = ')))).toContain('dropQuestion()');
+  });
+
   it('is a no when nobody can show it, or its box is taken away while it is open', async () => {
     expect(await new Asker().ask(Q('no host'))).toBe(false);
     const { asker, box, leave } = hosted();

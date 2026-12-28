@@ -64,10 +64,17 @@ export function CartScreen() {
     }
   });
 
+  // no line left is no sale: the next one doesn't begin on credit for this one's customer
+  const keepLines = (left: typeof lists.cart) => {
+    lists.setCart(left);
+    if (left.length) return;
+    lists.setCustomer(null);
+    lists.setSaleAs(NEW_SALE);
+  };
   const modes = [...(can('sale') ? [{ value: 'sale' as const, label: t('modeSale') }] : []), ...(can('order') ? [{ value: 'order' as const, label: t('modeOrder') }] : [])];
   return (
     <Screen title={t('cart')} large
-      right={lists.cart.length ? <IconButton icon="trash" label={t('emptyCart')} tone="bad" onPress={() => { lists.setCart([]); lists.setCustomer(null); lists.setSaleAs(NEW_SALE); setMessage(null); }} /> : undefined}
+      right={lists.cart.length ? <IconButton icon="trash" label={t('emptyCart')} tone="bad" onPress={() => { keepLines([]); setMessage(null); }} /> : undefined}
       footer={lines.length ? (
         <>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }} accessible accessibilityLabel={`${t('total')} ${money(sum, currency, lang)}`}>
@@ -119,7 +126,7 @@ export function CartScreen() {
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                     <Stepper label={nameIn(lang, l.item.name)} value={l.qty}
                       onChange={(v) => lists.setCart(lists.cart.map((x) => (x === l ? { ...x, qty: v } : x)))} />
-                    <IconButton icon="trash" tone="bad" label={`${t('remove')} ${nameIn(lang, l.item.name)}`} onPress={() => lists.setCart(lists.cart.filter((x) => x !== l))} />
+                    <IconButton icon="trash" tone="bad" label={`${t('remove')} ${nameIn(lang, l.item.name)}`} onPress={() => keepLines(lists.cart.filter((x) => x !== l))} />
                   </View>
                   <Txt v="caption" tone="ink3">{`${money(l.item.salePrice, l.item.saleCurrency, lang)} × ${l.qty}`}</Txt>
                 </View>

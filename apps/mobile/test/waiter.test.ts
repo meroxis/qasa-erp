@@ -183,6 +183,38 @@ describe('dishes on their way to the office', () => {
     forgetPicks();
   });
 
+  it('sent, or left, while a lost answer is being asked about: the other dishes go too, after it', async () => {
+    const o = office();
+    keepPicks('t10', { draft: [pick('tea')], sent: { key: 'k10', dishes: [pick('kebab')] } });
+    let answer: () => void = () => {};
+    const settling = settlePicks('t10', async (d, k) => { await new Promise<void>((resolve) => { answer = resolve; }); await o.add(d, k); });
+    const put = putPicks('t10', o.add, key);
+    // (asked twice, it is one; and the room waits for the whole of it)
+    expect(putPicks('t10', o.add, key)).toBe(put);
+    const ended = putsUnderWay();
+    expect(o.added).toEqual([]);
+    answer();
+    await Promise.all([settling, put, ended]);
+    expect(o.added).toEqual(['kebab1', 'tea1']);
+    expect([picksOf('t10'), putsUnderWay()]).toEqual([{ draft: [], sent: null }, null]);
+    // refused: nothing more goes by itself, the waiter looks at them first
+    keepPicks('t10', { draft: [pick('tea')], sent: { key: 'k11', dishes: [pick('kebab')] } });
+    const refusal = settlePicks('t10', async () => { throw new OfficeError(409, 'closed', null); }).catch(() => 'refused');
+    await expect(putPicks('t10', o.add, key)).rejects.toThrow('closed');
+    expect([await refusal, picksOf('t10').draft.map((d) => d.itemId), o.added.length]).toEqual(['refused', ['kebab', 'tea'], 2]);
+    forgetPicks();
+  });
+
+  it('keeps the order as the office answered it, also when its screen has gone', () => {
+    const tables = readFileSync(join(root, 'src/screens/staff/tables.tsx'), 'utf8');
+    const show = tables.slice(tables.indexOf('const show = '), tables.indexOf('const put = '));
+    expect(show.indexOf('keepOrder(id, order)')).toBeLessThan(show.indexOf('shown.current'));
+    // every answer that is an order is kept: none is asked for and thrown away
+    const asked = tables.match(/api\.rs(Add|Send|Served|RemoveLine|ChangeLine)\(/g)!;
+    expect(asked).toHaveLength(6);
+    expect(tables.match(/\.then\(show\)|show\(order\)|keepOrder\(id, order\)\)/g)).toHaveLength(5);
+  });
+
   it('asks about every order\'s before the tables are read; what the office refuses is picked again', async () => {
     keepPicks('t8', { draft: [], sent: { key: 'k8', dishes: [pick('kebab')] } });
     keepPicks('t9', { draft: [pick('tea')], sent: { key: 'k9', dishes: [pick('kebab')] } });

@@ -149,6 +149,11 @@ phone that its office removed and that is paired with another company, or for an
 Waiting to send: whose it is and how many, never what. A sale or a receipt made before the phone had read the safe and
 the dollar's rate is kept without them, and gets them from the office when it is sent.
 
+One PC can keep several companies and open another one at any time, and the link comes back by itself. So every change,
+from the waiting list or from a screen, goes only over a connection in which the office has said which company and which
+person this is, and over no other (`src/known-office.ts`): one that drops takes what was about to be sent with it. When
+it is another company than before, open screens, lists and questions are closed.
+
 From 1.1 expenses, stock transfers and goods that arrived wait there too. An expense's receipt photo waits beside it
 as a file of its own, sealed the same way and bound to its item (a photo moved to another item does not open), and
 goes with it; at most 10 photos wait at once. One arrival per purchase order may wait, dated the day it was scanned.
@@ -281,6 +286,12 @@ export QASA_ANDROID_KEYSTORE_PASSWORD_FILE=$USERPROFILE/.qasa-keys/qasa-mobile-r
 # → android/app/build/outputs/apk/release/app-release.apk
 node scripts/check-release-apk.mjs android/app/build/outputs/apk/release/app-release.apk
 ```
+
+Two config plugins of 1.3 change what prebuild writes. `plugins/with-text-width.js` has Android measure text by the
+width it is drawn with (else the last word of an Arabic line could be missing). `plugins/with-print-page-gone.js` has the
+app live on when Android ends the hidden page a PDF is drawn in: it changes one file of the installed expo-print and has
+it compiled from source. Both stop the build with a message when a package they change is not as they know it, or when
+packages were installed again after prebuild.
 
 Without `QASA_ANDROID_KEYSTORE` a release build stops at its first step with a message (from 1.0.2: before, it was
 signed with React Native's public debug key without a word, and phones could never update from such an APK). Only an

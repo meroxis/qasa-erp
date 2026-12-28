@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CountSession, Item, Warehouse } from '../src/api';
+import { OfficeError, type CountSession, type Item, type OfficeApi, type Warehouse } from '../src/api';
 import { LinkError } from '../src/link';
 import { translate, type Key } from '../src/i18n';
 import { NEW_SALE, type Arrival } from '../src/lists';
 import { forgetOffice, setOfficeScope } from '../src/office-cache';
+import type { OutboxItem } from '../src/outbox';
+import { sendItem } from '../src/send';
 import { CountScreen } from '../src/screens/items';
 import { ReceiveOrderScreen } from '../src/screens/staff/receive';
 
@@ -86,6 +88,22 @@ describe('a count', () => {
     (button(await page(), 'sendCount').props.onPress as () => void)();
     await settle();
     expect(now.sent).toMatchObject([{ kind: 'countSession', target: 'count-1' }]);
+    // finished on the PC before it gets there: the same quantities go as a list for the admin, and it says so
+    const asked: unknown[] = [];
+    const over = (code: string) => ({
+      countInto: async (id: string, body: unknown) => { asked.push([id, body]); throw new OfficeError(409, code, null); },
+      sendCount: async (body: unknown, key: string) => { asked.push([key, body]); return { id: 'list-1' }; }
+    }) as unknown as OfficeApi;
+    const kept = { ...now.sent[0]!, id: 'key-1' } as unknown as OutboxItem;
+    expect(await sendItem(over('action_not_allowed'), kept, async () => null)).toEqual({ id: 'list-1', asList: true });
+    expect(asked).toEqual([
+      ['count-1', { counts: [{ itemId: 'lamb', countedMilli: 14_000 }] }],
+      ['key-1', { warehouseId: 'w-1', lines: [{ itemId: 'lamb', code: 'LAMB', name: 'lamb', qty: 14 }] }]
+    ]);
+    await expect(sendItem(over('forbidden'), kept, async () => null)).rejects.toThrow('forbidden');
+    // one kept by an older app has no list with it: refused, as before
+    const { list: _, ...old } = kept.body as { list: unknown };
+    await expect(sendItem(over('action_not_allowed'), { ...kept, body: old }, async () => null)).rejects.toThrow('action_not_allowed');
   });
 
   it('says it goes as a list of its own when it isn\'t known whether one is open', async () => {

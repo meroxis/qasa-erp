@@ -1,7 +1,7 @@
 import { ok, q, safeId } from '../answers';
 import type { Currency, Item, Names, Warehouse } from '../api';
 import type { Lang } from '../i18n';
-import type { OfficeLink } from '../link';
+import type { Requests } from '../link';
 
 /**
  * The office's answers and calls of phone app 1.1's staff features (the same shapes as the desktop app's API). The
@@ -79,7 +79,7 @@ export interface OrderDetail {
 /** A scanned barcode: the item, and the unit when it is one of the item's units' barcodes (a box). */
 export interface BarcodeHit { item: (Item & { trackStock?: boolean; units?: { unit: string; factorMilli: number }[] }) | null; unit: string | null }
 
-export function staffApi(link: OfficeLink) {
+export function staffApi(link: Requests) {
   return {
     moneyAccounts: async () => ok(await link.request<{ accounts: MoneyAccount[] }>('GET', '/api/banking/accounts')).accounts,
     /** a voucher's receipt photo as a data: URL (a JPEG only: anything else is not shown) */

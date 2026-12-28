@@ -318,11 +318,12 @@ export class Outbox {
 
   /**
    * A new change, written to storage before anything is sent. `blob` (1.1): a photo kept beside it (base64), written
-   * first and encrypted on its own; at most PHOTOS_MAX such items wait at once.
+   * first and encrypted on its own; at most PHOTOS_MAX such items wait at once. `owner`: whose it is, as the screen that
+   * made it knew them; the phone may have been removed or answer for another company since.
    */
-  async add(kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string, blob?: string): Promise<OutboxItem> {
+  async add(kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string, blob?: string, owner: Owner | null = this.owner): Promise<OutboxItem> {
     if (this.items.length >= OUTBOX_MAX) throw new Error('outbox_full');
-    const item: OutboxItem = { id: uuidV4(), kind, body, summary, createdAt: new Date().toISOString(), attempts: 0, ...(target ? { target } : {}), ...(this.owner ? { owner: { ...this.owner } } : {}) };
+    const item: OutboxItem = { id: uuidV4(), kind, body, summary, createdAt: new Date().toISOString(), attempts: 0, ...(target ? { target } : {}), ...(owner ? { owner: { ...owner } } : {}) };
     if (blob !== undefined) {
       if (!this.storage.writeBlob || !this.storage.readBlob || !this.storage.removeBlob) throw new Error('outbox_blobs_unsupported');
       if (this.photos() >= PHOTOS_MAX) throw new Error('outbox_photos_full');
@@ -348,10 +349,10 @@ export class Outbox {
     await this.dropBlob(item);
   }
 
-  /** What waits for another office or person (it can't be sent from here), all of it. */
-  async removeOthers(): Promise<void> {
-    const gone = this.items.filter((i) => !belongs(i, this.owner));
-    this.items = this.items.filter((i) => belongs(i, this.owner));
+  /** Several at once: those shown when the person said to delete them, whatever has changed since. */
+  async removeAll(ids: readonly string[]): Promise<void> {
+    const gone = this.items.filter((i) => ids.includes(i.id));
+    this.items = this.items.filter((i) => !ids.includes(i.id));
     await this.save();
     for (const item of gone) await this.dropBlob(item);
   }
@@ -407,11 +408,11 @@ export class Outbox {
     return outcome;
   }
 
-  /** One change now (just made on a screen), with its key: what became of it. */
+  /** One change now (just made on a screen), with its key: what became of it. Someone else's by now: it waits. */
   async sendOne(id: string, send: Sender): Promise<Outcome> {
     const item = this.items.find((i) => i.id === id);
     if (!item) return 'sent';
-    return this.tryOne(item, send);
+    return belongs(item, this.owner) ? this.tryOne(item, send) : 'wait';
   }
 
   /**

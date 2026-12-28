@@ -1,6 +1,6 @@
 import { OfficeError, ok, q, safeId } from '../answers';
 import type { Currency, Money, Names } from '../api';
-import type { OfficeLink } from '../link';
+import type { Requests } from '../link';
 
 /**
  * The office's API for what phone app 1.1 does for the owner and the managers: the vouchers that wait (and acting on
@@ -103,7 +103,7 @@ export interface DayClose {
   lowStock: { count: number };
 }
 
-export function ownerApi(link: OfficeLink) {
+export function ownerApi(link: Requests) {
   return {
     voucherApproval: async () => ok(await link.request<ApprovalState>('GET', '/api/voucher-approval')),
     /** what waits for approval, the drafts, or the checked entries (up to the office's 500, newest first) */

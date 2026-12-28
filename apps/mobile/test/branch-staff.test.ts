@@ -165,6 +165,18 @@ describe('the safe of a sale and of a receipt', () => {
     }
   });
 
+  it('starts anew when the last line is taken off: the next sale isn\'t on credit for this one\'s customer', () => {
+    for (const [cart, anew] of [[[{ item, qty: 2 }], true], [[{ item, qty: 2 }, { item: { ...item, id: 'i-2', name: names('Cable') }, qty: 1 }], false]] as const) {
+      const set: Record<string, unknown> = {};
+      now.lists = { cart, setCart: (c: unknown[]) => { set.lines = c.length; }, customer: { id: 'c-1', name: 'Raz' }, setCustomer: (c: unknown) => { set.customer = c; }, warehouseId: 'w-1', setWarehouseId: () => {}, warehouses: [],
+        saleAs: { mode: 'sale', payment: 'credit' }, setSaleAs: (a: unknown) => { set.saleAs = a; } };
+      now.states = [];
+      const bin = draw(CartScreen).find((n) => n.type === 'IconButton' && n.props.label === `${translate('en', 'remove')} Charger`)!;
+      (bin.props.onPress as () => void)();
+      expect(set).toEqual(anew ? { lines: 0, customer: null, saleAs: NEW_SALE } : { lines: 1 });
+    }
+  });
+
   it('goes with money received from a customer', async () => {
     now.api = { settings: async () => settings, moneyAccounts: async () => OWN, customer: async () => ({ id: 'c-1', name: 'Raz', accountCode: '161', balance: 50_000 }) };
     for (const [limited, cash] of [[false, '1811'], [true, '1812']] as const) {
@@ -226,6 +238,22 @@ describe('where a transfer may go', () => {
       expect(needsTwo(nodes)).toBe(n === 1);
       expect(chips(nodes, 'mvTo')).toEqual(n === 1 ? [] : ['Store w-2 *']);
     }
+  });
+
+  it('is never another one than was chosen: none, and nothing to press, until the chosen one is there', async () => {
+    lists([own('w-2'), own('w-3')], { from: 'w-2', to: 'w-1' });
+    now.loading = true;
+    const move = (nodes: Node[]) => nodes.find((n) => n.type === 'Button' && n.props.label === translate('en', 'mvSend'))!;
+    let nodes = draw(TransferScreen);
+    expect(chips(nodes, 'mvTo')).toEqual(['Store w-3']);
+    expect(move(nodes).props.disabled).toBe(true);
+    await press(nodes, translate('en', 'mvSend'));
+    expect(now.sent).toEqual([]);
+    now.loading = false;
+    now.data = [place('w-1'), place('w-2'), place('w-3')];
+    nodes = draw(TransferScreen);
+    expect(chips(nodes, 'mvTo')).toEqual(['Store w-1 *', 'Store w-3']);
+    expect(move(nodes).props.disabled).toBe(false);
   });
 
   it('starts, as before, at the next warehouse of their own', () => {

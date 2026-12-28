@@ -1,7 +1,7 @@
 import { OfficeError, ok, safeId } from '../answers';
 import type { Names } from '../api';
 import { nameIn, translate, type Lang } from '../i18n';
-import type { OfficeLink } from '../link';
+import type { Requests } from '../link';
 
 /**
  * A restaurant's waiter at the table (phone app 1.3, with an office of Qasa ERP 2.1 that offers 'waiter'): the room
@@ -103,16 +103,25 @@ export function notSent(order: Pick<RsOrderSummary, 'id' | 'unsent'>): number {
   return order.unsent + draft.length + (sent?.dishes.length ?? 0);
 }
 
-const putting = new Map<string, Promise<void>>();
+/** What is under way for an order; `settling`: only what went out before and got no answer. */
+interface Putting { work: Promise<void>; settling: boolean }
+const putting = new Map<string, Putting>();
 /** The picked dishes going onto their orders at this moment: done when all of them have an answer (null: none are). */
-export const putsUnderWay = (): Promise<unknown> | null => (putting.size ? Promise.allSettled([...putting.values()]) : null);
+export const putsUnderWay = (): Promise<unknown> | null => (putting.size ? Promise.allSettled([...putting.values()].map((p) => p.work)) : null);
 /**
  * Puts what is picked on the order: first what went out before and got no answer, exactly as it was, then the rest.
  * Throws as the office or the link does: what was refused is picked again, what got no answer waits as it was sent.
- * Asked again while it is under way, it is the same one.
+ * Asked again while it is under way, it is the same one; while only a lost answer is being asked about (settlePicks), it
+ * comes after that, and not at all when the office refused those: they are picked again, for the waiter to look at.
  */
 export function putPicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void = () => {}): Promise<void> {
-  return putOnce(orderId, () => putAll(orderId, add, newKey, changed, false));
+  const now = putting.get(orderId);
+  if (now && !now.settling) return now.work;
+  if (!now && picksOf(orderId) === NOTHING) return Promise.resolve();
+  return begin(orderId, false, async () => {
+    if (now) await now.work;
+    await putAll(orderId, add, newKey, changed, false);
+  });
 }
 /**
  * Only what went out and got no answer, exactly as it was: asked before the order is read again. The office may have
@@ -120,19 +129,18 @@ export function putPicks(orderId: string, add: (dishes: readonly DishDraft[], ke
  * What is still being picked stays on the phone.
  */
 export function settlePicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, changed: () => void = () => {}): Promise<void> {
-  return picksOf(orderId).sent || putting.has(orderId) ? putOnce(orderId, () => putAll(orderId, add, () => '', changed, true)) : Promise.resolve();
+  const now = putting.get(orderId);
+  if (now) return now.work;
+  return picksOf(orderId).sent ? begin(orderId, true, () => putAll(orderId, add, () => '', changed, true)) : Promise.resolve();
 }
 /** The same for every order with dishes out: before the tables are read. What the office refused is picked again. */
 export async function settleAll(add: (orderId: string, dishes: readonly DishDraft[], key: string) => Promise<unknown>): Promise<void> {
   for (const [orderId, p] of [...kept]) if (p.sent) await settlePicks(orderId, (dishes, key) => add(orderId, dishes, key)).catch(() => {});
 }
 
-function putOnce(orderId: string, put: () => Promise<void>): Promise<void> {
-  const underWay = putting.get(orderId);
-  if (underWay) return underWay;
-  if (picksOf(orderId) === NOTHING) return Promise.resolve();
-  const work = put().finally(() => putting.delete(orderId));
-  putting.set(orderId, work);
+function begin(orderId: string, settling: boolean, put: () => Promise<void>): Promise<void> {
+  const work = put().finally(() => { if (putting.get(orderId)?.work === work) putting.delete(orderId); });
+  putting.set(orderId, { work, settling });
   return work;
 }
 async function putAll(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void, waitingOnly: boolean): Promise<void> {
@@ -165,7 +173,7 @@ export function lineState(l: Pick<RsLine, 'voided' | 'ticket' | 'readyAt' | 'ser
 /** Minutes a table has been eating (never below none). */
 export const minutesSince = (iso: string, now: number): number => Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000));
 
-export function waiterApi(link: OfficeLink) {
+export function waiterApi(link: Requests) {
   const order = (id: string) => `/api/restaurant/orders/${safeId(id)}`;
   return {
     rsFloor: async () => ok(await link.request<RsFloor>('GET', '/api/restaurant/floor')),

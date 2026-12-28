@@ -418,13 +418,27 @@ describe('whose a waiting change is', () => {
     expect(await sentBy(box)).toEqual([{ n: 1 }]);
   });
 
-  it('can be deleted when it can\'t go from here, with its photo; the rest stays', async () => {
+  it('can be deleted when it can\'t go from here: what was shown, and nothing else although the phone was removed meanwhile', async () => {
     const box = await kept(memory(), OTHER);
-    await box.add('sale', { n: 1 }, summary);
+    const theirs = await box.add('sale', { n: 1 }, summary);
     await box.setOwner(LAS);
     await box.add('sale', { n: 2 }, summary);
-    await box.removeOthers();
+    await box.setOwner(null, LAS);
+    await box.removeAll([theirs.id]);
     expect(box.list().map((i) => i.body)).toEqual([{ n: 2 }]);
+  });
+
+  it('is whoever\'s screen made it, although the phone answers for someone else by then, and isn\'t sent for them', async () => {
+    const box = await kept(memory(), LAS);
+    await box.setOwner(OTHER);
+    const late = await box.add('transfer', { n: 1 }, summary, undefined, undefined, LAS);
+    expect(await box.sendOne(late.id, async () => { throw new Error('sent'); })).toBe('wait');
+    expect(await sentBy(box)).toEqual([]);
+    await box.setOwner(null, OTHER);
+    await box.setOwner(OTHER);
+    expect(await sentBy(box)).toEqual([]);
+    await box.setOwner(LAS);
+    expect(await sentBy(box)).toEqual([{ n: 1 }]);
   });
 });
 
