@@ -1,9 +1,9 @@
 import { View } from 'react-native';
 import { today } from '../api';
-import { cartCurrency, leftAfter, lineAmount, linesIn, orderBody, paymentReady, saleBody, total, type Payment } from '../documents';
+import { cartCurrency, lineAmount, linesIn, orderBody, paymentReady, saleBody, total, type Payment } from '../documents';
 import { withItem } from '../explain';
 import { money, nameIn, onePhone } from '../i18n';
-import { NEW_SALE, unlessChosen, useLists } from '../lists';
+import { NEW_SALE, useLists } from '../lists';
 import { lastTerms, sellingTerms } from '../own-safe';
 import { space } from '../theme';
 import { Banner, Button, Card, Chip, EmptyState, Group, IconButton, ListItem, Screen, Section, Segmented, Stepper, Txt, useApp, useLook, useNotice } from '../ui';
@@ -55,9 +55,7 @@ export function CartScreen() {
           lines, currency, date, warehouseId: lists.warehouseId!, customer, payment, notes,
           cashAccount: cash, rateX100
         }), summary);
-      lists.setCart((now) => leftAfter(now, lines));
-      lists.setCustomer(unlessChosen(customer, null));
-      lists.setSaleAs(unlessChosen(saleAs, NEW_SALE));
+      lists.saleGone({ cart: lines, customer, saleAs });
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : mode === 'order' ? t('orderSent') : t('draftSent') });
     } catch (e) {
       setMessage({ kind: 'bad', text: withItem(explain(e), e, items) });
@@ -74,7 +72,7 @@ export function CartScreen() {
   const modes = [...(can('sale') ? [{ value: 'sale' as const, label: t('modeSale') }] : []), ...(can('order') ? [{ value: 'order' as const, label: t('modeOrder') }] : [])];
   return (
     <Screen title={t('cart')} large notice={message}
-      right={lists.cart.length ? <IconButton icon="trash" label={t('emptyCart')} tone="bad" onPress={() => { keepLines([]); setMessage(null); }} /> : undefined}
+      right={lists.cart.length && !busy ? <IconButton icon="trash" label={t('emptyCart')} tone="bad" onPress={() => { keepLines([]); setMessage(null); }} /> : undefined}
       footer={lines.length ? (
         <>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }} accessible accessibilityLabel={`${t('total')} ${money(sum, currency, lang)}`}>
@@ -125,7 +123,8 @@ export function CartScreen() {
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                     <Stepper label={nameIn(lang, l.item.name)} value={l.qty}
                       onChange={(v) => lists.setCart(lists.cart.map((x) => (x === l ? { ...x, qty: v } : x)))} />
-                    <IconButton icon="trash" tone="bad" label={`${t('remove')} ${nameIn(lang, l.item.name)}`} onPress={() => keepLines(lists.cart.filter((x) => x !== l))} />
+                    {/* not while it is on its way: the same item picked anew for the next sale would be taken off as the one sent */}
+                    {!busy && <IconButton icon="trash" tone="bad" label={`${t('remove')} ${nameIn(lang, l.item.name)}`} onPress={() => keepLines(lists.cart.filter((x) => x !== l))} />}
                   </View>
                   <Txt v="caption" tone="ink3">{`${money(l.item.salePrice, l.item.saleCurrency, lang)} × ${l.qty}`}</Txt>
                 </View>

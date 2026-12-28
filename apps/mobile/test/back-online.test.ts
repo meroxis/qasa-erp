@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 /** Just enough of React to draw a hook again: its cells in order, and its effects after the drawing. */
 const h = vi.hoisted(() => ({ cells: [] as unknown[], at: 0, effects: [] as (() => void)[], state: 'online' }));
 vi.mock('react', () => ({
+  useRef: (first: unknown) => { const i = h.at++; h.cells[i] ??= { current: first }; return h.cells[i]; },
   useState: (first: unknown) => {
     const i = h.at++;
     if (!(i in h.cells)) h.cells[i] = first;
@@ -21,6 +22,7 @@ vi.mock('react', () => ({
 }));
 vi.mock('../src/ui', () => ({ useApp: () => ({ state: h.state }) }));
 const { useLoad } = await import('../src/use-load');
+const { LinkError } = await import('../src/link');
 
 /** The screen drawn until nothing changes any more, with what it asked for answered. */
 async function draw<T>(load: () => Promise<T>) {
@@ -63,6 +65,23 @@ describe('a page opened without the link', () => {
     expect(asked).toBe(2);
     for (const state of ['offline', 'online']) { h.state = state; h.at = 0; await draw(load); }
     expect(asked).toBe(3);
+  });
+
+  it('asks twice, not for ever, for what takes longer than the link waits (each time the link itself is cut)', async () => {
+    let asked = 0;
+    const load = async () => { asked++; throw new LinkError('timeout'); };
+    const cut = async () => { for (const state of ['offline', 'online']) { h.state = state; h.at = 0; await draw(load); } };
+    await draw(load);
+    for (let i = 0; i < 4; i++) await cut();
+    expect(asked).toBe(2);
+    // "Try again" is a new start
+    h.at = 0;
+    useLoad(load, []).reload();
+    h.at = 0;
+    await draw(load);
+    for (let i = 0; i < 4; i++) await cut();
+    expect(asked).toBe(4);
+    expect(readFileSync(join(import.meta.dirname, '../src/screens/owner/approvals.tsx'), 'utf8')).toContain("<ErrorState text={t('aprPhotoFailed')} onRetry={photo.reload} />");
   });
 
   it('is no exception: a search that got no answer is made again too', () => {

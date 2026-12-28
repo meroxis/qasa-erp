@@ -34,7 +34,7 @@ export function ItemsScreen() {
   const again = useBackOnline(!!error);
   useEffect(() => {
     const q = text.trim();
-    if (q.length < 2) return;
+    if (q.length < 2) { setError(null); return; }
     let live = true;
     const timer = setTimeout(() => {
       setBusy(true);
@@ -402,7 +402,7 @@ export function CountScreen() {
               <ListItem key={l.item.id} title={nameIn(lang, l.item.name)}
                 subtitle={again.has(l.item.id) ? `${l.item.code} · ${t('countAgain')}` : soFar.has(l.item.id) ? `${l.item.code} · ${t('countedSoFar', { n: qtyText(soFar.get(l.item.id)!) })}` : l.item.code}
                 value={qtyText(Math.round(l.qty * 1000))}
-                right={<IconButton icon="trash" label={`${t('remove')} ${nameIn(lang, l.item.name)}`} tone="bad" onPress={() => lists.setCount(lists.count.filter((x) => x !== l))} />} />
+                right={busy ? undefined : <IconButton icon="trash" label={`${t('remove')} ${nameIn(lang, l.item.name)}`} tone="bad" onPress={() => lists.setCount(lists.count.filter((x) => x !== l))} />} />
             ))}
           </Group>
         </Section>

@@ -29,12 +29,13 @@ export function directed(text: string, rtl: boolean): string {
   return lines.map((line) => {
     const parts = line.split(BETWEEN);
     if (parts.length > 1) {
-      // (a part of nothing but digits reads from the left in every language)
-      const turned = (part: string) => (sideOf(part) ?? 'left') !== app;
-      return parts.some((part) => sideOf(part) !== null && turned(part)) ? mark + parts.map((part) => (turned(part) ? alone(part) : part)).join(BETWEEN) : line;
+      // (a part of nothing but digits reads from the left in every language; one of both scripts from the right in an app
+      // that does, as it does on its own below)
+      const turned = (part: string) => !(rtl && RIGHT.test(part)) && (sideOf(part) ?? 'left') !== app;
+      return (sideOf(line) ?? app) !== app || parts.some((part) => sideOf(part) !== null && turned(part)) ? mark + parts.map((part) => (turned(part) ? alone(part) : part)).join(BETWEEN) : line;
     }
     const side = sideOf(line);
-    if (side === app || !line.trim()) return line;
+    if ((side ?? 'left') === app || !line.trim()) return line;
     if (rtl && side && RIGHT.test(line)) return mark + line;
     // several lines start on one side, whatever each begins with
     return lines.length > 1 ? mark + alone(line) : line;

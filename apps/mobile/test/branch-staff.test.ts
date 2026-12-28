@@ -5,8 +5,9 @@ import type { Lang } from '../src/i18n';
 import { translate, type Key } from '../src/i18n';
 import { forgetOffice, setOfficeScope } from '../src/office-cache';
 import { LinkError } from '../src/link';
+import { OfficeError } from '../src/answers';
 import { askSafeAgain, fillTerms, lacksTerms, lastTerms, ownSafe, sellingTerms } from '../src/own-safe';
-import { NEW_SALE } from '../src/lists';
+import { afterSale, NEW_SALE, type Sale } from '../src/lists';
 import { CollectScreen } from '../src/screens/customers';
 import { CartScreen } from '../src/screens/sell';
 import { TransferScreen } from '../src/screens/staff/transfer';
@@ -18,7 +19,7 @@ import { staffApi, type Destination } from '../src/staff/api';
 const now = vi.hoisted(() => ({
   states: [] as unknown[], cursor: 0,
   // what a screen asked for (run by the test) and what it was answered
-  load: null as (() => Promise<unknown>) | null, data: undefined as unknown, loading: false,
+  load: null as (() => Promise<unknown>) | null, data: undefined as unknown, error: null as unknown, loading: false,
   api: {} as Record<string, unknown>, me: {} as object, can: [] as string[], lists: {} as Record<string, unknown>,
   sent: [] as { kind: string; body: Record<string, unknown>; title?: string }[]
 }));
@@ -30,9 +31,9 @@ vi.mock('react', async (original) => ({
     return [now.states[i], (v: unknown) => { now.states[i] = v; }];
   }
 }));
-vi.mock('react-native', () => ({ View: 'View' }));
+vi.mock('react-native', () => ({ View: 'View', Keyboard: { dismiss: () => {} } }));
 vi.mock('../src/use-load', () => ({
-  useLoad: (load: () => Promise<unknown>) => { now.load = load; return { data: now.data, error: null, loading: now.loading, refreshing: false, reload: () => {} }; }
+  useLoad: (load: () => Promise<unknown>) => { now.load = load; return { data: now.data, error: now.error, loading: now.loading, refreshing: false, reload: () => {} }; }
 }));
 vi.mock('../src/use-sending', () => ({ useSending: () => ({ busy: false, doing: null, sending: (work: () => Promise<void>) => work() }) }));
 vi.mock('../src/confirm', () => ({ confirm: async () => true }));
@@ -72,7 +73,7 @@ const who = (branchLimited: boolean) => ({ signInRequired: true, user: { id: 'u1
 const offline = () => Promise.reject(new Error('offline'));
 
 beforeEach(() => {
-  now.states = []; now.data = undefined; now.loading = false; now.sent = []; now.api = {}; now.can = ['sale', 'collect', 'figures']; now.me = who(false);
+  now.states = []; now.data = undefined; now.error = null; now.loading = false; now.sent = []; now.api = {}; now.can = ['sale', 'collect', 'figures']; now.me = who(false);
   forgetOffice();
   setOfficeScope('office-1');
 });
@@ -139,7 +140,7 @@ describe('the safe of a sale and of a receipt', () => {
 
   const item: Item = { id: 'i-1', code: 'CH1', name: names('Charger'), barcode: '', unit: 'piece', salePrice: 9000, saleCurrency: 'IQD', qtyMilli: 0 } as unknown as Item;
   it('goes with a sale from the cart', async () => {
-    now.lists = { cart: [{ item, qty: 2 }], setCart: () => {}, customer: null, setCustomer: () => {}, warehouseId: 'w-1', setWarehouseId: () => {}, warehouses: [], saleAs: NEW_SALE, setSaleAs: () => {} };
+    now.lists = { cart: [{ item, qty: 2 }], setCart: () => {}, saleGone: () => {}, customer: null, setCustomer: () => {}, warehouseId: 'w-1', setWarehouseId: () => {}, warehouses: [], saleAs: NEW_SALE, setSaleAs: () => {} };
     now.api = { settings: async () => settings, moneyAccounts: async () => OWN };
     for (const [limited, cash] of [[false, '1811'], [true, '1812']] as const) {
       now.states = []; now.sent = []; now.data = undefined;
@@ -158,7 +159,7 @@ describe('the safe of a sale and of a receipt', () => {
     for (const [saleAs, kind, body] of [[{ mode: 'sale', payment: 'credit' }, 'sale', { payment: 'credit', partyId: 'c-1' }], [{ mode: 'order', payment: 'cash' }, 'order', { partyId: 'c-1' }]] as const) {
       now.states = []; now.sent = [];
       const kept: unknown[] = [];
-      now.lists = { cart: [{ item, qty: 2 }], setCart: () => {}, customer, setCustomer: () => {}, warehouseId: 'w-1', setWarehouseId: () => {}, warehouses: [], saleAs, setSaleAs: (a: (now: unknown) => unknown) => kept.push(a(saleAs)) };
+      now.lists = { cart: [{ item, qty: 2 }], setCart: () => {}, customer, setCustomer: () => {}, saleGone: (gone: Sale) => kept.push(afterSale({ cart: [{ item, qty: 2 }], customer, saleAs } as unknown as Sale, gone).saleAs), warehouseId: 'w-1', setWarehouseId: () => {}, warehouses: [], saleAs, setSaleAs: () => {} };
       const label = saleAs.mode === 'sale' ? 'sendDraft' : 'sendOrder';
       await press(draw(CartScreen), translate('en', label as Key));
       expect(now.sent).toMatchObject([{ kind, body }]);
@@ -229,8 +230,9 @@ describe('where a transfer may go', () => {
     expect(await now.load!()).toHaveLength(3);
   });
 
-  it('is the phone\'s own list with an older office, or with no answer', async () => {
-    for (const [answer, n] of [[async () => null, 1], [offline, 1], [async () => null, 2]] as const) {
+  it('is the phone\'s own list with an older office', async () => {
+    const none = () => Promise.reject(new OfficeError(404, 'not_found', null));
+    for (const [answer, n] of [[async () => null, 1], [none, 1], [async () => null, 2]] as const) {
       lists([own('w-1'), own('w-2')].slice(0, n));
       now.api = { transferDestinations: answer };
       draw(TransferScreen);
@@ -240,6 +242,17 @@ describe('where a transfer may go', () => {
       expect(needsTwo(nodes)).toBe(n === 1);
       expect(chips(nodes, 'mvTo')).toEqual(n === 1 ? [] : ['Store w-2 *']);
     }
+  });
+
+  it('is not said to need two warehouses while the office can\'t be asked: the reading fails, and is made again', async () => {
+    lists([own('w-1')]);
+    now.api = { transferDestinations: offline };
+    draw(TransferScreen);
+    await expect(now.load!()).rejects.toThrow('offline');
+    now.error = new LinkError('closed');
+    const nodes = draw(TransferScreen);
+    expect(needsTwo(nodes)).toBe(false);
+    expect(nodes.find((n) => n.type === 'EmptyState')?.props.text).toBe(translate('en', 'needsOnline'));
   });
 
   it('is never another one than was chosen: none, and nothing to press, until the chosen one is there', async () => {

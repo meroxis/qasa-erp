@@ -1,4 +1,4 @@
-import { OfficeError, ok, safeId, stillMaking, waitedOut } from '../answers';
+import { ok, refused, safeId, waitedOut } from '../answers';
 import type { Names } from '../api';
 import { nameIn, translate, type Lang } from '../i18n';
 import type { Requests } from '../link';
@@ -88,9 +88,6 @@ export function keepPicks(orderId: string, picks: Picks): void {
 /** The phone is unpaired: what was picked was for that office's tables. */
 export const forgetPicks = (): void => kept.clear();
 
-/** The office said no: nothing was added. Anything else (no answer, an office in trouble or still at it) may have been done. */
-export const refused = (e: unknown): boolean => e instanceof OfficeError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429 && !stillMaking(e);
-
 /**
  * What the tables' screens show when reading them again failed: what was read last, as long as nobody said no (the link
  * dropped, the office is in trouble), so what a waiter is picking or typing stays on the screen. Nothing when the office
@@ -122,24 +119,27 @@ export function notSent(order: Pick<RsOrderSummary, 'id' | 'unsent'>): number {
   return order.unsent + draft.length + (sent?.dishes.length ?? 0);
 }
 
-/** What is under way for an order; `settling`: only what went out before and got no answer. */
-interface Putting { work: Promise<void>; settling: boolean }
+/** What is under way for an order; `settling`: only what went out before and got no answer; `tapped`: the picked dishes going. */
+interface Putting { work: Promise<void>; settling: boolean; tapped: ReadonlySet<DishDraft> }
 const putting = new Map<string, Putting>();
 /** The picked dishes going onto their orders at this moment: done when all of them have an answer (null: none are). */
 export const putsUnderWay = (): Promise<unknown> | null => (putting.size ? Promise.allSettled([...putting.values()].map((p) => p.work)) : null);
 /**
  * Puts what is picked on the order: first what went out before and got no answer, exactly as it was, then the rest.
  * Throws as the office or the link does: what was refused is picked again, what got no answer waits as it was sent.
- * Asked again while it is under way, it is the same one; while only a lost answer is being asked about (settlePicks), it
- * comes after that, and not at all when the office refused those: they are picked again, for the waiter to look at.
+ * Only what was picked when it was asked for goes: a dish picked or changed since is still being typed ("no…" of "no
+ * onion"), and waits for the next tap or for the table being left. Asked again while it is under way, it is the same one,
+ * or comes after it when more has been picked; and not at all when the office refused what is under way: that is picked
+ * again, for the waiter to look at.
  */
 export function putPicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void = () => {}): Promise<void> {
   const now = putting.get(orderId);
-  if (now && !now.settling) return now.work;
+  const tapped = new Set(picksOf(orderId).draft);
+  if (now && !now.settling && [...tapped].every((d) => now.tapped.has(d))) return now.work;
   if (!now && picksOf(orderId) === NOTHING) return Promise.resolve();
-  return begin(orderId, false, async () => {
+  return begin(orderId, false, tapped, async () => {
     if (now) await now.work;
-    await putAll(orderId, add, newKey, changed, false);
+    await putAll(orderId, add, newKey, changed, tapped);
   });
 }
 /**
@@ -150,25 +150,27 @@ export function putPicks(orderId: string, add: (dishes: readonly DishDraft[], ke
 export function settlePicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, changed: () => void = () => {}): Promise<void> {
   const now = putting.get(orderId);
   if (now) return now.work;
-  return picksOf(orderId).sent ? begin(orderId, true, () => putAll(orderId, add, () => '', changed, true)) : Promise.resolve();
+  return picksOf(orderId).sent ? begin(orderId, true, new Set(), () => putAll(orderId, add, () => '', changed, new Set())) : Promise.resolve();
 }
 /** The same for every order with dishes out: before the tables are read. What the office refused is picked again. */
 export async function settleAll(add: (orderId: string, dishes: readonly DishDraft[], key: string) => Promise<unknown>): Promise<void> {
   for (const [orderId, p] of [...kept]) if (p.sent) await settlePicks(orderId, (dishes, key) => add(orderId, dishes, key)).catch(() => {});
 }
 
-function begin(orderId: string, settling: boolean, put: () => Promise<void>): Promise<void> {
+function begin(orderId: string, settling: boolean, tapped: ReadonlySet<DishDraft>, put: () => Promise<void>): Promise<void> {
   const work = put().finally(() => { if (putting.get(orderId)?.work === work) putting.delete(orderId); });
-  putting.set(orderId, { work, settling });
+  putting.set(orderId, { work, settling, tapped });
   return work;
 }
-async function putAll(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void, waitingOnly: boolean): Promise<void> {
+async function putAll(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void, tapped: ReadonlySet<DishDraft>): Promise<void> {
   const set = (p: Picks) => { keepPicks(orderId, p); changed(); };
   for (;;) {
     const now = picksOf(orderId);
-    if (!now.sent && (waitingOnly || !now.draft.length)) return;
-    const sent = now.sent ?? { key: newKey(), dishes: now.draft.slice(0, RS_MAX_ADD) };
-    if (!now.sent) set({ draft: now.draft.slice(RS_MAX_ADD), sent });
+    // (a dish changed since is another one: it isn't among those tapped)
+    const going = now.draft.filter((d) => tapped.has(d)).slice(0, RS_MAX_ADD);
+    if (!now.sent && !going.length) return;
+    const sent = now.sent ?? { key: newKey(), dishes: going };
+    if (!now.sent) set({ draft: now.draft.filter((d) => !going.includes(d)), sent });
     try {
       await add(sent.dishes, sent.key);
     } catch (e) {

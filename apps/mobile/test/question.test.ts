@@ -27,6 +27,15 @@ describe('a question to the person', () => {
     }
   });
 
+  it('its place takes the second of two quick taps: nothing under the box is tapped with it', () => {
+    const host = readFileSync(join(__dirname, '../src/confirm.tsx'), 'utf8');
+    expect(Number(/const SETTLE_MS = (\d+);/.exec(host)![1])).toBeGreaterThanOrEqual(350);
+    expect(host).toContain('if (!q) timer.current = setTimeout(() => setSettling(false), SETTLE_MS);');
+    expect(host).toMatch(/if \(!question\) return settling \? <Modal visible transparent animationType="none"/);
+    // and a list on its way isn't changed any more
+    expect(readFileSync(join(__dirname, '../src/screens/staff/transfer.tsx'), 'utf8')).toContain('<StockLineRow key={l.item.id} line={l} fixed={busy}');
+  });
+
   it('is one at a time: asked while another is open it is a no, and the open one stays', async () => {
     const { asker, box } = hosted();
     const first = Q('first');

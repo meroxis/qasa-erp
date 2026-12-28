@@ -8,11 +8,11 @@ import { Banner, Button, Card, EmptyState, ErrorState, Field, Group, ListItem, S
 import { useBackOnline, useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
 import { uuidV4 } from '../../uuid';
-import { OfficeError } from '../../answers';
+import { OfficeError, refused } from '../../answers';
 import { LinkError } from '../../link';
 import { recall, remember } from '../../office-cache';
 import {
-  addDish, areaTitle, keepPicks, lineState, minutesSince, notSent, picksOf, putPicks, putsUnderWay, refused, roomWith, RS_MAX_GUESTS, setDishCount, settleAll, settlePicks,
+  addDish, areaTitle, keepPicks, lineState, minutesSince, notSent, picksOf, putPicks, putsUnderWay, roomWith, RS_MAX_GUESTS, setDishCount, settleAll, settlePicks,
   stillShown,
   type DishDraft, type LineState, type RsFloor, type RsOrder, type RsTable
 } from '../../staff/waiter';

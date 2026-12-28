@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { Party, Warehouse } from './api';
-import type { CartLine, CountLine, Payment } from './documents';
+import { leftAfter, type CartLine, type CountLine, type Payment } from './documents';
 import type { StockLine } from './staff/stock';
 
 /** A list set to something, or worked out from what it holds at that moment (after a wait, the screen's own copy is old). */
@@ -16,6 +16,21 @@ export const NEW_SALE: SaleAs = { mode: 'sale', payment: 'cash' };
  */
 export const unlessChosen = <T>(gone: T, fresh: T) => (now: T): T => (now === gone ? fresh : now);
 
+/** The sale being made: its lines, whom it is for and how it goes. */
+export interface Sale { cart: CartLine[]; customer: Party | null; saleAs: SaleAs }
+export const NO_SALE: Sale = { cart: [], customer: null, saleAs: NEW_SALE };
+
+/**
+ * What the sale's screen holds once `gone` has been sent (a slow office answers long after): what was added and chosen
+ * for the next sale stays. How that one goes stays as the screen showed it, also when it wasn't tapped again: a next
+ * sale begun under "On credit" asks for its customer, and never turns into a cash sale by itself.
+ */
+export function afterSale(now: Sale, gone: Sale): Sale {
+  const cart = leftAfter(now.cart, gone.cart);
+  const begun = cart.length > 0 || now.customer !== gone.customer;
+  return { cart, customer: unlessChosen(gone.customer, null)(now.customer), saleAs: begun ? now.saleAs : unlessChosen(gone.saleAs, NEW_SALE)(now.saleAs) };
+}
+
 /** What arrived of a purchase order, being counted. */
 export type Arrival = { orderId: string; lines: StockLine[] } | null;
 
@@ -24,10 +39,12 @@ export interface Lists {
   cart: CartLine[];
   setCart: SetList<CartLine>;
   customer: Party | null;
-  setCustomer(p: Party | null | ((now: Party | null) => Party | null)): void;
+  setCustomer(p: Party | null): void;
   /** as it was chosen, until the sale is sent or emptied (choosing the customer or an item leaves the sale's screen) */
   saleAs: SaleAs;
-  setSaleAs(as: SaleAs | ((now: SaleAs) => SaleAs)): void;
+  setSaleAs(as: SaleAs): void;
+  /** `gone` was sent: what is left is the next sale (afterSale) */
+  saleGone(gone: Sale): void;
   count: CountLine[];
   setCount: SetList<CountLine>;
   /** the warehouse picked for sales and counts (the first active one until the user picks) */

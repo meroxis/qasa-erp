@@ -21,6 +21,20 @@ describe('which way a line reads', () => {
     expect(directed('شاي Lipton', false)).toBe('شاي Lipton');
   });
 
+  it('a name of both scripts reads the same inside such a line as on its own', () => {
+    const party = 'ABC للتجارة العامة';
+    expect(directed(party, true)).toBe(`${RLM}${party}`);
+    expect(directed(`سند قبض · ${party}`, true)).toBe(`سند قبض · ${party}`);
+    expect(directed(`${party} · ${money(5000, 'IQD', 'ar')}`, true)).toBe(`${RLM}${party} · ${money(5000, 'IQD', 'ar')}`);
+    expect(directed(`PO-2026-0004 · ${party}`, true)).toBe(`${RLM}${LRI}PO-2026-0004${PDI} · ${party}`);
+  });
+
+  it('never turns the groups of a number round', () => {
+    expect(directed('04465 33450\nThis item is switched off', false)).toBe('04465 33450\nThis item is switched off');
+    expect(directed('Call the driver\n0750 445 1290', false)).toBe('Call the driver\n0750 445 1290');
+    expect(directed('هذه المادة متوقفة\n04465 33450', true)).toBe(`هذه المادة متوقفة\n${RLM}${LRI}04465 33450${PDI}`);
+  });
+
   it('leaves alone what reads right already', () => {
     for (const text of ['', ' ', 'مصروف جديد', 'بدون بصل · 2 × شاي', `المجموع: ${money(5000, 'IQD', 'ar')}`, 'Kebab (large)', '146,500', `${RLM}PIN دانرا`, `${ltr('12/11/2026')} · نقد`]) expect(directed(text, true), text).toBe(text);
     for (const text of ['', 'New expense', 'no onion · IQD 5,000', 'كباب', '0750 445 1290', `${ltr('12/11/2026')} · Cash`]) expect(directed(text, false), text).toBe(text);

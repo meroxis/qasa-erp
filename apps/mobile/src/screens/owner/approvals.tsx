@@ -179,7 +179,7 @@ function ReceiptPhoto({ id, by }: { id: string; by: string }) {
           : photo.data ? (
             <Image source={{ uri: photo.data }} resizeMethod="resize" resizeMode="contain" accessibilityIgnoresInvertColors accessibilityLabel={t('expPhoto')}
               style={{ width: '100%', height: 420, borderRadius: radius.m, backgroundColor: p.surface2 }} />
-          ) : <Txt tone="ink3">{t('aprPhotoFailed')}</Txt>}
+          ) : photo.error ? <ErrorState text={t('aprPhotoFailed')} onRetry={photo.reload} /> : <Txt tone="ink3">{t('aprPhotoFailed')}</Txt>}
         {by ? <Txt v="caption" tone="ink2">{t('aprPhotoBy', { u: by })}</Txt> : null}
       </Card>
     </Section>

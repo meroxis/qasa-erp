@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { Asker, type Question } from './question';
 import { radius, space } from './theme';
@@ -18,12 +18,29 @@ export function confirm(title: string, text: string, yes: string, no: string, to
 /** The question on the screen is answered no: what it was about is no longer there (another company, the phone removed). */
 export const dropQuestion = (): void => asker.drop();
 
-/** Where confirm()'s questions are shown: once in what App.tsx draws, inside LookCtx. */
+/** How long the place of an answered question still takes the taps: longer than the two of a double tap are apart. */
+const SETTLE_MS = 400;
+
+/**
+ * Where confirm()'s questions are shown: once in what App.tsx draws, inside LookCtx. The box goes at once with its
+ * answer, but nothing under it can be tapped for a moment: the second of two quick taps on "Yes" landed on what the page
+ * has in the same place (the "+" of the line that was being moved: one piece more went with the next transfer).
+ */
 export function ConfirmHost() {
   const { p, rtl } = useLook();
   const [question, setQuestion] = useState<Question | null>(null);
-  useEffect(() => asker.host(setQuestion), []);
-  if (!question) return null;
+  const [settling, setSettling] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    const leave = asker.host((q) => {
+      clearTimeout(timer.current);
+      setQuestion(q);
+      setSettling(!q);
+      if (!q) timer.current = setTimeout(() => setSettling(false), SETTLE_MS);
+    });
+    return () => { leave(); clearTimeout(timer.current); };
+  }, []);
+  if (!question) return settling ? <Modal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={() => {}}><View style={{ flex: 1 }} /></Modal> : null;
   const say = (yes: boolean) => asker.answer(question, yes);
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => say(false)}>

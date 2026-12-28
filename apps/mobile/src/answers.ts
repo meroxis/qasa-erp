@@ -41,3 +41,6 @@ export const safeId = (id: string) => {
   if (!/^[\w-]{1,64}$/.test(id)) throw new OfficeError(400, 'validation', null);
   return id;
 };
+
+/** The office said no: nothing was done. Anything else (no answer, an office in trouble or still at it) may have been. */
+export const refused = (e: unknown): boolean => e instanceof OfficeError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429 && !stillMaking(e);

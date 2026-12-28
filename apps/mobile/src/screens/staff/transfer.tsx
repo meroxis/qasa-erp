@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
+import { refused } from '../../answers';
 import { OfficeError, today, type ItemDetail } from '../../api';
 import { readQty } from '../../documents';
 import { withItem } from '../../explain';
@@ -39,7 +40,12 @@ export function TransferScreen() {
   const warehouses = lists.warehouses;
   // someone limited to a branch sends from their own warehouses to any of the company's (an older office: their own only)
   const load = useLoad<Destination[] | null>(async () => {
-    const read = await api.transferDestinations().catch(() => recall<Destination[]>(DESTINATIONS));
+    const read = await api.transferDestinations().catch((e: unknown) => {
+      const last = recall<Destination[]>(DESTINATIONS);
+      // (an older office has no such list. One that couldn't be asked is asked again when the link is back)
+      if (last || refused(e)) return last;
+      throw e;
+    });
     if (read) remember(DESTINATIONS, read);
     return read;
   }, [], recall<Destination[]>(DESTINATIONS) ?? undefined);
@@ -94,10 +100,10 @@ export function TransferScreen() {
 
   const back = () => nav({ type: 'back' });
   if (!from || !places.some((w) => w.id !== from)) {
-    // (none read since the app was started, and the office can't be reached: how many there are isn't known)
-    const unread = !warehouses.length && state !== 'online';
+    // (the office couldn't be asked: how many there are isn't known)
+    const unread = !!load.error || (!warehouses.length && state !== 'online');
     return (
-      <Screen title={t('mvTitle')} onBack={back} notice={message}>
+      <Screen title={t('mvTitle')} onBack={back} notice={message} onRefresh={load.reload} refreshing={load.refreshing}>
         {from && load.loading ? <Skeleton rows={3} /> : <EmptyState icon="truck" title={t(unread ? 'mvTitle' : 'mvNeedsTwo')} text={unread ? t('needsOnline') : undefined} />}
       </Screen>
     );
@@ -120,7 +126,7 @@ export function TransferScreen() {
       {!lists.transfer.length ? <EmptyState icon="truck" title={t('mvTitle')} text={t('mvEmpty')} /> : (
         <Section title={t('linesN', { n: lists.transfer.length })}>
           <Group>
-            {lists.transfer.map((l) => <StockLineRow key={l.item.id} line={l} onChange={(q) => lists.setTransfer(setStockLine(lists.transfer, l.item.id, q))} />)}
+            {lists.transfer.map((l) => <StockLineRow key={l.item.id} line={l} fixed={busy} onChange={(q) => lists.setTransfer(setStockLine(lists.transfer, l.item.id, q))} />)}
           </Group>
         </Section>
       )}

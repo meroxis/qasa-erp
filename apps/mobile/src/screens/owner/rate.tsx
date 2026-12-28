@@ -51,10 +51,10 @@ export function RateScreen() {
     const key = pending && pending.rate === rate ? pending.key : uuidV4();
     setPending({ rate, key });
     setMessage(null);
+    Keyboard.dismiss();
     try {
       await api.setRate({ rateX100: rate, ...(source.trim() ? { source: source.trim().slice(0, 100) } : {}) }, key);
       setPending(null);
-      Keyboard.dismiss();
       setText(unlessChosen(text, ''));
       setSource(unlessChosen(source, ''));
       toast(t('rateSaved'), 'ok');

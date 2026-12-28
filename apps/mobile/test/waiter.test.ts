@@ -4,12 +4,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { featuresOf, needsNewerOffice, BUSINESS_FEATURES, type Me } from '../src/roles';
 import { LANGS, translate } from '../src/i18n';
-import { OfficeError, stillMaking, waitedOut } from '../src/answers';
+import { OfficeError, refused, stillMaking, waitedOut } from '../src/answers';
 import { explainWith } from '../src/explain';
 import { LinkError } from '../src/link';
 import {
   addDish, areaTitle, dishesBody, forgetPicks, keepPicks, lineState, minutesSince, notSent, picksOf, putPicks, putsUnderWay, setDishCount, settleAll, settlePicks,
-  refused, roomWith, stillShown, waiterApi, type DishDraft, type RsFloor, type RsOrder
+  roomWith, stillShown, waiterApi, type DishDraft, type RsFloor, type RsOrder
 } from '../src/staff/waiter';
 
 // Phone app 1.3, a restaurant's waiter: the tables, a table's order, dishes sent to the kitchen and what is ready taken
@@ -143,6 +143,48 @@ describe('dishes on their way to the office', () => {
     expect(o.added).toEqual(['kebab1', 'tea1']);
   });
 
+  it('leaves a dish that is still being typed for the next tap: half a note never goes to the kitchen', async () => {
+    const o = office();
+    keepPicks('t13', { draft: [pick('kebab')], sent: null });
+    let answer: () => void = () => {};
+    const slow = async (d: readonly DishDraft[], k: string) => { if (!o.added.length) await new Promise<void>((resolve) => { answer = resolve; }); await o.add(d, k); };
+    const sent = putPicks('t13', slow, key);
+    // another dish tapped while the kebab is on its way, "no" of "no onion" typed so far
+    const typing: DishDraft = { ...pick('quzi'), note: 'no' };
+    keepPicks('t13', { ...picksOf('t13'), draft: [typing] });
+    answer();
+    await sent;
+    expect(o.added).toEqual(['kebab1']);
+    expect(picksOf('t13')).toEqual({ draft: [typing], sent: null });
+    // typed to its end, and Send tapped again
+    keepPicks('t13', { draft: [{ ...typing, note: 'no onion' }], sent: null });
+    await putPicks('t13', o.add, key);
+    expect(o.added).toEqual(['kebab1', 'quzi1']);
+  });
+
+  it('changed while a lost answer is asked about, a dish waits too; the table left, all of them go on the order after it', async () => {
+    const o = office();
+    keepPicks('t14', { draft: [pick('kebab')], sent: null });
+    let answer: () => void = () => {};
+    const sent = putPicks('t14', async (d, k) => { await new Promise<void>((resolve) => { answer = resolve; }); await o.add(d, k); }, key);
+    keepPicks('t14', { ...picksOf('t14'), draft: [pick('tea', 2)] });
+    // Back: what is picked by then goes too, after the first ones, and the tables are read after both
+    const left = putPicks('t14', o.add, key);
+    expect(left).not.toBe(sent);
+    const ended = putsUnderWay();
+    answer();
+    await ended;
+    expect(o.added).toEqual(['kebab1', 'tea2']);
+    expect(picksOf('t14')).toEqual({ draft: [], sent: null });
+    // more than one sending holds goes in several, each with its key
+    const many = Array.from({ length: 70 }, (_, i) => pick(`d${i}`));
+    keepPicks('t15', { draft: many, sent: null });
+    const keys = new Set<string>();
+    let added = 0;
+    await putPicks('t15', async (d, k) => { keys.add(k); added += d.length; }, key);
+    expect([added, keys.size > 1, picksOf('t15').draft]).toEqual([70, true, []]);
+  });
+
   it('counts them as not sent on the tables at once, and says when they are on their order', async () => {
     const o = office();
     expect(putsUnderWay()).toBeNull();
@@ -183,8 +225,11 @@ describe('dishes on their way to the office', () => {
     const anew = part('const startAnew = useCallback', '}, []);');
     for (const step of ['forgetOffice()', 'forgetPicks()', 'cleanTemporaryFiles()', 'setMe(null)', "dispatch({ type: 'reset' })"]) expect(anew).toContain(step);
     // every list the screens share is emptied: none is left for whoever the phone is paired for next
-    const shared = [...part('const lists: Lists = {', '};').matchAll(/set[A-Z]\w+/g)].map((m) => m[0]);
-    expect(shared.length).toBe(8);
+    // (the sale's lines, customer and way of paying are one: setSale)
+    const lists = part('const lists: Lists = {', '};');
+    expect(lists.match(/set(Cart|Customer|SaleAs): \(\w+\) => setSale\(/g)).toHaveLength(3);
+    const shared = [...new Set([...lists.replace(/set\w+: /g, '').matchAll(/set[A-Z]\w+/g)].map((m) => m[0]))];
+    expect(shared.sort()).toEqual(['setArrival', 'setCount', 'setSale', 'setTransfer', 'setTransferWarehouses', 'setWarehouseId']);
     for (const set of shared) expect(anew, set).toContain(`${set}(`);
     const unpair = part('const unpair = useCallback', '}, [link, outbox, startAnew]);');
     for (const step of ['outbox.wipe()', 'wipePairing()', 'startAnew()']) expect(unpair).toContain(step);

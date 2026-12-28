@@ -194,6 +194,7 @@ export function CollectScreen({ id }: { id: string }) {
     if (minor === null) return;
     if (!customer.accountCode) { setMessage({ kind: 'bad', text: t('noAccount') }); return; }
     setMessage(null);
+    Keyboard.dismiss();
     try {
       const body = receiptBody({
         customer: { id: customer.id, name: customer.name, accountCode: customer.accountCode }, amount: minor, currency,
@@ -201,7 +202,6 @@ export function CollectScreen({ id }: { id: string }) {
         description: t('receiptDescription', { c: customer.name }), note
       });
       const result = await queue('receipt', body, { title: customer.name, amount: minor, currency });
-      Keyboard.dismiss();
       // (the next one begun meanwhile stays)
       setAmount(unlessChosen(amount, ''));
       setNote(unlessChosen(note, ''));

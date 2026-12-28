@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OfficeError, type CountSession, type Item, type OfficeApi, type Warehouse } from '../src/api';
 import { LinkError } from '../src/link';
 import { translate, type Key } from '../src/i18n';
-import { NEW_SALE, type Arrival, type SaleAs } from '../src/lists';
+import { afterSale, NEW_SALE, type Arrival, type Sale, type SaleAs } from '../src/lists';
 import { forgetOffice, setOfficeScope } from '../src/office-cache';
 import type { OutboxItem } from '../src/outbox';
 import { sendItem } from '../src/send';
@@ -140,13 +140,10 @@ describe('the next sale, begun while the last one is on its way', () => {
   /** the sale of a lamb is sent; `meanwhile` is what the person does before the answer; what the screen holds then */
   async function after(customer: Who, saleAs: SaleAs, meanwhile: (set: { customer(c: Who): void; saleAs(a: SaleAs): void; lines(l: unknown[]): void }) => void) {
     const kept = { cart: [{ item: item('lamb'), qty: 1 }] as unknown[], customer, saleAs };
-    const setTo = <T,>(v: T | ((n: T) => T), old: T) => (typeof v === 'function' ? (v as (n: T) => T)(old) : v);
     now.can = ['sale', 'order'];
     now.lists = {
       warehouses: [store('w-1')], warehouseId: 'w-1', ...kept,
-      setCart: (l: unknown[] | ((n: unknown[]) => unknown[])) => { kept.cart = setTo(l, kept.cart); },
-      setCustomer: (c: Who | ((n: Who) => Who)) => { kept.customer = setTo(c, kept.customer); },
-      setSaleAs: (a: SaleAs | ((n: SaleAs) => SaleAs)) => { kept.saleAs = setTo(a, kept.saleAs); }
+      saleGone: (gone: Sale) => { Object.assign(kept, afterSale(kept as unknown as Sale, gone)); }
     };
     now.data[0] = { settings: null, cash: '1811', rateX100: 142_000 };
     now.during = () => meanwhile({ customer: (c) => { kept.customer = c; }, saleAs: (a) => { kept.saleAs = a; }, lines: (l) => { kept.cart = [...l, ...kept.cart]; } });
@@ -167,7 +164,20 @@ describe('the next sale, begun while the last one is on its way', () => {
     expect(await after(las, { mode: 'sale', payment: 'credit' }, () => {})).toEqual({ cart: [], customer: null, saleAs: NEW_SALE });
     // only the customer was chosen anew
     now.sent = []; now.states = [];
-    expect(await after(las, { mode: 'sale', payment: 'credit' }, (set) => set.customer(raz))).toEqual({ cart: [], customer: raz, saleAs: NEW_SALE });
+    now.data = [];
+    expect(await after(null, NEW_SALE, (set) => set.customer(raz))).toEqual({ cart: [], customer: raz, saleAs: NEW_SALE });
+  });
+
+  it('never turns into a cash sale by itself: begun under "On credit" it stays on credit, and asks for its customer', async () => {
+    const rice = { item: item('rice'), qty: 1 };
+    const credit: SaleAs = { mode: 'sale', payment: 'credit' };
+    // the customer chosen, "On credit" already standing there from the last one
+    expect(await after(las, credit, (set) => { set.lines([rice]); set.customer(raz); })).toEqual({ cart: [rice], customer: raz, saleAs: credit });
+    now.sent = []; now.states = []; now.data = [];
+    expect(await after(las, credit, (set) => set.customer(raz))).toEqual({ cart: [], customer: raz, saleAs: credit });
+    // only the item scanned: the last one's customer doesn't get it, nor does the cash box
+    now.sent = []; now.states = []; now.data = [];
+    expect(await after(las, credit, (set) => set.lines([rice]))).toEqual({ cart: [rice], customer: null, saleAs: credit });
   });
 });
 
