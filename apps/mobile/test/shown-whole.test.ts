@@ -51,6 +51,12 @@ describe('no word goes missing', () => {
   });
 });
 
+it('a medicine keeps its whole name where stock is moved or received: its number and its bin stand under it', () => {
+  const line = read('src/screens/staff/transfer.tsx').match(/export function StockLineRow[\s\S]*?\n\}/)![0];
+  expect(line).toContain('<Txt v="bodyStrong">{nameIn(lang, line.item.name)}</Txt>');
+  expect(line).not.toMatch(/numberOfLines|<ListItem/);
+});
+
 describe('what became of a receipt or an expense', () => {
   it('is said above the scrolling part, never at the end of the form or behind the keyboard', () => {
     const screen = part('Screen');

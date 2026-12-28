@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { today } from '../../api';
 import { withItem } from '../../explain';
@@ -62,6 +62,14 @@ export function ReceiveOrderScreen({ id }: { id: string }) {
   }, [id, lists]);
   const arrived = lists.arrival?.orderId === id ? lists.arrival.lines : [];
   const queued = arrivalWaiting(outbox, id);
+  const waited = useRef(queued);
+  useEffect(() => {
+    if (waited.current && !queued) {
+      load.reload();
+      if (message?.kind === 'info') setMessage(null);
+    }
+    waited.current = queued;
+  }, [queued]);
   const back = () => nav({ type: 'back' });
   if (load.loading) return <Screen title={t('rcvAction')} onBack={back}><Skeleton rows={5} /></Screen>;
   if (load.error || !load.data) return <Screen title={t('rcvAction')} onBack={back}><ErrorState text={explain(load.error)} onRetry={load.reload} /></Screen>;

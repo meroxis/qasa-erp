@@ -44,6 +44,19 @@ describe('which way a line reads', () => {
     expect(directed('هذه المادة متوقفة\n04465 33450', true)).toBe(`هذه المادة متوقفة\n${RLM}${LRI}04465 33450${PDI}`);
   });
 
+  it('a name or a part of nothing but numbers in groups reads from the left on an Arabic or Kurdish screen too', () => {
+    // a customer saved under a phone number was shown as "0102 555 0770"
+    expect(directed('0770 555 0102', true)).toBe(`${RLM}${LRI}0770 555 0102${PDI}`);
+    expect(directed('+9647705550102', true)).toBe(`${RLM}${LRI}+9647705550102${PDI}`);
+    expect(directed('سند قبض · 0770 555 0102', true)).toBe(`${RLM}سند قبض · ${LRI}0770 555 0102${PDI}`);
+    expect(directed('0770 555 0102 · 04465 33450', true)).toBe(`${RLM}${LRI}0770 555 0102${PDI} · ${LRI}04465 33450${PDI}`);
+    // the digits of an Arabic keyboard
+    expect(directed('٠٧٧٠ ٥٥٥ ٠١٠٢', true)).toBe(`${RLM}${LRI}٠٧٧٠${LRM} ٥٥٥${LRM} ٠١٠٢${PDI}`);
+    expect(directed('٠٧٧٠ ٥٥٥', false)).toBe(`٠٧٧٠${LRM} ٥٥٥`);
+    // a period, and an amount, stay as they are
+    for (const text of [`${ltr('1/12/2026')} – ${ltr('31/12/2026')}`, '146,500', '12/11/2026']) expect(directed(text, true)).toBe(text);
+  });
+
   it('leaves alone what reads right already', () => {
     for (const text of ['', ' ', 'مصروف جديد', 'بدون بصل · 2 × شاي', `المجموع: ${money(5000, 'IQD', 'ar')}`, 'Kebab (large)', '146,500', `${RLM}PIN دانرا`, `${ltr('12/11/2026')} · نقد`]) expect(directed(text, true), text).toBe(text);
     for (const text of ['', 'New expense', 'no onion · IQD 5,000', 'كباب', '0750 445 1290', `${ltr('12/11/2026')} · Cash`]) expect(directed(text, false), text).toBe(text);

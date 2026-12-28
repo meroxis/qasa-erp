@@ -15,6 +15,11 @@ it('the keyboard goes with the tap, never while something else is being typed wh
   }
 });
 
+it('an expense of the same kind begun meanwhile keeps its kind, and an arrival that has gone is no longer said to wait', () => {
+  expect(read('staff/expense.tsx')).toContain('if (typed.current === amount) setCategory(unlessChosen(category, null));');
+  expect(read('staff/receive.tsx')).toMatch(/if \(waited\.current && !queued\) \{\s+load\.reload\(\);\s+if \(message\?\.kind === 'info'\) setMessage\(null\);/);
+});
+
 it('nothing is taken off a list on its way: picked anew for the next one, it would be taken for what was sent', () => {
   expect(read('sell.tsx')).toContain("right={lists.cart.length && !busy ? <IconButton icon=\"trash\"");
   expect(read('sell.tsx')).toContain('{!busy && <IconButton icon="trash"');

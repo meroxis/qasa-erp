@@ -71,7 +71,7 @@ export function TransferScreen() {
       const number = (answer as { number?: unknown } | null)?.number;
       setMessage({ kind: 'ok', text: t('mvPosted', { n: typeof number === 'string' ? number : '' }) });
     } catch (e) {
-      setMessage({ kind: 'bad', text: `${t('mvDraft')} ${e instanceof OfficeError ? withItem(explain(e), e, items) : t('needsOnline')}` });
+      setMessage({ kind: 'bad', text: `${t('mvDraft')}\n${e instanceof OfficeError ? withItem(explain(e), e, items) : t('needsOnline')}` });
     }
   }
 
@@ -140,13 +140,14 @@ export function StockLineRow({ line, fixed = false, onChange }: { line: StockLin
   const { t, lang } = useLook();
   const whole = line.qtyMilli % 1000 === 0 && !fixed;
   return (
-    <ListItem title={nameIn(lang, line.item.name)} subtitle={line.item.code} value={whole ? undefined : qty(line.qtyMilli)}
-      right={fixed ? undefined : (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-          {whole && <Stepper label={nameIn(lang, line.item.name)} value={line.qtyMilli / 1000} onChange={(v) => onChange(v * 1000)} />}
-          <IconButton icon="trash" label={`${t('remove')} ${nameIn(lang, line.item.name)}`} tone="bad" onPress={() => onChange(0)} />
-        </View>
-      )} />
+    <View style={{ paddingVertical: space.m, paddingHorizontal: space.l, gap: space.s }}>
+      <Txt v="bodyStrong">{nameIn(lang, line.item.name)}</Txt>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+        <Txt v="caption" tone="ink3" style={{ flex: 1 }}>{line.item.code}</Txt>
+        {whole ? <Stepper label={nameIn(lang, line.item.name)} value={line.qtyMilli / 1000} onChange={(v) => onChange(v * 1000)} /> : <Txt v="number">{qty(line.qtyMilli)}</Txt>}
+        {!fixed && <IconButton icon="trash" label={`${t('remove')} ${nameIn(lang, line.item.name)}`} tone="bad" onPress={() => onChange(0)} />}
+      </View>
+    </View>
   );
 }
 

@@ -70,6 +70,7 @@ export function CartScreen() {
     lists.setSaleAs(NEW_SALE);
   };
   const modes = [...(can('sale') ? [{ value: 'sale' as const, label: t('modeSale') }] : []), ...(can('order') ? [{ value: 'order' as const, label: t('modeOrder') }] : [])];
+  const buyer = customer?.name ?? (mode === 'order' || payment === 'credit' ? t('chooseCustomer') : t('walkIn'));
   return (
     <Screen title={t('cart')} large notice={message}
       right={lists.cart.length && !busy ? <IconButton icon="trash" label={t('emptyCart')} tone="bad" onPress={() => { keepLines([]); setMessage(null); }} /> : undefined}
@@ -94,10 +95,10 @@ export function CartScreen() {
               options={[{ value: 'cash', label: t('payCash') }, { value: 'credit', label: t('payCredit') }]} />
           )}
           <Section title={t('customer')}>
-            <Card onPress={() => go({ name: 'customers', pick: 'sale' })} label={`${t('customer')}: ${customer?.name ?? t('walkIn')}`}>
+            <Card onPress={() => go({ name: 'customers', pick: 'sale' })} label={`${t('customer')}: ${buyer}`}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.m }}>
                 <View style={{ flex: 1 }}>
-                  <Txt v="bodyStrong">{customer?.name ?? (mode === 'order' || payment === 'credit' ? t('chooseCustomer') : t('walkIn'))}</Txt>
+                  <Txt v="bodyStrong">{buyer}</Txt>
                   {customer?.phone ? <Txt v="caption" tone="ink3">{onePhone(customer.phone)}</Txt> : null}
                 </View>
                 <Txt v="label" tone="accentText">{t('change')}</Txt>

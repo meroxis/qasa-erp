@@ -11,6 +11,11 @@ const LEFT = /[\u200EA-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F\u0370-\u058F]
 /** What stands in marks of its own already (ltr() in i18n.ts): it says nothing about the line. */
 const ISOLATED = /[\u2066-\u2068][^\u2069]*\u2069/g;
 const BETWEEN = ' · ';
+/**
+ * Numbers in groups ("0770 555 0102", "04465 33450") or with a plus before them. They read from the left everywhere, but
+ * a line from the right puts the groups the other way round: a customer saved under a phone number showed another one.
+ */
+const GROUPS = /[\d\u0660-\u0669\u06F0-\u06F9]\S*\s+\S*[\d\u0660-\u0669\u06F0-\u06F9]|\+[\d\u0660-\u0669\u06F0-\u06F9]/;
 
 /** The side a text begins from: by its first letter, or null when it has none. */
 function sideOf(text: string): 'right' | 'left' | null {
@@ -19,6 +24,11 @@ function sideOf(text: string): 'right' | 'left' | null {
   const l = plain.search(LEFT);
   return r < 0 ? (l < 0 ? null : 'left') : l < 0 || r < l ? 'right' : 'left';
 }
+
+/** Nothing but numbers in groups. */
+const isGroups = (text: string) => sideOf(text) === null && GROUPS.test(text.replace(ISOLATED, ''));
+/** The digits ٠–٩ count as letters written from the right: a mark before each space holds their groups in order. */
+const steady = (text: string) => (isGroups(text) ? text.replace(/([\u0660-\u0669])(?=\s)/g, '$1\u200E') : text);
 
 /** "Main → Shop" as the app's language reads it: an arrow isn't turned round by the text it stands in, whatever the names are in. */
 export const fromTo = (from: string, to: string, rtl: boolean): string => (rtl ? `\u2067${from} ← ${to}\u2069` : `\u2066${from} → ${to}\u2069`);
@@ -29,14 +39,16 @@ export function directed(text: string, rtl: boolean): string {
   const mark = rtl ? '\u200F' : '\u200E';
   const alone = (part: string) => `${rtl ? '\u2066' : '\u2067'}${part}\u2069`;
   const lines = text.split('\n');
-  return lines.map((line) => {
-    const parts = line.split(BETWEEN);
+  return lines.map((written) => {
+    const parts = written.split(BETWEEN).map(steady);
+    const line = parts.join(BETWEEN);
     if (parts.length > 1) {
       // (a part of nothing but digits reads from the left in every language; one of both scripts from the right in an app
       // that does, as it does on its own below)
       const turned = (part: string) => !(rtl && RIGHT.test(part)) && (sideOf(part) ?? 'left') !== app;
-      return (sideOf(line) ?? app) !== app || parts.some((part) => sideOf(part) !== null && turned(part)) ? mark + parts.map((part) => (turned(part) ? alone(part) : part)).join(BETWEEN) : line;
+      return (sideOf(line) ?? app) !== app || parts.some((part) => (sideOf(part) !== null || isGroups(part)) && turned(part)) ? mark + parts.map((part) => (turned(part) ? alone(part) : part)).join(BETWEEN) : line;
     }
+    if (isGroups(written)) return rtl ? mark + alone(line) : line;
     const side = sideOf(line);
     if ((side ?? 'left') === app || !line.trim()) return line;
     if (rtl && side && RIGHT.test(line)) return mark + line;

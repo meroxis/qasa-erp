@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, Keyboard, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -59,6 +59,8 @@ export function ExpenseScreen() {
   const { busy, sending } = useSending();
   const [message, setMessage] = useNotice();
   const minor = readAmount(amount, currency);
+  const typed = useRef(amount);
+  useEffect(() => { typed.current = amount; }, [amount]);
   const day = daysBefore(today(), back);
   const photos = outbox.filter((o) => o.blob).length;
   const close = () => nav({ type: 'back' });
@@ -98,11 +100,11 @@ export function ExpenseScreen() {
       const rate = (answer as { rateX100?: unknown } | null)?.rateX100;
       const usd = currency === 'USD' && typeof rate === 'number' ? ` ${t('expUsdRate', { r: qty(rate * 1000) })}` : '';
       setMessage({ kind: outcome === 'queued' ? 'info' : 'ok', text: outcome === 'queued' ? t('queuedOne') : t(OUTCOME_TEXT[outcome]) + usd });
-      // (the next expense begun while this one was on its way stays)
+      // (the next expense begun while this one was on its way stays, its kind too when it is the same one)
+      if (typed.current === amount) setCategory(unlessChosen(category, null));
       setAmount(unlessChosen(amount, ''));
       setNote(unlessChosen(note, ''));
       setPhoto(unlessChosen(photo, null));
-      setCategory(unlessChosen(category, null));
     } catch (e) {
       setMessage({ kind: 'bad', text: e instanceof Error && e.message === 'outbox_photos_full' ? t('expTooManyPhotos', { n: photos }) : explain(e) });
     }
