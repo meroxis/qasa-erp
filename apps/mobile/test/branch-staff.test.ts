@@ -4,7 +4,9 @@ import type { OfficeLink } from '../src/link';
 import type { Lang } from '../src/i18n';
 import { translate, type Key } from '../src/i18n';
 import { forgetOffice, setOfficeScope } from '../src/office-cache';
-import { lastSafe, ownSafe, sellingTerms } from '../src/own-safe';
+import { LinkError } from '../src/link';
+import { askSafeAgain, fillTerms, lacksTerms, lastTerms, ownSafe, sellingTerms } from '../src/own-safe';
+import { NEW_SALE } from '../src/lists';
 import { CollectScreen } from '../src/screens/customers';
 import { CartScreen } from '../src/screens/sell';
 import { TransferScreen } from '../src/screens/staff/transfer';
@@ -34,7 +36,7 @@ vi.mock('../src/use-load', () => ({
 }));
 vi.mock('../src/use-sending', () => ({ useSending: () => ({ busy: false, doing: null, sending: (work: () => Promise<void>) => work() }) }));
 vi.mock('../src/screens/items', () => ({ confirm: async () => true }));
-vi.mock('../src/lists', () => ({ useLists: () => now.lists }));
+vi.mock('../src/lists', async (original) => ({ ...(await original<typeof import('../src/lists')>()), useLists: () => now.lists }));
 vi.mock('../src/ui', async () => {
   const { translate: word } = await import('../src/i18n');
   const parts = ['Banner', 'Button', 'Card', 'Chip', 'EmptyState', 'ErrorState', 'Field', 'Group', 'IconButton', 'ListItem', 'Screen', 'Section', 'Segmented', 'Skeleton', 'Stepper', 'Txt'];
@@ -84,34 +86,58 @@ describe('the safe of a sale and of a receipt', () => {
   it('is asked of the office only for someone limited to a branch who sees its safes', async () => {
     const moneyAccounts = vi.fn(async () => OWN);
     const api = { settings: async () => settings, moneyAccounts };
-    expect(await sellingTerms(api, false, true)).toEqual({ settings, cash: '1811' });
-    expect(await sellingTerms(api, true, false)).toEqual({ settings, cash: '1811' });
+    expect(await sellingTerms(api, false, true)).toEqual({ settings, cash: '1811', rateX100: 142_000 });
+    expect(await sellingTerms(api, true, false)).toEqual({ settings, cash: '1811', rateX100: 142_000 });
     expect(moneyAccounts).not.toHaveBeenCalled();
-    expect(await sellingTerms(api, true, true)).toEqual({ settings, cash: '1812' });
+    expect(await sellingTerms(api, true, true)).toEqual({ settings, cash: '1812', rateX100: 142_000 });
     // an office of 2.1 names a salesperson's own safe in the settings
     const theirs = { ...settings, postingAccounts: { cash: '1814' } };
-    expect(await sellingTerms({ settings: async () => theirs, moneyAccounts }, true, false)).toEqual({ settings: theirs, cash: '1814' });
+    expect(await sellingTerms({ settings: async () => theirs, moneyAccounts }, true, false)).toEqual({ settings: theirs, cash: '1814', rateX100: 142_000 });
     // the office refuses the list: as today
     expect((await sellingTerms({ settings: async () => settings, moneyAccounts: offline }, true, true)).cash).toBe('1811');
   });
 
-  it('is the one read last while the office can\'t be reached, for them alone and for this office alone', async () => {
+  it('is the one read last while the office can\'t be reached, with the rate, for this office alone; never a guess', async () => {
     const api = { settings: async () => settings, moneyAccounts: async () => OWN };
     const away = { settings: offline, moneyAccounts: offline };
-    expect(await sellingTerms(away, true, true)).toEqual({ settings: null, cash: '1811' });
-    await sellingTerms(api, true, true);
-    expect(await sellingTerms(away, true, true)).toEqual({ settings: null, cash: '1812' });
+    expect(await sellingTerms(away, true, true)).toEqual({ settings: null, cash: '', rateX100: 0 });
+    await sellingTerms({ ...api, settings: async () => ({ ...settings, defaultRateX100: 150_500 }) }, true, true);
+    expect(await sellingTerms(away, true, true)).toEqual({ settings: null, cash: '1812', rateX100: 150_500 });
     // no longer limited: the company's again
     await sellingTerms(api, false, true);
-    expect(await sellingTerms(away, false, true)).toEqual({ settings: null, cash: '1811' });
+    expect(await sellingTerms(away, false, true)).toEqual({ settings: null, cash: '1811', rateX100: 142_000 });
     await sellingTerms(api, true, true);
     setOfficeScope('office-2');
-    expect(lastSafe()).toBe('1811');
+    expect(lastTerms()).toEqual({ cash: '', rateX100: 0 });
+  });
+
+  it('is filled in when it is sent, if it wasn\'t known when it was made; it waits while the office doesn\'t say', () => {
+    const terms = { cash: '1812', rateX100: 150_500 };
+    const dinars = { payment: 'cash', cashAccountCode: '', currency: 'IQD', rateX100: 0 };
+    expect(lacksTerms(dinars)).toBe(true);
+    expect(fillTerms(dinars, terms)).toEqual({ ...dinars, cashAccountCode: '1812' });
+    // on credit: no safe, but a dollar sale needs its rate
+    const dollars = { payment: 'credit', currency: 'USD', rateX100: 0 };
+    expect(fillTerms(dollars, terms)).toEqual({ ...dollars, rateX100: 150_500 });
+    expect(() => fillTerms(dinars, { cash: '', rateX100: 0 })).toThrow(LinkError);
+    // known already, or another kind of change: as it is
+    for (const body of [{ cashAccountCode: '1811', currency: 'USD', rateX100: 142_000 }, { payment: 'credit', currency: 'IQD', rateX100: 0 }, { counts: [] }, null]) {
+      expect(lacksTerms(body)).toBe(false);
+      expect(fillTerms(body, terms)).toBe(body);
+    }
+  });
+
+  it('is asked of the office again for one it refused as outside their branches', () => {
+    const body = { cashAccountCode: '1811', currency: 'IQD', rateX100: 100 };
+    expect(askSafeAgain({ kind: 'sale', error: 'branch_forbidden', body })).toEqual({ ...body, cashAccountCode: '' });
+    expect(askSafeAgain({ kind: 'sale', error: 'period_locked', body })).toBeUndefined();
+    expect(askSafeAgain({ kind: 'expense', error: 'branch_forbidden', body })).toBeUndefined();
+    expect(askSafeAgain({ kind: 'sale', error: 'branch_forbidden', body: { payment: 'credit' } })).toBeUndefined();
   });
 
   const item: Item = { id: 'i-1', code: 'CH1', name: names('Charger'), barcode: '', unit: 'piece', salePrice: 9000, saleCurrency: 'IQD', qtyMilli: 0 } as unknown as Item;
   it('goes with a sale from the cart', async () => {
-    now.lists = { cart: [{ item, qty: 2 }], setCart: () => {}, customer: null, setCustomer: () => {}, warehouseId: 'w-1', setWarehouseId: () => {}, warehouses: [] };
+    now.lists = { cart: [{ item, qty: 2 }], setCart: () => {}, customer: null, setCustomer: () => {}, warehouseId: 'w-1', setWarehouseId: () => {}, warehouses: [], saleAs: NEW_SALE, setSaleAs: () => {} };
     now.api = { settings: async () => settings, moneyAccounts: async () => OWN };
     for (const [limited, cash] of [[false, '1811'], [true, '1812']] as const) {
       now.states = []; now.sent = []; now.data = undefined;
@@ -120,6 +146,22 @@ describe('the safe of a sale and of a receipt', () => {
       now.data = await now.load!();
       await press(draw(CartScreen), translate('en', 'sendDraft'));
       expect(now.sent).toMatchObject([{ kind: 'sale', body: { payment: 'cash', cashAccountCode: cash, warehouseId: 'w-1' } }]);
+    }
+  });
+
+  it('is sent on credit, or as an order, as it was chosen before the customer was', async () => {
+    const customer = { id: 'c-1', name: 'Raz' };
+    now.api = { settings: async () => settings, moneyAccounts: async () => OWN };
+    now.can = ['sale', 'order'];
+    for (const [saleAs, kind, body] of [[{ mode: 'sale', payment: 'credit' }, 'sale', { payment: 'credit', partyId: 'c-1' }], [{ mode: 'order', payment: 'cash' }, 'order', { partyId: 'c-1' }]] as const) {
+      now.states = []; now.sent = [];
+      const kept: unknown[] = [];
+      now.lists = { cart: [{ item, qty: 2 }], setCart: () => {}, customer, setCustomer: () => {}, warehouseId: 'w-1', setWarehouseId: () => {}, warehouses: [], saleAs, setSaleAs: (a: unknown) => kept.push(a) };
+      const label = saleAs.mode === 'sale' ? 'sendDraft' : 'sendOrder';
+      await press(draw(CartScreen), translate('en', label as Key));
+      expect(now.sent).toMatchObject([{ kind, body }]);
+      // and the next sale starts anew
+      expect(kept).toEqual([NEW_SALE]);
     }
   });
 

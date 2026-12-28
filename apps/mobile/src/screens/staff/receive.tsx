@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { today } from '../../api';
+import { withItem } from '../../explain';
 import { dateText, nameIn, qty, translate, type Key } from '../../i18n';
 import { useLists } from '../../lists';
 import { space } from '../../theme';
@@ -8,7 +9,7 @@ import { Banner, Button, Card, EmptyState, ErrorState, Group, ListItem, Screen, 
 import { useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
 import type { OrderLine } from '../../staff/api';
-import { arrivalBody, arrivalWaiting, receivable, setStockLine, wholeUnits } from '../../staff/stock';
+import { arrivalBody, arrivalWaiting, receivable, setStockLine, stockLeftAfter, wholeUnits } from '../../staff/stock';
 import { StockLineRow } from './transfer';
 
 /**
@@ -52,7 +53,8 @@ export function ReceiveOrderScreen({ id }: { id: string }) {
   const { api, nav, go, queueFor, explain, outbox } = useApp();
   const lists = useLists();
   const load = useLoad(() => api.purchaseOrder(id), [id]);
-  const { busy, sending } = useSending();
+  // (left while it is going and opened again, it is still going: nothing is added to what is on its way)
+  const { busy, sending } = useSending('arrival');
   const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn' | 'info'; text: string } | null>(null);
   // what arrived is for this order: another order's list starts again
   useEffect(() => {
@@ -70,15 +72,16 @@ export function ReceiveOrderScreen({ id }: { id: string }) {
     if (!arrived.length || state !== 'ok') return;
     if (arrivalWaiting(outbox, id)) { setMessage({ kind: 'warn', text: t('rcvAlreadyQueued') }); return; }
     setMessage(null);
+    const names = arrived.map((l) => nameIn(lang, l.item.name));
     try {
       // dated the day it was scanned; to the order's warehouse, or (an order that names none) the one picked for stock
       const body = arrivalBody({ date: today(), order, lines: arrived, warehouseId: lists.warehouseId });
-      const { result } = await queueFor('arrival', body, { title: `${order.number} · ${order.party.name}`, lines: arrived.length }, id);
-      lists.setArrival({ orderId: id, lines: [] });
+      const { result } = await queueFor('arrival', body, { title: `${order.number} · ${order.party.name}`, lines: arrived.length, items: names }, id);
+      lists.setArrival((now) => (now?.orderId === id ? { orderId: id, lines: stockLeftAfter(now.lines, arrived) } : now));
       setMessage({ kind: result === 'queued' ? 'info' : 'ok', text: result === 'queued' ? t('queuedOne') : t('rcvSent') });
       if (result !== 'queued') load.reload();
     } catch (e) {
-      setMessage({ kind: 'bad', text: explain(e) });
+      setMessage({ kind: 'bad', text: withItem(explain(e), e, names) });
     }
   });
 
@@ -100,18 +103,18 @@ export function ReceiveOrderScreen({ id }: { id: string }) {
             <ListItem key={l.seq} title={nameIn(lang, l.itemName)}
               subtitle={`${t('rcvOrdered')}: ${qty(l.qtyMilli)}${unitsHint(lang, l, l.qtyMilli)} · ${t('rcvReceived')}: ${qty(l.receivedMilli)}`}
               value={`${t('rcvToCome')}: ${qty(l.remainingMilli)}`} valueTone={l.remainingMilli > 0 ? 'ink' : 'ok'}
-              onPress={state === 'ok' && l.remainingMilli > 0 ? () => go({ name: 'item', code: l.itemCode, itemId: l.itemId, purpose: 'receive' }) : undefined} />
+              onPress={state === 'ok' && !busy && l.remainingMilli > 0 ? () => go({ name: 'item', code: l.itemCode, itemId: l.itemId, purpose: 'receive' }) : undefined} />
           ))}
         </Group>
       </Section>
       {state === 'ok' && (
         <View style={{ gap: space.s }}>
-          <Button icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'receive' })} disabled={queued} />
+          <Button icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'receive' })} disabled={queued || busy} />
           <Section title={t('rcvNow')}>
             {!arrived.length ? <Txt v="caption" tone="ink3">{t('mvEmpty')}</Txt> : (
               <Group>
                 {arrived.map((l) => (
-                  <StockLineRow key={l.item.id} line={l} onChange={(q) => lists.setArrival({ orderId: id, lines: setStockLine(arrived, l.item.id, q) })} />
+                  <StockLineRow key={l.item.id} line={l} fixed={busy} onChange={(q) => lists.setArrival({ orderId: id, lines: setStockLine(arrived, l.item.id, q) })} />
                 ))}
               </Group>
             )}

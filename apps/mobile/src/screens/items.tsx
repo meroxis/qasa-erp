@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Image, View } from 'react-native';
+import { Alert, Image, Keyboard, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { exactMatch, type Currency, type Item, type ItemDetail, type PartHit } from '../api';
+import { exactMatch, OfficeError, type CountSession, type Currency, type Item, type ItemDetail, type PartHit } from '../api';
 import { addCount, addLine, countListBody, countSessionBody, leftAfter, readAmount, readQty } from '../documents';
+import { withItem } from '../explain';
 import { lookupBarcodeFor, namesFor, photoAfterLookup, SOURCE_NAMES, type ChosenPhoto, type ItemLookup } from '../item-lookup';
 import { money, nameIn, qty as qtyText } from '../i18n';
 import { useLists } from '../lists';
 import type { Purpose } from '../nav';
+import { recall, remember } from '../office-cache';
 import { deleteTemporary } from '../staff/files';
 import { radius, space } from '../theme';
 import {
@@ -157,11 +159,13 @@ function LookItemScreen({ code, itemId, purpose }: { code: string; itemId?: stri
         {part?.shelf ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Txt tone="ink2">{t('shelf')}</Txt><Txt v="bodyStrong">{part.shelf}</Txt></View> : null}
       </Card>
       <Section title={`${t('stock')} · ${qtyText(onHand)}`}>
-        <Group>
-          {item.stock.map((w) => (
-            <ListItem key={w.warehouseId} title={nameIn(lang, w.warehouseName)} subtitle={w.warehouseCode} value={qtyText(w.qtyMilli)} valueTone={w.qtyMilli > 0 ? 'ink' : 'bad'} />
-          ))}
-        </Group>
+        {item.stock.length > 0 && (
+          <Group>
+            {item.stock.map((w) => (
+              <ListItem key={w.warehouseId} title={nameIn(lang, w.warehouseName)} subtitle={w.warehouseCode} value={qtyText(w.qtyMilli)} valueTone={w.qtyMilli > 0 ? 'ink' : 'bad'} />
+            ))}
+          </Group>
+        )}
       </Section>
       {purpose === 'look' && <Button kind="secondary" icon="scan" label={t('scanNext')} onPress={() => nav({ type: 'replace', route: { name: 'scan', purpose: 'look' } })} />}
       {purpose === 'cart' && <Button kind="ghost" label={t('cart')} onPress={() => go({ name: 'cart' })} />}
@@ -260,18 +264,20 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
   });
 
   const found = lookup !== null && lookup !== 'looking' && lookup.found ? lookup : null;
-  if (shooting) {
-    return (
-      <View style={{ flex: 1, backgroundColor: '#000' }}>
+  // over the form, which stays as it was left: scrolled to the photo, the keyboard closed
+  const cameraOn = () => { Keyboard.dismiss(); setShooting(true); };
+  const viewfinder = (
+      <View style={{ position: 'absolute', top: 0, bottom: 0, start: 0, end: 0, backgroundColor: '#000' }}>
         <CameraView ref={camera} style={{ flex: 1 }} facing="back" />
         <View style={{ position: 'absolute', start: 0, end: 0, bottom: 0, padding: space.l, paddingBottom: space.xxl, gap: space.m }}>
           <Button icon="camera" label={t('takePhoto')} onPress={() => void shoot()} />
           <Button kind="secondary" label={t('cancel')} onPress={() => setShooting(false)} />
         </View>
       </View>
-    );
-  }
+  );
   return (
+    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1 }} importantForAccessibility={shooting ? 'no-hide-descendants' : 'auto'}>
     <Screen title={t('addItem')} onBack={() => nav({ type: 'back' })}
       footer={<Button icon="check" label={t('save')} onPress={() => void save()} busy={busy} disabled={!name.trim() || minor === null} />}>
       <Field label={t('barcode')} value={barcode} editable={false} />
@@ -303,25 +309,46 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
         </View>
       )}
       <Button kind="secondary" icon="camera" label={photo?.from === 'own' ? t('retake') : t('takePhoto')}
-        onPress={() => { if (!permission?.granted) void requestPermission().then((r) => r.granted && setShooting(true)); else setShooting(true); }} />
+        onPress={() => { if (!permission?.granted) void requestPermission().then((r) => { if (r.granted) cameraOn(); }); else cameraOn(); }} />
       <Button kind="secondary" label={t('chooseFromGallery')} onPress={() => void choose()} />
       {photo && <Button kind="secondary" label={t('removePhoto')} onPress={() => setPhoto(null)} />}
       {error && <Banner kind="bad" text={error} />}
     </Screen>
+    </View>
+    {shooting && viewfinder}
+    </View>
   );
 }
 
 // ——— stock count: into the warehouse's open count on the PC, or a list for the admin ———
 
+/** A warehouse's open count as read last (null: none was open): what is counted while the link is down still goes into it. */
+const openCountOf = (warehouseId: string) => `count.open.${warehouseId}`;
+/** `asked` false: not known (never read, and the office can't be reached). */
+interface OpenCount { warehouseId: string | null; session: CountSession | null; asked: boolean }
+
 export function CountScreen() {
   const { t, lang } = useLook();
-  const { api, nav, go, queue, explain, can } = useApp();
+  const { api, nav, go, queue, explain, can, state } = useApp();
   const lists = useLists();
   const { busy, sending } = useSending('count');
-  const [message, setMessage] = useState<{ kind: 'ok' | 'bad'; text: string } | null>(null);
+  const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn'; text: string } | null>(null);
   const warehouseId = lists.warehouseId;
-  const open = useLoad(async () => (warehouseId && can('countSession') ? api.openCount(warehouseId).catch(() => null) : null), [warehouseId]);
-  const session = open.data ?? null;
+  const open = useLoad(async (): Promise<OpenCount> => {
+    const none: OpenCount = { warehouseId, session: null, asked: true };
+    if (!warehouseId || !can('countSession')) return none;
+    try {
+      const read = { ...none, session: await api.openCount(warehouseId) };
+      remember(openCountOf(warehouseId), read);
+      return read;
+    } catch (e) {
+      // (the office's refusal: none for this phone)
+      return e instanceof OfficeError ? none : recall<OpenCount>(openCountOf(warehouseId)) ?? { ...none, asked: false };
+    }
+  }, [warehouseId, state === 'online']);
+  // another warehouse was just chosen: the last one's open count is never the one to send into
+  const count = open.data?.warehouseId === warehouseId ? open.data : null;
+  const session = count?.session ?? null;
   const warehouse = lists.warehouses.find((w) => w.id === warehouseId);
   // an office that offers it: what is sent adds to the open count (a shelf at a time, several phones)
   const adds = !!session && can('countAdd');
@@ -334,23 +361,26 @@ export function CountScreen() {
     const lines = lists.count;
     if (!lines.length) return;
     setMessage(null);
+    const items = lines.map((l) => nameIn(lang, l.item.name));
     try {
-      const summary = { title: warehouse ? nameIn(lang, warehouse.name) : t('count'), lines: lines.length };
+      const summary = { title: warehouse ? nameIn(lang, warehouse.name) : t('count'), lines: lines.length, items };
       const result = session
         ? await queue('countSession', countSessionBody(lines, adds, again), summary, session.id)
         : await queue('count', countListBody(warehouseId, lines, (i) => nameIn(lang, i.name)), summary);
       lists.setCount((now) => leftAfter(now, lines));
-      setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : session ? t('countSessionSent') : t('countSent') });
+      // not known whether a count is open: said, so whoever finishes one on the PC looks for this list
+      if (result === 'queued' && !count?.asked) setMessage({ kind: 'warn', text: `${t('queuedOne')} ${t('countAsList')}` });
+      else setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : session ? t('countSessionSent') : t('countSent') });
       // what the count has now, for "counted so far"
       if (session && result !== 'queued') open.reload();
     } catch (e) {
-      setMessage({ kind: 'bad', text: explain(e) });
+      setMessage({ kind: 'bad', text: withItem(explain(e), e, items) });
     }
   });
 
   return (
     <Screen title={t('count')} onBack={() => nav({ type: 'back' })}
-      footer={lists.count.length ? <Button icon="send" label={t('sendCount')} onPress={() => void send()} busy={busy} /> : undefined}>
+      footer={lists.count.length ? <Button icon="send" label={t('sendCount')} onPress={() => void send()} busy={busy} disabled={!count} /> : undefined}>
       {lists.warehouses.length > 1 && (
         <View accessibilityRole="radiogroup" accessibilityLabel={t('warehouse')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
           {lists.warehouses.map((w) => <Chip key={w.id} label={nameIn(lang, w.name)} on={w.id === warehouseId} onPress={() => lists.setWarehouseId(w.id)} />)}

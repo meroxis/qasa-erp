@@ -1,0 +1,133 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CountSession, Item, Warehouse } from '../src/api';
+import { LinkError } from '../src/link';
+import { translate, type Key } from '../src/i18n';
+import { NEW_SALE, type Arrival } from '../src/lists';
+import { forgetOffice, setOfficeScope } from '../src/office-cache';
+import { CountScreen } from '../src/screens/items';
+import { ReceiveOrderScreen } from '../src/screens/staff/receive';
+
+// What two screens send when the link is slow or gone (phone app 1.3): a count goes into the open count of its own
+// warehouse, also after the page was opened again without the link; what is added to an arrival while another part of it
+// is on its way stays on the list.
+
+const now = vi.hoisted(() => ({
+  states: [] as unknown[], cursor: 0, loads: [] as (() => Promise<unknown>)[], data: [] as unknown[], at: 0,
+  api: {} as Record<string, unknown>, can: [] as string[], lists: {} as Record<string, unknown>, state: 'online', result: 'sent',
+  sent: [] as { kind: string; body: unknown; target?: string }[], during: null as (() => void) | null
+}));
+vi.mock('react', async (original) => ({
+  ...(await original<typeof import('react')>()),
+  useEffect: () => {}, useRef: (v: unknown) => ({ current: v }),
+  useState: (first: unknown) => {
+    const i = now.cursor++;
+    if (!(i in now.states)) now.states[i] = typeof first === 'function' ? (first as () => unknown)() : first;
+    return [now.states[i], (v: unknown) => { now.states[i] = v; }];
+  }
+}));
+vi.mock('react-native', () => ({ View: 'View', Image: 'Image', Alert: {}, Keyboard: {}, Pressable: 'Pressable' }));
+vi.mock('expo-camera', () => ({ CameraView: 'CameraView', useCameraPermissions: () => [null, () => {}] }));
+vi.mock('expo-image-manipulator', () => ({ ImageManipulator: {}, SaveFormat: {} }));
+vi.mock('expo-image-picker', () => ({}));
+vi.mock('../src/screens/scanner', () => ({}));
+vi.mock('../src/staff/files', () => ({ deleteTemporary: () => {} }));
+vi.mock('../src/use-load', () => ({
+  useLoad: (load: () => Promise<unknown>) => { const i = now.at++; now.loads[i] = load; return { data: now.data[i], error: null, loading: false, refreshing: false, reload: () => {} }; }
+}));
+vi.mock('../src/use-sending', () => ({ useSending: () => ({ busy: false, doing: null, sending: (work: () => Promise<void>) => work() }) }));
+vi.mock('../src/lists', async (original) => ({ ...(await original<typeof import('../src/lists')>()), useLists: () => now.lists }));
+vi.mock('../src/ui', async () => {
+  const { translate: word } = await import('../src/i18n');
+  const queue = async (kind: string, body: unknown, _s: unknown, target?: string) => {
+    now.during?.();
+    now.sent.push({ kind, body, ...(target ? { target } : {}) });
+    return now.result;
+  };
+  return new Proxy({
+    useLook: () => ({ lang: 'en', t: (k: Key, v?: Record<string, string | number>) => word('en', k, v) }),
+    useApp: () => ({ api: now.api, me: null, state: now.state, outbox: [], can: (f: string) => now.can.includes(f), nav: () => {}, go: () => {}, explain: String, toast: () => {}, queue, queueFor: async (...a: Parameters<typeof queue>) => ({ result: await queue(...a), answer: null }) })
+  } as Record<string, unknown>, { get: (o, k) => (k in o ? o[k as string] : k === 'then' ? undefined : String(k)), has: () => true });
+});
+
+type Node = { type: unknown; props: Record<string, unknown> };
+function flatten(value: unknown): Node[] {
+  if (Array.isArray(value)) return value.flatMap(flatten);
+  if (!value || typeof value !== 'object' || !('props' in value)) return [];
+  const node = value as Node;
+  return [node, ...flatten(node.props.footer), ...flatten(node.props.children)];
+}
+const draw = (screen: () => unknown) => { now.cursor = 0; now.at = 0; return flatten(screen()); };
+const button = (nodes: Node[], label: Key) => nodes.find((n) => n.type === 'Button' && n.props.label === translate('en', label))!;
+const names = (en: string) => ({ ar: en, en, ku: en });
+const item = (id: string) => ({ id, code: id.toUpperCase(), name: names(id), barcode: '', unit: 'piece', salePrice: 1000, saleCurrency: 'IQD', qtyMilli: 0 }) as unknown as Item;
+const store = (id: string): Warehouse => ({ id, code: id, name: names(id), active: true });
+const settle = () => new Promise((done) => setTimeout(done, 0));
+
+beforeEach(() => {
+  Object.assign(now, { states: [], loads: [], data: [], api: {}, can: [], lists: {}, state: 'online', result: 'sent', sent: [], during: null });
+  forgetOffice();
+  setOfficeScope('office-1');
+});
+
+describe('a count', () => {
+  const session = { id: 'count-1', lines: [] } as unknown as CountSession;
+  const page = async () => { draw(CountScreen); now.data[0] = await now.loads[0]!(); return draw(CountScreen); };
+  const start = (warehouseId: string) => {
+    now.can = ['countSession'];
+    now.lists = { saleAs: NEW_SALE, warehouses: [store('w-1'), store('w-2')], warehouseId, setWarehouseId: () => {}, count: [{ item: item('lamb'), qty: 14 }], setCount: () => {} };
+  };
+  const away = async () => { throw new LinkError('closed'); };
+
+  it('goes into the open count although the page was opened again without the link', async () => {
+    start('w-1');
+    now.api = { openCount: async () => session };
+    await page();
+    now.states = []; now.data = []; now.state = 'offline'; now.result = 'queued'; now.api = { openCount: away };
+    (button(await page(), 'sendCount').props.onPress as () => void)();
+    await settle();
+    expect(now.sent).toMatchObject([{ kind: 'countSession', target: 'count-1' }]);
+  });
+
+  it('says it goes as a list of its own when it isn\'t known whether one is open', async () => {
+    start('w-1');
+    now.state = 'offline'; now.result = 'queued'; now.api = { openCount: away };
+    (button(await page(), 'sendCount').props.onPress as () => void)();
+    await settle();
+    expect(now.sent).toMatchObject([{ kind: 'count' }]);
+    const said = draw(CountScreen).find((n) => n.type === 'Banner' && n.props.kind === 'warn');
+    expect(String(said?.props.text)).toContain(translate('en', 'countAsList'));
+  });
+
+  it('never goes into the open count of the warehouse chosen before', async () => {
+    start('w-1');
+    now.api = { openCount: async (id: string) => (id === 'w-1' ? session : null) };
+    await page();
+    // another warehouse chosen, its answer not here yet
+    now.lists.warehouseId = 'w-2';
+    expect(button(draw(CountScreen), 'sendCount').props.disabled).toBe(true);
+    (button(await page(), 'sendCount').props.onPress as () => void)();
+    await settle();
+    expect(now.sent).toMatchObject([{ kind: 'count' }]);
+  });
+});
+
+describe('what arrived of an order', () => {
+  it('keeps a line added while the others are on their way', async () => {
+    const line = (id: string) => ({ item: { id, code: id, name: names(id), unit: 'piece' }, qtyMilli: 2000 });
+    let arrival: Arrival = { orderId: 'o-1', lines: [line('lamb')] };
+    now.lists = {
+      warehouses: [store('w-1')], get arrival() { return arrival; },
+      setArrival: (a: Arrival | ((n: Arrival) => Arrival)) => { arrival = typeof a === 'function' ? a(arrival) : a; }
+    };
+    now.data[0] = {
+      id: 'o-1', number: 'PO-1', status: 'sent', currency: 'IQD', receipts: [], warehouse: null, party: { id: 'p-1', name: 'Raz' },
+      lines: ['lamb', 'rice'].map((id, i) => ({ seq: i + 1, itemId: id, itemCode: id, itemName: names(id), unit: 'piece', qtyMilli: 5000, remainingMilli: 5000, receivedMilli: 0 }))
+    };
+    now.during = () => { arrival = { orderId: 'o-1', lines: [line('rice'), ...arrival!.lines] }; };
+    const page = () => ReceiveOrderScreen({ id: 'o-1' });
+    (button(draw(page), 'rcvSend').props.onPress as () => void)();
+    await settle();
+    expect(now.sent).toHaveLength(1);
+    expect(arrival!.lines.map((l) => l.item.id)).toEqual(['rice']);
+  });
+});

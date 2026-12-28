@@ -7,6 +7,25 @@ export const STAFF_T = {
   // ——— what waits in the outbox ———
   kindExpense: ['مصروف', 'Expense', 'خەرجی'],
   kindTransfer: ['مناقلة', 'Transfer', 'گواستنەوە'],
+  // (made while the phone was paired for another company or person)
+  othersTitle: ['لشركة أو لشخص آخر', 'For another company or person', 'بۆ کۆمپانیا یان کەسێکی تر'],
+  othersText: [
+    '{n} لم تُرسل بعد، سُجّلت على هذا الهاتف حين كان مربوطاً لـ: {w}. تُرسل وحدها إذا رُبط الهاتف هناك من جديد للشخص نفسه، ولا تُرسل من هنا أبداً.',
+    '{n} not sent yet, made on this phone while it was paired for: {w}. They go by themselves once the phone is paired there again for the same person, and never from here.',
+    '{n} هێشتا نەنێردراون؛ لەم مۆبایلە تۆمار کراون کاتێک بەسترابووەوە بە: {w}. کاتێک مۆبایلەکە دووبارە بۆ هەمان کەس لەوێ ببەسترێتەوە خۆیان دەنێردرێن، و هەرگیز لێرەوە نانێردرێن.'
+  ],
+  othersDelete: ['حذفها', 'Delete them', 'سڕینەوەیان'],
+  othersConfirm: [
+    'حذف {n} من الهاتف؟ لم تصل إلى أي مكتب ولا يمكن استرجاعها.',
+    'Delete {n} from the phone? They have not reached any office, and can’t be brought back.',
+    '{n} لە مۆبایل بسڕدرێنەوە؟ نەگەیشتوونەتە هیچ نووسینگەیەک و ناگەڕێندرێنەوە.'
+  ],
+  // (a count kept while it isn't known whether the warehouse has one open)
+  countAsList: [
+    'تصل إلى الحاسوب قائمةً منفصلة (الإعدادات ← شبكة المكتب ← الهواتف)، لا داخل جرد مفتوح.',
+    'It reaches the PC as a list of its own (Settings → Office network → Phones), not inside an open count.',
+    'وەک لیستێکی جیا دەگاتە کۆمپیوتەر (ڕێکخستنەکان ← تۆڕی نووسینگە ← مۆبایلەکان)، نەک لەناو جەردێکی کراوەدا.'
+  ],
   kindArrival: ['استلام بضاعة', 'Goods received', 'وەرگرتنی کاڵا'],
 
   // ——— an expense with the photo of its receipt ———
@@ -116,6 +135,8 @@ export const STAFF_T = {
   rcvAlreadyQueued: ['ما وصل لهذا الأمر بانتظار الإرسال. أرسله أولاً.', 'What arrived for this order is already waiting to be sent. Send it first.', 'ئەوەی بۆ ئەم داواکارییە گەیشتووە چاوەڕێی ناردنە. سەرەتا بینێرە.'],
 
   // ——— the office's refusals (src/staff/errors.ts) ———
+  errBranchForbidden: ['هذا خارج فروعك.', 'That’s outside your branches.', 'ئەمە لە دەرەوەی لقەکانی تۆیە.'],
+  errItemInvalid: ['هذه المادة موقوفة عن الاستعمال أو محذوفة على الحاسوب.', 'This item is switched off or removed on the PC.', 'ئەم کاڵایە لەسەر کۆمپیوتەر ناچالاک کراوە یان سڕاوەتەوە.'],
   errPhotoInvalid: ['هذه ليست صورة JPEG صالحة.', 'That isn’t a valid JPEG photo.', 'ئەمە وێنەیەکی JPEG ی دروست نییە.'],
   errPhotoTooLarge: ['الصورة كبيرة جداً (الحد 400 كيلوبايت).', 'The photo is too large (400 KB at most).', 'وێنەکە زۆر گەورەیە (زۆرترین 400 کیلۆبایت).'],
   errDateFuture: ['لا يمكن التسجيل ليوم لم يأتِ بعد.', 'You can’t record this for a day that hasn’t come yet.', 'ناتوانیت ئەمە بۆ ڕۆژێک تۆمار بکەیت کە هێشتا نەهاتووە.'],
@@ -147,7 +168,8 @@ export const STAFF_T = {
   rsOpen: ['فتح', 'Open', 'کردنەوە'],
   rsTakeaway: ['سفري جديد', 'New takeaway', 'سەفەریی نوێ'],
   rsTakeaways: ['سفري', 'Takeaway', 'سەفەری'],
-  rsTakeawayN: ['سفري #{n}', 'Takeaway #{n}', 'سەفەری #{n}'],
+  // (a left-to-right mark before the #: after an Arabic word it would stand on the other side of its number)
+  rsTakeawayN: ['سفري \u200E#{n}', 'Takeaway #{n}', 'سەفەری \u200E#{n}'],
   rsOrder: ['الطلب', 'Order', 'داواکاری'],
   rsTable: ['طاولة {t}', 'Table {t}', 'مێزی {t}'],
   rsClosed: ['دُفع هذا الطلب أو أُغلق.', 'This order is paid or closed.', 'ئەم داواکارییە پارەی دراوە یان داخراوە.'],

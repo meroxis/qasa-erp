@@ -10,8 +10,10 @@ import { useSending } from '../../use-sending';
 import { uuidV4 } from '../../uuid';
 import { OfficeError } from '../../answers';
 import { LinkError } from '../../link';
+import { recall, remember } from '../../office-cache';
 import {
-  addDish, areaTitle, keepPicks, lineState, minutesSince, notSent, picksOf, putPicks, putsUnderWay, RS_MAX_GUESTS, setDishCount, stillShown, type DishDraft, type LineState, type RsOrder, type RsTable
+  addDish, areaTitle, keepPicks, lineState, minutesSince, notSent, picksOf, putPicks, putsUnderWay, RS_MAX_GUESTS, setDishCount, settleAll, settlePicks, stillShown,
+  type DishDraft, type LineState, type RsFloor, type RsOrder, type RsTable
 } from '../../staff/waiter';
 
 /**
@@ -22,11 +24,19 @@ import {
  */
 
 const REFRESH_MS = 10_000;
+/** The room and an order as read last: opened again without the link, they are shown with what is not sent (office-cache.ts). */
+const FLOOR = 'rs.floor';
+const orderKept = (id: string) => `rs.order.${id}`;
 
 export function TablesScreen() {
   const { t, lang, p, rtl } = useLook();
   const { api, nav, go, explain, toast, state } = useApp();
-  const load = useLoad(() => api.rsFloor(), []);
+  const load = useLoad(async () => {
+    await settleAll((id, dishes, key) => api.rsAdd(id, dishes, key));
+    const floor = await api.rsFloor();
+    remember(FLOOR, floor);
+    return floor;
+  }, [], recall<RsFloor>(FLOOR) ?? undefined);
   const [now, setNow] = useState(Date.now());
   const [opening, setOpening] = useState<RsTable | null>(null);
   const [guests, setGuests] = useState(2);
@@ -101,7 +111,7 @@ export function TablesScreen() {
                           borderWidth: o?.ready ? 3 : 1, borderColor: o?.ready ? p.ok : o ? p.accent : p.line,
                           backgroundColor: pressed ? p.surface2 : o ? p.accentSoft : p.surface
                         })}>
-                        <Txt v="title">{tb.name}</Txt>
+                        <Txt v="title" style={{ textAlign: 'center' }}>{tb.name}</Txt>
                         {o ? (
                           <>
                             <Txt v="caption">{money(o.paid > 0 ? o.unpaid : o.total, 'IQD', lang)}</Txt>
@@ -144,12 +154,20 @@ const STATE_KEY = { unsent: 'rsStUnsent', cooking: 'rsStCooking', ready: 'rsStRe
 export function TableOrderScreen({ id }: { id: string }) {
   const { t, lang } = useLook();
   const { api, nav, explain, toast, state } = useApp();
-  const load = useLoad(() => api.rsOrder(id), [id]);
-  // what is picked, kept while the app is open (staff/waiter.ts): leaving the screen never throws it away
+  const [error, setError] = useState<unknown>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const shown = useRef(true);
+  // dishes whose answer was lost are asked about first (settlePicks): the order never shows them beside themselves
+  const load = useLoad(async () => {
+    await settlePicks(id, (dishes, key) => api.rsAdd(id, dishes, key), () => { if (shown.current) redraw(); })
+      .catch((e: unknown) => { if (picksOf(id).sent) throw e; setError(e); });
+    const order = await api.rsOrder(id);
+    remember(orderKept(id), order);
+    return order;
+  }, [id], recall<RsOrder>(orderKept(id)) ?? undefined);
+  // what is picked, kept while the app is open (staff/waiter.ts): leaving the screen never throws it away
   const { draft, sent: waiting } = picksOf(id);
   const setDraft = (change: (list: DishDraft[]) => DishDraft[]) => { const p = picksOf(id); keepPicks(id, { ...p, draft: change(p.draft) }); redraw(); };
-  const shown = useRef(true);
   // the office's answer is the order as it is now: shown even if the link drops before it is read again, or dishes just
   // added would be nowhere on the screen (a try sent again is answered with less than the order: read as usual then)
   const show = (order: RsOrder | undefined) => { if (shown.current && Array.isArray(order?.lines)) load.set(order); };
@@ -158,7 +176,6 @@ export function TableOrderScreen({ id }: { id: string }) {
   const [search, setSearch] = useState('');
   const [found, setFound] = useState<Item[] | null>(null);
   const { busy, sending } = useSending();
-  const [error, setError] = useState<unknown>(null);
   // the link is back: "not connected" goes (what the office itself refused stays until the next action), and what was
   // held meanwhile is read again at once, not shown as fresh until the next tick
   useEffect(() => {
@@ -272,7 +289,7 @@ export function TableOrderScreen({ id }: { id: string }) {
               return (
                 <ListItem key={l.id} title={`${qty(l.qtyMilli)} × ${nameIn(lang, l.name)}`} subtitle={[l.note, money(l.amount, 'IQD', lang)].filter(Boolean).join(' · ')}
                   value={t(STATE_KEY[state])} valueTone={STATE_TONE[state]}
-                  right={open && state === 'unsent' ? (
+                  right={open && state === 'unsent' && !waiting ? (
                     <Stepper value={Math.round(l.qtyMilli / 1000)} min={0} label={nameIn(lang, l.name)}
                       onChange={(n) => void run(() => (n <= 0 ? api.rsRemoveLine(o.id, l.id) : api.rsChangeLine(o.id, l.id, n * 1000)))} />
                   ) : undefined} />

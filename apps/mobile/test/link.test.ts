@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LinkError, OfficeLink, relayPhoneUrl, type OfficeInfo, type SocketLike } from '../src/link';
 import { generateKeyPair, officeHandshake, refusalMessage, toB64, type Session } from '../src/protocol';
+import { waitFor } from './fake-office';
 
 /** An office in the test: answers the handshake and then requests, like pro/src/phone/phone.ts. */
 function fakeOffice(options: { refuse?: 'pairing_invalid' | 'unknown_device'; reply?: (m: Record<string, unknown>) => { s: number; b: unknown } } = {}) {
@@ -127,9 +128,12 @@ describe('the phone app\'s link to the office', () => {
       });
       await link.connect();
       const before = sent;
-      await sleep(130);
-      if (viaRelay) expect(sent - before).toBeGreaterThanOrEqual(3);
-      else expect(sent).toBe(before);
+      // (a busy PC runs the timers late: the pings are waited for, not a time)
+      if (viaRelay) await waitFor(() => sent - before >= 3);
+      else {
+        await sleep(130);
+        expect(sent).toBe(before);
+      }
       expect(link.state).toBe('online');
       link.close();
       const after = sent;

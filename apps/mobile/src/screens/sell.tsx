@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { today } from '../api';
 import { cartCurrency, leftAfter, lineAmount, linesIn, orderBody, paymentReady, saleBody, total, type Payment } from '../documents';
+import { withItem } from '../explain';
 import { money, nameIn } from '../i18n';
-import { useLists } from '../lists';
-import { lastSafe, sellingTerms } from '../own-safe';
+import { NEW_SALE, useLists } from '../lists';
+import { lastTerms, sellingTerms } from '../own-safe';
 import { space } from '../theme';
 import { Banner, Button, Card, Chip, EmptyState, Group, IconButton, ListItem, Screen, Section, Segmented, Stepper, Txt, useApp, useLook } from '../ui';
 import { useLoad } from '../use-load';
@@ -22,8 +23,11 @@ export function CartScreen() {
   const lists = useLists();
   const limited = me?.user?.branchLimited === true;
   const terms = useLoad(() => sellingTerms(api, limited, can('figures')), [limited]);
-  const [mode, setMode] = useState<'sale' | 'order'>(can('sale') ? 'sale' : 'order');
-  const [payment, setPayment] = useState<Payment>('cash');
+  // kept with the cart, not here: choosing the customer or another item closes this screen
+  const mode = can(lists.saleAs.mode) ? lists.saleAs.mode : can('sale') ? 'sale' : 'order';
+  const { payment } = lists.saleAs;
+  const setMode = (m: 'sale' | 'order') => lists.setSaleAs({ ...lists.saleAs, mode: m });
+  const setPayment = (p: Payment) => lists.setSaleAs({ ...lists.saleAs, payment: p });
   const { busy, sending } = useSending('cart');
   const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn'; text: string } | null>(null);
   const currency = cartCurrency(lists.cart);
@@ -41,27 +45,29 @@ export function CartScreen() {
     setMessage(null);
     const date = today();
     const notes = t('phoneNote');
-    const summary = { title: customer?.name ?? t('walkIn'), amount: sum, currency, lines: lines.length };
+    const items = lines.map((l) => names(l.item));
+    const summary = { title: customer?.name ?? t('walkIn'), amount: sum, currency, lines: lines.length, items };
     try {
+      const { cash, rateX100 } = terms.data ?? lastTerms();
       const result = mode === 'order'
         ? await queue('order', orderBody({ lines, currency, date, customer: customer!, notes, names }), summary)
         : await queue('sale', saleBody({
           lines, currency, date, warehouseId: lists.warehouseId!, customer, payment, notes,
-          cashAccount: terms.data?.cash ?? lastSafe(), rateX100: terms.data?.settings?.defaultRateX100 ?? 142_000
+          cashAccount: cash, rateX100
         }), summary);
       lists.setCart((now) => leftAfter(now, lines));
       lists.setCustomer(null);
-      setPayment('cash');
+      lists.setSaleAs(NEW_SALE);
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : mode === 'order' ? t('orderSent') : t('draftSent') });
     } catch (e) {
-      setMessage({ kind: 'bad', text: explain(e) });
+      setMessage({ kind: 'bad', text: withItem(explain(e), e, items) });
     }
   });
 
   const modes = [...(can('sale') ? [{ value: 'sale' as const, label: t('modeSale') }] : []), ...(can('order') ? [{ value: 'order' as const, label: t('modeOrder') }] : [])];
   return (
     <Screen title={t('cart')} large
-      right={lists.cart.length ? <IconButton icon="trash" label={t('emptyCart')} tone="bad" onPress={() => { lists.setCart([]); setMessage(null); }} /> : undefined}
+      right={lists.cart.length ? <IconButton icon="trash" label={t('emptyCart')} tone="bad" onPress={() => { lists.setCart([]); lists.setCustomer(null); lists.setSaleAs(NEW_SALE); setMessage(null); }} /> : undefined}
       footer={lines.length ? (
         <>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }} accessible accessibilityLabel={`${t('total')} ${money(sum, currency, lang)}`}>

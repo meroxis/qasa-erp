@@ -2,15 +2,17 @@ import { useEffect, useState } from 'react';
 
 /**
  * Something a screen reads from the office: loading (for the skeleton), the answer, or the error (for the retry), and
- * reload() for pull to refresh. set() is for an answer to a change that already holds the whole thing. `deps` are plain values (ids, a period); a change loads again. An answer that arrives
- * after the screen has gone, or after a newer request, is dropped.
+ * reload() for pull to refresh. set() is for an answer to a change that already holds the whole thing. `deps` are plain
+ * values (ids, a period); a change loads again (the last answer stays until then). An answer that arrives after the
+ * screen has gone, or after a newer request, is dropped. `last`: what was read before (office-cache.ts), shown
+ * at once while it is read again, and as long as the office can't be reached.
  */
-export function useLoad<T>(load: () => Promise<T>, deps: readonly (string | number | boolean | null | undefined)[]): {
+export function useLoad<T>(load: () => Promise<T>, deps: readonly (string | number | boolean | null | undefined)[], last?: T): {
   data: T | undefined; error: unknown; loading: boolean; refreshing: boolean; reload(): void; set(value: T): void;
 } {
-  const [data, setData] = useState<T | undefined>(undefined);
+  const [data, setData] = useState<T | undefined>(last);
   const [error, setError] = useState<unknown>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(last === undefined);
   const [refreshing, setRefreshing] = useState(false);
   const [tick, setTick] = useState(0);
   const key = JSON.stringify(deps);

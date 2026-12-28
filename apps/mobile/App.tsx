@@ -11,11 +11,12 @@ import { FONT_SOURCES } from './src/fonts';
 import { companyName, isRtl, translate, type Key, type Lang } from './src/i18n';
 import type { IconName } from './src/icons';
 import { LinkError, OfficeLink, type LinkState, type OfficeInfo, type Route as LinkRoute, type SocketLike } from './src/link';
-import { ListsCtx, type Lists } from './src/lists';
+import { ListsCtx, NEW_SALE, type Arrival, type Lists, type SaleAs } from './src/lists';
 import { shouldLock, type LockSettings } from './src/lock';
 import { canGoBack, current, initialNav, navigate, type Tab } from './src/nav';
 import { forgetOffice, officeScope, setOfficeScope } from './src/office-cache';
-import { Outbox, receiptPosted, type OutboxItem, type OutboxKind, type OutboxSummary } from './src/outbox';
+import { belongs, isPending, Outbox, receiptPosted, retryDelay, type OutboxItem, type OutboxKind, type OutboxSummary, type Owner } from './src/outbox';
+import { askSafeAgain, fillTerms, lacksTerms, sellingTerms } from './src/own-safe';
 import { sendItem } from './src/send';
 import { cleanTemporaryFiles, sweepShared } from './src/staff/files';
 import type { StockLine } from './src/staff/stock';
@@ -28,9 +29,9 @@ import { ReceiveOrderScreen, ReceiveScreen } from './src/screens/staff/receive';
 import { TableOrderScreen, TablesScreen } from './src/screens/staff/tables';
 import { readPairingCode } from './src/pairing';
 import { toB64, type KeyPair } from './src/protocol';
-import { featuresOf, lockRequired, type Feature, type Me } from './src/roles';
+import { actsAs, anotherOwner, featuresOf, lockRequired, whoIs, type Feature, type Me } from './src/roles';
 import {
-  loadLang, loadLock, loadMe, loadName, loadOffice, loadTheme, outboxStorage, phoneKey, saveLang, saveLock, saveMe, saveName, saveOffice, saveTheme, wipePairing
+  forgetMe, loadLang, loadLock, loadMe, loadName, loadOffice, loadTheme, outboxStorage, phoneKey, saveLang, saveLock, saveMe, saveName, saveOffice, saveTheme, wipePairing
 } from './src/store';
 import { PALETTES, radius, space, type ThemeChoice } from './src/theme';
 import { Ctx, LookCtx, TabBar, Txt, useLook, type AppCtx, type Look } from './src/ui';
@@ -56,6 +57,12 @@ function deviceLanguage(): Lang {
   const code = getLocales()[0]?.languageCode ?? 'en';
   return code === 'ar' ? 'ar' : code === 'ckb' || code === 'ku' ? 'ku' : 'en';
 }
+
+/** Whose work what is made on the phone is: the company it is paired with and who it acts as there (outbox.ts). */
+const ownerOf = (office: OfficeInfo, me: Me | null, lang: Lang): Owner => ({
+  office: `${office.serverKey}|${office.company}`, ...(me?.companyTag ? { company: me.companyTag } : {}), user: whoIs(me),
+  name: [companyName(lang, me?.companyNames, office.company), actsAs(me)].filter(Boolean).join(' · ')
+});
 
 export default function App() {
   return <SafeAreaProvider><Main /></SafeAreaProvider>;
@@ -83,10 +90,11 @@ function Main() {
   const outbox = useMemo(() => new Outbox(outboxStorage, setItems), []);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customer, setCustomer] = useState<Party | null>(null);
+  const [saleAs, setSaleAs] = useState<SaleAs>(NEW_SALE);
   const [count, setCount] = useState<CountLine[]>([]);
   const [transfer, setTransfer] = useState<StockLine[]>([]);
   const [transferWarehouses, setTransferWarehouses] = useState<{ from: string | null; to: string | null }>({ from: null, to: null });
-  const [arrival, setArrival] = useState<{ orderId: string; lines: StockLine[] } | null>(null);
+  const [arrival, setArrival] = useState<Arrival>(null);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehouseId, setWarehouseId] = useState<string | null>(null);
   const [toastText, setToastText] = useState<{ text: string; kind: 'ok' | 'bad' | 'plain' } | null>(null);
@@ -142,18 +150,31 @@ function Main() {
   // none, forgets it
   useEffect(() => { setOfficeScope(officeScope(office)); }, [office]);
 
+  // and what is made on the phone, to the company and the person it is paired for: nothing of theirs is sent for another
+  // (an office that removed the phone keeps its place, `office` without a device: what an older app kept was for it)
+  const owner = useMemo(() => (office?.deviceId ? ownerOf(office, me, lang) : null), [office, me, lang]);
+  useEffect(() => {
+    if (office) void outbox.setOwner(owner, ownerOf(office, me, lang)).catch(() => {});
+  }, [outbox, owner, office, me, lang]);
+
   /** One change from the outbox to the office, with its own key (`last` keeps the office's answer for the screen). */
   const sender = useCallback((last?: { e: unknown; b?: unknown }) => async (item: OutboxItem, blob: () => Promise<string | null>): Promise<unknown> => {
     if (!api) throw new LinkError('closed');
     try {
-      const answer = await sendItem(api, item, blob);
+      let change = item;
+      if (lacksTerms(item.body)) {
+        // written before the office had said the safe or the rate: they are kept with it first, so every try is the same
+        change = { ...item, body: fillTerms(item.body, await sellingTerms(api, me?.user?.branchLimited === true, featuresOf(me).has('figures'))) };
+        await outbox.fill(item.id, change.body);
+      }
+      const answer = await sendItem(api, change, blob);
       if (last) last.b = answer;
       return answer;
     } catch (e) {
       if (last) last.e = e;
       throw e;
     }
-  }, [api]);
+  }, [api, me, outbox]);
 
   // what waited goes by itself; receipts (and expenses) that went say what the office made of them (and stay under
   // Waiting to send)
@@ -167,22 +188,83 @@ function Main() {
     }).catch(() => {});
   }, [api, outbox, sender, t]);
 
-  // whenever the link comes up: who the phone acts as now (the admin may have changed the role), the warehouses,
-  // and what waits in the outbox
+  /**
+   * What was being made, and every open screen, was for whoever the phone was paired for: the next one starts at Home
+   * with nothing picked, whether they unpaired it, the office removed it or it answers for another company.
+   */
+  const startAnew = useCallback(() => {
+    forgetOffice();
+    forgetPicks();
+    cleanTemporaryFiles();
+    setMe(null);
+    setCart([]);
+    setCustomer(null);
+    setSaleAs(NEW_SALE);
+    setCount([]);
+    setTransfer([]);
+    setTransferWarehouses({ from: null, to: null });
+    setArrival(null);
+    setWarehouses([]);
+    setWarehouseId(null);
+    dispatch({ type: 'reset' });
+  }, []);
+
+  // whenever the link comes up: who the phone acts as now (the admin may have changed the role), and which company the
+  // PC has open. Nothing is sent before it has said so (`known`): it could be for another one.
+  const [known, setKnown] = useState(false);
+  const meNow = useRef<Me | null>(null);
+  meNow.current = me;
+  const gotMe = useCallback((m: Me) => {
+    if (anotherOwner(meNow.current, m)) {
+      startAnew();
+      setOfficeScope(officeScope(office));
+    }
+    setMe(m);
+    void saveMe(m);
+  }, [office, startAnew]);
   const refreshMe = useCallback(() => {
-    if (!api) return;
-    void api.me().then((m) => { setMe(m); void saveMe(m); }).catch(() => {});
-  }, [api]);
+    if (api) void api.me().then(gotMe).catch(() => {});
+  }, [api, gotMe]);
   useEffect(() => {
     if (state !== 'online' || !api) return;
-    refreshMe();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let over = false;
+    const ask = () => {
+      api.me().then((m) => { if (!over) { gotMe(m); setKnown(true); } }).catch(() => { if (!over) timer = setTimeout(ask, 5_000); });
+    };
+    ask();
+    return () => { over = true; clearTimeout(timer); setKnown(false); };
+  }, [state, api, gotMe]);
+  useEffect(() => {
+    if (!known || !api) return;
     void api.warehouses().then((w) => {
       const active = w.filter((x) => x.active);
       setWarehouses(active);
       setWarehouseId((id) => (id && active.some((x) => x.id === id) ? id : active[0]?.id ?? null));
     }).catch(() => {});
-    replay();
-  }, [state, api, refreshMe, replay]);
+  }, [known, api, me?.companyTag]);
+
+  // the safe and the rate a sale is written with, read while the office can be reached: a sale made later without it has
+  // them (own-safe.ts)
+  const limited = me?.user?.branchLimited === true;
+  const sees = useMemo(() => { const f = featuresOf(me); return { sells: f.has('sale') || f.has('collect'), figures: f.has('figures') }; }, [me]);
+  useEffect(() => {
+    if (known && api && sees.sells) void sellingTerms(api, limited, sees.figures);
+  }, [known, api, limited, sees]);
+
+  // what waits goes once the office is there and has said who the phone acts as; and again by itself while it is
+  // connected, when a try got no answer in time or found the office busy
+  const mine = useMemo(() => items.filter((i) => belongs(i, owner)), [items, owner]);
+  const others = useMemo(() => (owner && owner.user !== null ? items.filter((i) => !belongs(i, owner) && !i.result) : []), [items, owner]);
+  const tried = mine.find(isPending)?.attempts;
+  const greeted = useRef(false);
+  useEffect(() => {
+    if (!known) { greeted.current = false; return; }
+    if (tried === undefined) { greeted.current = true; return; }
+    // just connected: at once
+    const timer = setTimeout(() => { greeted.current = true; replay(); }, greeted.current ? retryDelay(tried) : 0);
+    return () => clearTimeout(timer);
+  }, [known, replay, tried, items]);
 
   // the app in the background: no tries to connect; back on the screen: locked if it was away long enough, connect
   useEffect(() => {
@@ -223,32 +305,27 @@ function Main() {
     await link?.unpair().catch(() => false);
     setLink(null);
     await outbox.wipe();
-    forgetOffice();
-    forgetPicks();
-    cleanTemporaryFiles();
     await wipePairing();
+    startAnew();
     setOffice(null);
-    setMe(null);
-    setCart([]);
-    setCount([]);
-    setTransfer([]);
-    setArrival(null);
-    setCustomer(null);
     setLockState(NO_LOCK);
     setLocked(false);
     setKey(await phoneKey());
-    dispatch({ type: 'open', tab: 'home' });
-  }, [link, outbox]);
+  }, [link, outbox, startAnew]);
 
-  // the office removed this phone: pair again (what waits in the outbox stays, and goes once paired again)
+  // the office removed this phone: pair again (what waits in the outbox stays, and goes once it is paired again with
+  // the same company for the same person)
   useEffect(() => {
     if (detail !== 'unknown_device' || !office) return;
     link?.close();
     setLink(null);
+    void outbox.setOwner(null, ownerOf(office, me, lang)).catch(() => {});
     setOffice(null);
+    startAnew();
     setPairNote(t('unknownDevice'));
+    void forgetMe();
     void saveOffice({ ...office, deviceId: null });
-  }, [detail, office, link, t]);
+  }, [detail, office, link, t, lang, outbox, me, startAnew]);
 
   const setLang = useCallback((l: Lang) => { setLangState(l); void saveLang(l); }, []);
   const features = useMemo(() => featuresOf(me), [me]);
@@ -261,6 +338,8 @@ function Main() {
       // kept before the first try: nothing is lost if the answer never comes
       const item = await outbox.add(kind, body, summary, target, blob);
       const last: { e: unknown; b?: unknown } = { e: null };
+      // (just connected, and the PC hasn't said for which company: it goes by itself once it has)
+      if (state === 'online' && !known) return { result: 'queued' as const, answer: null };
       const outcome = await outbox.sendOne(item.id, sender(last));
       if (outcome === 'sent') return { result: (kind === 'receipt' || kind === 'expense') && receiptPosted(last.b) ? 'posted' as const : 'sent' as const, answer: last.b };
       if (outcome === 'wait') return { result: 'queued' as const, answer: null };
@@ -269,21 +348,26 @@ function Main() {
       throw last.e instanceof OfficeError ? last.e : new OfficeError(400, outcome.refused, null);
     };
     return {
-      api, state, via, detail, company: companyName(lang, me?.companyNames, office?.company), me, can, outbox: items,
+      api, state, via, detail, company: companyName(lang, me?.companyNames, office?.company), me, can, outbox: mine, others,
       async queue(kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string) {
         return (await queueFor(kind, body, summary, target)).result;
       },
       queueFor,
-      sendOutbox: () => { link?.resume(); replay(); },
-      retryOutbox: async (id) => { await outbox.retry(id); replay(); },
+      sendOutbox: () => { link?.resume(); if (known) replay(); },
+      retryOutbox: async (id) => {
+        const item = mine.find((i) => i.id === id);
+        await outbox.retry(id, item && askSafeAgain(item));
+        if (known) replay();
+      },
       deleteOutbox: (id) => outbox.remove(id),
+      deleteOthers: () => outbox.removeOthers(),
       nav: dispatch,
       go: (route) => dispatch({ type: 'push', route }),
       back: () => dispatch({ type: 'back' }),
       reconnect: () => { link?.resume(); },
       explain, toast, refreshMe
     };
-  }, [api, state, via, detail, lang, office, me, can, items, outbox, sender, link, replay, explain, toast, refreshMe]);
+  }, [api, state, known, via, detail, lang, office, me, can, mine, others, outbox, sender, link, replay, explain, toast, refreshMe]);
 
   const prefs: Prefs = {
     theme: themeChoice,
@@ -297,7 +381,7 @@ function Main() {
   };
 
   const lists: Lists = {
-    cart, setCart, customer, setCustomer, count, setCount, warehouseId, setWarehouseId, warehouses,
+    cart, setCart, customer, setCustomer, saleAs, setSaleAs, count, setCount, warehouseId, setWarehouseId, warehouses,
     transfer, setTransfer, transferWarehouses, setTransferWarehouses, arrival, setArrival
   };
   const bar = <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />;
@@ -357,7 +441,7 @@ function Main() {
     { tab: 'items', icon: 'box', label: t('tabItems'), on: can('lookup') },
     { tab: 'sell', icon: 'cart', label: t('tabSell'), badge: cart.length, on: can('sale') || can('order') },
     { tab: 'customers', icon: 'users', label: t('tabCustomers'), on: can('statement') || can('collect') },
-    { tab: 'more', icon: 'more', label: t('tabMore'), badge: items.length, on: true }
+    { tab: 'more', icon: 'more', label: t('tabMore'), badge: mine.length, on: true }
   ];
 
   return (

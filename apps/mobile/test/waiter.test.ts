@@ -7,7 +7,8 @@ import { LANGS, translate } from '../src/i18n';
 import { OfficeError } from '../src/answers';
 import { LinkError } from '../src/link';
 import {
-  addDish, areaTitle, dishesBody, forgetPicks, keepPicks, lineState, minutesSince, notSent, picksOf, putPicks, putsUnderWay, setDishCount, stillShown, type DishDraft
+  addDish, areaTitle, dishesBody, forgetPicks, keepPicks, lineState, minutesSince, notSent, picksOf, putPicks, putsUnderWay, setDishCount, settleAll, settlePicks,
+  stillShown, type DishDraft
 } from '../src/staff/waiter';
 
 // Phone app 1.3, a restaurant's waiter: the tables, a table's order, dishes sent to the kitchen and what is ready taken
@@ -150,8 +151,51 @@ describe('dishes on their way to the office', () => {
     expect(picksOf('t5')).toEqual({ draft: [], sent: null });
     expect(readFileSync(join(root, 'src/staff/waiter.ts'), 'utf8')).not.toMatch(/SecureStore|expo-file-system|outbox/i);
     const app = readFileSync(join(root, 'App.tsx'), 'utf8');
-    const unpair = app.slice(app.indexOf('const unpair = useCallback'), app.indexOf('}, [link, outbox]);'));
-    for (const step of ['outbox.wipe()', 'forgetOffice()', 'forgetPicks()', 'cleanTemporaryFiles()', 'wipePairing()']) expect(unpair).toContain(step);
+    const part = (from: string, to: string) => app.slice(app.indexOf(from), app.indexOf(to, app.indexOf(from)));
+    const anew = part('const startAnew = useCallback', '}, []);');
+    for (const step of ['forgetOffice()', 'forgetPicks()', 'cleanTemporaryFiles()', 'setMe(null)', "dispatch({ type: 'reset' })"]) expect(anew).toContain(step);
+    // every list the screens share is emptied: none is left for whoever the phone is paired for next
+    const shared = [...part('const lists: Lists = {', '};').matchAll(/set[A-Z]\w+/g)].map((m) => m[0]);
+    expect(shared.length).toBe(8);
+    for (const set of shared) expect(anew, set).toContain(`${set}(`);
+    const unpair = part('const unpair = useCallback', '}, [link, outbox, startAnew]);');
+    for (const step of ['outbox.wipe()', 'wipePairing()', 'startAnew()']) expect(unpair).toContain(step);
+    // the office removed the phone: the same, but what waits to be sent stays (for whoever made it)
+    const removed = part("if (detail !== 'unknown_device'", '}, [detail,');
+    for (const step of ['outbox.setOwner(null', 'startAnew()', 'forgetMe()']) expect(removed).toContain(step);
+    expect(removed).not.toContain('wipe');
+  });
+
+  it('asks about a lost answer before the order is read again, and leaves what is still being picked', async () => {
+    const o = office();
+    keepPicks('t7', { draft: [pick('kebab')], sent: null });
+    o.loseNext();
+    await expect(putPicks('t7', o.add, key)).rejects.toThrow('link');
+    keepPicks('t7', { ...picksOf('t7'), draft: [pick('tea')] });
+    // no answer again: they stay out, and the order is not read
+    await expect(settlePicks('t7', async () => { throw new LinkError('timeout'); })).rejects.toThrow();
+    expect(picksOf('t7').sent?.dishes).toEqual([pick('kebab')]);
+    await settlePicks('t7', o.add);
+    expect(o.added).toEqual(['kebab1']);
+    expect(picksOf('t7')).toEqual({ draft: [pick('tea')], sent: null });
+    // nothing out: nothing asked
+    await settlePicks('t7', async () => { throw new Error('asked'); });
+    forgetPicks();
+  });
+
+  it('asks about every order\'s before the tables are read; what the office refuses is picked again', async () => {
+    keepPicks('t8', { draft: [], sent: { key: 'k8', dishes: [pick('kebab')] } });
+    keepPicks('t9', { draft: [pick('tea')], sent: { key: 'k9', dishes: [pick('kebab')] } });
+    const asked: string[] = [];
+    await settleAll(async (id, _dishes, k) => { asked.push(`${id} ${k}`); if (id === 't9') throw new OfficeError(409, 'closed', null); });
+    expect(asked).toEqual(['t8 k8', 't9 k9']);
+    expect(picksOf('t8')).toEqual({ draft: [], sent: null });
+    expect(picksOf('t9').sent).toBeNull();
+    expect(picksOf('t9').draft.map((d) => d.itemId).sort()).toEqual(['kebab', 'tea']);
+    forgetPicks();
+    const tables = readFileSync(join(root, 'src/screens/staff/tables.tsx'), 'utf8');
+    expect(tables.indexOf('await settleAll(')).toBeLessThan(tables.indexOf('await api.rsFloor()'));
+    expect(tables.indexOf('await settlePicks(id')).toBeLessThan(tables.indexOf('await api.rsOrder(id)'));
   });
 });
 

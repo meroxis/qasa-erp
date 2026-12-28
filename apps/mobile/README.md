@@ -139,7 +139,15 @@ in secure storage, replaced whole on each write so a crash leaves one good copy 
 own UUID v4 key from the moment it is made, sent with it every time; the office passes it to its API as the
 `x-qasa-idempotency` header and remembers the answer, so a change whose answer was lost and which the phone sends again
 is made once. Without the office (no Wi-Fi, PC off) it waits and goes by itself; a refusal (no permission, a closed
-period) is kept with its reason under More → Waiting to send, to be sent again or deleted.
+period) is kept with its reason under More → Waiting to send, to be sent again or deleted. While the office is
+connected, what waits is tried again by itself: after 3 seconds, then longer each time, up to a minute.
+
+From 1.3 each change belongs to the company and the person it was made for (`Owner` in `src/outbox.ts`), and only
+theirs is sent: the office PC tells a phone its company's own tag (`companyTag` in "who am I", Qasa ERP 2.1 on; before
+that, the PC's key and the company's name), and nothing goes before the office has said who the phone acts as now. A
+phone that its office removed and that is paired with another company, or for another person, keeps the rest apart under
+Waiting to send: whose it is and how many, never what. A sale or a receipt made before the phone had read the safe and
+the dollar's rate is kept without them, and gets them from the office when it is sent.
 
 From 1.1 expenses, stock transfers and goods that arrived wait there too. An expense's receipt photo waits beside it
 as a file of its own, sealed the same way and bound to its item (a photo moved to another item does not open), and

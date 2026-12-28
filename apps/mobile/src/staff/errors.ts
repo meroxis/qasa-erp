@@ -14,6 +14,11 @@ const lineAndAvailable = (d: Record<string, unknown>) =>
   (count(d.line) !== null && count(d.available) !== null ? { n: count(d.line)!, a: qty(count(d.available)!) } : null);
 
 export const STAFF_ERRORS: Record<string, ErrorText> = {
+  // the PC's own words (apps/web/src/i18n/branches.ts)
+  branch_forbidden: 'errBranchForbidden',
+  // switched off or removed on the PC after it was put on the list
+  item_invalid: 'errItemInvalid',
+  line_item_invalid: 'errItemInvalid',
   photo_invalid: 'errPhotoInvalid',
   photo_too_large: 'errPhotoTooLarge',
   date_future: 'errDateFuture',

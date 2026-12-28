@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { OfficeError, officeApi } from '../src/api';
 import { LinkError, OfficeLink } from '../src/link';
-import { Outbox, OUTBOX_MAX, PHOTOS_MAX, RESULTS_MAX, openBlob, openOutbox, outcomeOf, sealOutbox, type OutboxItem, type OutboxStorage } from '../src/outbox';
+import {
+  belongs, Outbox as PhoneOutbox, OUTBOX_MAX, PHOTOS_MAX, RESULTS_MAX, openBlob, openOutbox, outcomeOf, retryDelay, sealOutbox,
+  type OutboxItem, type OutboxStorage, type Owner
+} from '../src/outbox';
 import { fromB64, generateKeyPair } from '../src/protocol';
 import { sendItem } from '../src/send';
 import { UUID_V4 } from '../src/uuid';
@@ -23,6 +26,15 @@ function memory(): OutboxStorage & { file: string | null; key: string | null } {
 }
 
 const summary = { title: 'Las', amount: 10_000, currency: 'IQD' as const };
+
+/** An outbox on a phone that is paired, as it always is when something is made on it. */
+const LAS: Owner = { office: 'key-1|Co', company: 'tag-co', user: 'u-las', name: 'Co · Las' };
+class Outbox extends PhoneOutbox {
+  constructor(...a: ConstructorParameters<typeof PhoneOutbox>) {
+    super(...a);
+    void this.setOwner(LAS);
+  }
+}
 
 describe('the outbox on the phone', () => {
   it('is written encrypted before anything is sent, and read back after the app starts again', async () => {
@@ -341,5 +353,111 @@ describe('a photo kept with a change in the outbox', () => {
     await box.wipe();
     expect(disk.file).toBeNull();
     expect(await new Outbox(disk).load()).toEqual([]);
+  });
+});
+
+describe('whose a waiting change is', () => {
+  const kept = async (disk: OutboxStorage, owner: Owner | null, last?: Owner | null) => {
+    const box = new PhoneOutbox(disk);
+    await box.load();
+    await box.setOwner(owner, last);
+    return box;
+  };
+  const sentBy = async (box: PhoneOutbox) => {
+    const bodies: unknown[] = [];
+    await box.replay(async (item) => { bodies.push(item.body); return {}; });
+    return bodies;
+  };
+  const OTHER: Owner = { office: 'key-1|Shop', company: 'tag-shop', user: 'u-1', name: 'Shop · Mer' };
+
+  it('goes only to the company it was made for, after the phone was removed there and paired with another on the same PC', async () => {
+    const disk = memory();
+    const box = await kept(disk, LAS);
+    await box.add('sale', { n: 1 }, summary);
+    // the office removed the phone: nothing goes, nothing is counted
+    await box.setOwner(null, LAS);
+    expect([await sentBy(box), box.waiting()]).toEqual([[], 0]);
+    // paired with another company: still not, and what is made for that one goes
+    const later = await kept(disk, OTHER);
+    await later.add('receipt', { n: 2 }, summary);
+    expect(later.waiting()).toBe(1);
+    expect(await sentBy(later)).toEqual([{ n: 2 }]);
+    // paired with the first again, its books on a new PC and the company renamed: it goes
+    const back = await kept(disk, { ...LAS, office: 'key-2|New name' });
+    expect(back.waiting()).toBe(1);
+    expect(await sentBy(back)).toEqual([{ n: 1 }]);
+  });
+
+  it('goes only in the name of who made it; the owner of an office without sign-in is anyone there', async () => {
+    const item = { owner: LAS };
+    expect(belongs(item, LAS)).toBe(true);
+    expect(belongs(item, { ...LAS, user: 'u-raz' })).toBe(false);
+    expect(belongs(item, { ...LAS, user: '' })).toBe(true);
+    expect(belongs({ owner: { ...LAS, user: '' } }, LAS)).toBe(true);
+    // not known yet who the phone acts as, not paired, or whose it is: nothing goes
+    expect(belongs(item, { ...LAS, user: null })).toBe(false);
+    expect(belongs(item, null)).toBe(false);
+    expect(belongs({}, LAS)).toBe(false);
+    // an office from before 2.1 sends no tag: its PC's key and the company's name
+    const { company: _, ...old } = LAS;
+    expect(belongs(item, old)).toBe(true);
+    expect(belongs(item, { ...old, office: 'key-1|Shop' })).toBe(false);
+  });
+
+  it('kept by an app from before 1.3 is for the company the phone was paired with then', async () => {
+    const disk = memory();
+    const old = new PhoneOutbox(disk);
+    await old.load();
+    await old.add('sale', { n: 1 }, summary);
+    expect(old.list()[0]!.owner).toBeUndefined();
+    // updated while the office had already removed the phone
+    const box = await kept(disk, null, { ...LAS, company: undefined, user: null });
+    await box.setOwner(OTHER);
+    expect(await sentBy(box)).toEqual([]);
+    await box.setOwner(LAS);
+    expect(await sentBy(box)).toEqual([{ n: 1 }]);
+  });
+
+  it('can be deleted when it can\'t go from here, with its photo; the rest stays', async () => {
+    const box = await kept(memory(), OTHER);
+    await box.add('sale', { n: 1 }, summary);
+    await box.setOwner(LAS);
+    await box.add('sale', { n: 2 }, summary);
+    await box.removeOthers();
+    expect(box.list().map((i) => i.body)).toEqual([{ n: 2 }]);
+  });
+});
+
+describe('trying again', () => {
+  it('sends one change once at a time: a second try waits for the first one\'s answer', async () => {
+    const box = new Outbox(memory());
+    await box.load();
+    const item = await box.add('sale', { n: 1 }, summary);
+    let tries = 0;
+    let answer: () => void = () => {};
+    const send = async () => { tries++; await new Promise<void>((done) => { answer = done; }); return {}; };
+    const fromScreen = box.sendOne(item.id, send);
+    const fromList = box.replay(send);
+    await waitFor(() => tries > 0);
+    answer();
+    expect([await fromScreen, (await fromList).sent, tries]).toEqual(['sent', 1, 1]);
+  });
+
+  it('waits longer each time, a minute at most', () => {
+    expect([0, 1, 2, 3, 6, 50].map(retryDelay)).toEqual([3_000, 3_000, 6_000, 12_000, 60_000, 60_000]);
+  });
+
+  it('sends the same body each time once what it lacked was filled in', async () => {
+    const disk = memory();
+    const box = new Outbox(disk);
+    await box.load();
+    const { id } = await box.add('sale', { cashAccountCode: '' }, summary);
+    await box.replay(async (item) => { await box.fill(item.id, { cashAccountCode: '1812' }); throw new LinkError('timeout'); });
+    expect(box.list()[0]).toMatchObject({ body: { cashAccountCode: '1812' }, attempts: 1 });
+    // refused, and asked again with another body
+    await box.replay(async () => { throw new OfficeError(403, 'branch_forbidden', null); });
+    await box.retry(id, { cashAccountCode: '' });
+    expect(box.list()[0]).toMatchObject({ body: { cashAccountCode: '' } });
+    expect(box.list()[0]!.error).toBeUndefined();
   });
 });

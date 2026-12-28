@@ -1,6 +1,7 @@
 import { createContext, useContext, useState } from 'react';
 import { Linking, View } from 'react-native';
 import { OfficeError } from '../api';
+import { withItem } from '../explain';
 import { LANG_NAMES, LANGS, money, privacyUrl, type Lang } from '../i18n';
 import { hashPin, validPin, weakPin, type AutoLock, type LockSettings } from '../lock';
 import { isPending, type OutboxItem } from '../outbox';
@@ -29,7 +30,7 @@ const usePrefs = () => useContext(PrefsCtx)!;
 
 export function MoreScreen() {
   const { t, lang } = useLook();
-  const { go, outbox, company, me, via, state, can } = useApp();
+  const { go, outbox, others, company, me, via, state, can } = useApp();
   const prefs = usePrefs();
   const waiting = outbox.filter((o) => !o.result).length;
   const who = actsAs(me);
@@ -58,7 +59,7 @@ export function MoreScreen() {
       </Section>
       <Section title={t('unpair')}>
         <Button kind="danger" icon="unlink" label={t('unpair')} onPress={async () => {
-          const text = t('unpairConfirm') + (waiting ? `\n\n${t('unpairQueued', { n: waiting })}` : '');
+          const text = t('unpairConfirm') + (waiting + others.length ? `\n\n${t('unpairQueued', { n: waiting + others.length })}` : '');
           if (await confirm(t('unpair'), text, t('unpair'), t('cancel'))) await prefs.unpair();
         }} />
       </Section>
@@ -78,7 +79,7 @@ const refusalOf = (o: OutboxItem) => (o.errorDetail ? new OfficeError(400, 'vali
 
 export function OutboxScreen() {
   const { t, lang } = useLook();
-  const { outbox, nav, sendOutbox, retryOutbox, deleteOutbox, state, explain } = useApp();
+  const { outbox, others, nav, sendOutbox, retryOutbox, deleteOutbox, deleteOthers, state, explain } = useApp();
   const describe = (o: OutboxItem) => [
     o.summary.amount !== undefined && o.summary.currency ? money(o.summary.amount, o.summary.currency, lang) : null,
     o.summary.lines ? t('linesN', { n: o.summary.lines }) : null,
@@ -87,7 +88,7 @@ export function OutboxScreen() {
   return (
     <Screen title={t('outbox')} onBack={() => nav({ type: 'back' })}
       footer={outbox.some(isPending) ? <Button icon="send" label={t('sendNow')} onPress={sendOutbox} disabled={state === 'connecting'} /> : undefined}>
-      {!outbox.some((o) => !o.result) && <EmptyState icon="check" title={t('outboxEmpty')} />}
+      {!outbox.some((o) => !o.result) && !others.length && <EmptyState icon="check" title={t('outboxEmpty')} />}
       {/* receipts (1.1: and expenses) that went later, by themselves: what the office made of each, until cleared */}
       {(['receipt', 'expense'] as const).filter((kind) => outbox.some((o) => o.result && o.kind === kind)).map((kind) => (
         <Section key={kind} title={t(kind === 'expense' ? 'expSentTitle' : 'receiptsSent')}>
@@ -122,11 +123,22 @@ export function OutboxScreen() {
                 }} />
               </View>
               {o.error && (
-                <Banner kind="bad" text={t('refusedBy', { r: explain(refusalOf(o)) })} action={{ label: t('retry'), onPress: () => void retryOutbox(o.id) }} />
+                <Banner kind="bad" text={t('refusedBy', { r: withItem(explain(refusalOf(o)), refusalOf(o), o.summary.items) })} action={{ label: t('retry'), onPress: () => void retryOutbox(o.id) }} />
               )}
             </View>
           ))}
         </Group>
+      )}
+      {/* made while the phone was paired for another company or person: whose, and how many, never what */}
+      {others.length > 0 && (
+        <Section title={t('othersTitle')}>
+          <Card>
+            <Txt>{t('othersText', { n: others.length, w: [...new Set(others.map((o) => o.owner?.name).filter(Boolean))].join(lang === 'en' ? ', ' : '، ') })}</Txt>
+            <Button kind="danger" icon="trash" label={t('othersDelete')} onPress={async () => {
+              if (await confirm(t('othersDelete'), t('othersConfirm', { n: others.length }), t('othersDelete'), t('cancel'))) await deleteOthers();
+            }} />
+          </Card>
+        </Section>
       )}
     </Screen>
   );

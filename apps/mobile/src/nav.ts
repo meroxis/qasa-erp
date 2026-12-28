@@ -65,7 +65,9 @@ export type NavAction =
   /** a tab: again on the tab already open, back to its first screen */
   | { type: 'tab'; tab: Tab }
   /** to a tab's first screen, then (optionally) a screen on top of it */
-  | { type: 'open'; tab: Tab; route?: Route | undefined };
+  | { type: 'open'; tab: Tab; route?: Route | undefined }
+  /** everything closed, every tab on its first screen: the phone is paired for someone else from here */
+  | { type: 'reset' };
 
 /** Longer stacks drop their oldest screens above the first (a long run of scans must not grow without end). */
 const MAX_DEPTH = 12;
@@ -87,6 +89,8 @@ export function navigate(state: NavState, action: NavAction): NavState {
       return action.tab === state.tab ? set(state.tab, [ROOTS[state.tab]]) : { ...state, tab: action.tab };
     case 'open':
       return set(action.tab, action.route ? [ROOTS[action.tab], action.route] : [ROOTS[action.tab]]);
+    case 'reset':
+      return initialNav();
   }
 }
 

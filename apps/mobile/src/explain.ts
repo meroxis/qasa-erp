@@ -23,6 +23,8 @@ export const BASE_ERRORS: Record<string, ErrorText> = {
   plan_limit: 'planLimit',
   // an entry, an invoice or an order someone else deleted or finished meanwhile
   not_found: 'gone',
+  // (a change that waited keeps the refusal's code only)
+  forbidden: 'forbidden',
   // an answer too big for one message (phone link 1.1): the office says so instead of dropping the link
   answer_too_large: 'tooLarge'
 };
@@ -72,4 +74,15 @@ export function explainWith(t: Translate, error: unknown, me: Me | null = null):
     return k ? t(k) : `${t('error')} ${error.code}`;
   }
   return t('loadFailed');
+}
+
+/**
+ * A refusal about a line of what was sent, with its item's name above it: the list may be gone from the screen by then.
+ * `items`: the names in the order of the lines.
+ */
+export function withItem(text: string, error: unknown, items: readonly string[] | undefined): string {
+  const details = error instanceof OfficeError && Array.isArray(error.details) ? error.details : [];
+  const line = details.map((d) => (isRecord(d) ? d.line : null)).find((n) => typeof n === 'number');
+  const name = typeof line === 'number' ? items?.[line - 1] : undefined;
+  return name ? `${name}\n${text}` : text;
 }

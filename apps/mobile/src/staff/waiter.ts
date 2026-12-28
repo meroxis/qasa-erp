@@ -112,18 +112,34 @@ export const putsUnderWay = (): Promise<unknown> | null => (putting.size ? Promi
  * Asked again while it is under way, it is the same one.
  */
 export function putPicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void = () => {}): Promise<void> {
+  return putOnce(orderId, () => putAll(orderId, add, newKey, changed, false));
+}
+/**
+ * Only what went out and got no answer, exactly as it was: asked before the order is read again. The office may have
+ * those dishes, and an order read before that is known shows them twice; the one taken off then would be the only one.
+ * What is still being picked stays on the phone.
+ */
+export function settlePicks(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, changed: () => void = () => {}): Promise<void> {
+  return picksOf(orderId).sent || putting.has(orderId) ? putOnce(orderId, () => putAll(orderId, add, () => '', changed, true)) : Promise.resolve();
+}
+/** The same for every order with dishes out: before the tables are read. What the office refused is picked again. */
+export async function settleAll(add: (orderId: string, dishes: readonly DishDraft[], key: string) => Promise<unknown>): Promise<void> {
+  for (const [orderId, p] of [...kept]) if (p.sent) await settlePicks(orderId, (dishes, key) => add(orderId, dishes, key)).catch(() => {});
+}
+
+function putOnce(orderId: string, put: () => Promise<void>): Promise<void> {
   const underWay = putting.get(orderId);
   if (underWay) return underWay;
   if (picksOf(orderId) === NOTHING) return Promise.resolve();
-  const work = putAll(orderId, add, newKey, changed).finally(() => putting.delete(orderId));
+  const work = put().finally(() => putting.delete(orderId));
   putting.set(orderId, work);
   return work;
 }
-async function putAll(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void): Promise<void> {
+async function putAll(orderId: string, add: (dishes: readonly DishDraft[], key: string) => Promise<unknown>, newKey: () => string, changed: () => void, waitingOnly: boolean): Promise<void> {
   const set = (p: Picks) => { keepPicks(orderId, p); changed(); };
   for (;;) {
     const now = picksOf(orderId);
-    if (!now.sent && !now.draft.length) return;
+    if (!now.sent && (waitingOnly || !now.draft.length)) return;
     const sent = now.sent ?? { key: newKey(), dishes: now.draft.slice(0, RS_MAX_ADD) };
     if (!now.sent) set({ draft: now.draft.slice(RS_MAX_ADD), sent });
     try {

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { OfficeApi } from './api';
 import { translate, type Key, type Lang } from './i18n';
 import { Icon, type IconName } from './icons';
+import { latinRuns } from './latin-runs';
 import { LinkError, type Route as LinkRoute, type LinkState } from './link';
 import type { NavAction, Route, Tab } from './nav';
 import type { OutboxItem, OutboxKind, OutboxSummary } from './outbox';
@@ -41,7 +42,10 @@ export interface AppCtx {
   company: string;
   me: Me | null;
   can(feature: Feature): boolean;
+  /** what waits to be sent for the company and the person the phone is paired for */
   outbox: OutboxItem[];
+  /** 1.3: what waits for another company or person it was paired for before: never sent from here */
+  others: OutboxItem[];
   /**
    * A change for the office: kept in the outbox (encrypted) first, then sent with its own key. 'sent': the office has
    * it; 'posted': the office has it and it is in the books already (a receipt from someone who may approve vouchers);
@@ -56,6 +60,7 @@ export interface AppCtx {
   sendOutbox(): void;
   retryOutbox(id: string): Promise<void>;
   deleteOutbox(id: string): Promise<void>;
+  deleteOthers(): Promise<void>;
   nav(action: NavAction): void;
   go(route: Route): void;
   back(): void;
@@ -96,21 +101,53 @@ export function useTextStyle(v: TextVariant, numeric = false): TextStyle {
 
 type Tone = 'ink' | 'ink2' | 'ink3' | 'accentText' | 'ok' | 'warn' | 'bad' | 'info' | 'onBrand' | 'onBrand2' | 'onAccent' | 'onHighlight';
 
+/**
+ * Bold Arabic and Kurdish text with Latin letters or digits in it: those in the Latin font of the same weight
+ * (latin-runs.ts), inside the one paragraph, so the order of the words stays the text's own.
+ */
+function oneWeight(children: ReactNode, weight: Weight): ReactNode {
+  const parts = Array.isArray(children) ? (children as ReactNode[]) : [children];
+  if (!parts.every((c) => typeof c === 'string' || typeof c === 'number')) return children;
+  const runs = latinRuns(parts.join(''));
+  if (!runs.some((r) => r.latin)) return children;
+  return runs.map((r, i) => (r.latin ? <Text key={i} style={{ fontFamily: fontFor('number', weight) }}>{r.text}</Text> : r.text));
+}
+
+/** The app's text. What doesn't fit its box is drawn all the same ('visible'): a word must never go missing in silence. */
 export function Txt({ v = 'body', tone = 'ink', numeric, style, children, ...rest }: TextProps & { v?: TextVariant; tone?: Tone; numeric?: boolean }) {
-  const { p } = useLook();
+  const { p, lang, fonts } = useLook();
   const base = useTextStyle(v, numeric);
-  return <Text maxFontSizeMultiplier={1.5} {...rest} style={[base, { color: p[tone] }, style]}>{children}</Text>;
+  const { weight, family } = typeScale(lang)[v];
+  const arabic = fonts && lang !== 'en' && family === 'text' && !numeric;
+  return (
+    <Text maxFontSizeMultiplier={1.5} {...rest} style={[base, { color: p[tone], overflow: 'visible' }, style]}>
+      {arabic && weight !== 'regular' ? oneWeight(children, weight) : children}
+    </Text>
+  );
 }
 
 // ——— screens ———
 
+/** What a screen says about the last thing done on it. */
+export interface Notice {
+  kind: 'info' | 'ok' | 'warn' | 'bad';
+  text: string;
+}
+
+/** From how many letters a title is written smaller, so it takes two or three lines and not more. */
+const LONG_TITLE = { large: 22, plain: 44 };
+
 /**
  * A screen: its header (a large title on a tab's first screen, a back arrow and a title on the others), the
  * connection bar when the office can't be reached, and its content (scrolling, with pull to refresh when given).
+ * A title is whole: two medicines may differ in its last word only. `notice`: what became of the last thing done here
+ * (saved, refused, kept for later). It stands still above the content, in sight wherever the page is scrolled to and
+ * never behind the keyboard.
  */
-export function Screen({ title, subtitle, large, onBack, right, children, onRefresh, refreshing, scroll = true, footer, banner = true }: {
+export function Screen({ title, subtitle, large, onBack, right, children, onRefresh, refreshing, scroll = true, footer, banner = true, notice }: {
   title: string; subtitle?: string | undefined; large?: boolean; onBack?: (() => void) | undefined; right?: ReactNode;
   children: ReactNode; onRefresh?: (() => void) | undefined; refreshing?: boolean | undefined; scroll?: boolean; footer?: ReactNode; banner?: boolean;
+  notice?: Notice | null | undefined;
 }) {
   const { p, rtl, t } = useLook();
   const insets = useSafeAreaInsets();
@@ -130,13 +167,15 @@ export function Screen({ title, subtitle, large, onBack, right, children, onRefr
         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: TOUCH, gap: space.s }}>
           {onBack && <IconButton icon="back" label={t('back')} onPress={onBack} />}
           <View style={{ flex: 1 }}>
-            <Txt v={large ? 'display' : 'headline'} numberOfLines={1} accessibilityRole="header">{title}</Txt>
+            <Txt v={large ? (title.length > LONG_TITLE.large ? 'title' : 'display') : title.length > LONG_TITLE.plain ? 'bodyStrong' : 'headline'}
+              numberOfLines={large ? 2 : 4} accessibilityRole="header">{title}</Txt>
           </View>
           {right}
         </View>
         {subtitle ? <Txt v="caption" tone="ink3" numberOfLines={1}>{subtitle}</Txt> : null}
       </View>
       {banner && app && <ConnectionBar />}
+      {notice ? <View style={{ paddingHorizontal: space.l, paddingBottom: space.s }}><Banner kind={notice.kind} text={notice.text} /></View> : null}
       {/* padding on both systems: with Android's edge-to-edge screens the window no longer shrinks for the keyboard */}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         {body}
@@ -175,7 +214,7 @@ export function Button({ label, onPress, kind = 'primary', icon, busy, disabled,
       disabled={off}
       onPress={onPress}
       style={({ pressed }) => [{
-        minHeight: 52, borderRadius: radius.m, paddingHorizontal: space.l, backgroundColor: bg,
+        minHeight: 52, borderRadius: radius.m, paddingHorizontal: space.l, paddingVertical: space.s, backgroundColor: bg,
         flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.s,
         borderWidth: kind === 'secondary' ? 1 : 0, borderColor: p.line, opacity: disabled ? 0.45 : pressed ? 0.8 : 1
       }, style]}
@@ -183,7 +222,7 @@ export function Button({ label, onPress, kind = 'primary', icon, busy, disabled,
       {busy ? <ActivityIndicator color={fg} /> : (
         <>
           {icon && <Icon name={icon} color={fg} size={20} rtl={rtl} />}
-          <Txt v="bodyStrong" style={{ color: fg, textAlign: 'center' }} numberOfLines={1}>{label}</Txt>
+          <Txt v="bodyStrong" style={{ color: fg, textAlign: 'center', flexShrink: 1 }}>{label}</Txt>
         </>
       )}
     </Pressable>
@@ -235,7 +274,7 @@ export function ListItem({ title, subtitle, value, valueTone = 'ink', icon, onPr
         </View>
       )}
       <View style={{ flex: 1, gap: 2 }}>
-        <Txt v="bodyStrong" numberOfLines={2}>{title}</Txt>
+        <Txt v="bodyStrong" numberOfLines={3}>{title}</Txt>
         {subtitle ? <Txt v="caption" tone="ink3" numberOfLines={2}>{subtitle}</Txt> : null}
       </View>
       {value ? <Txt v="number" tone={valueTone} style={{ textAlign: 'end' }}>{value}</Txt> : null}
@@ -307,8 +346,8 @@ export function Segmented<const T extends string>({ options, value, onChange, la
         const on = o.value === value;
         return (
           <Pressable key={o.value} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => onChange(o.value)}
-            style={{ flex: 1, minHeight: 44, borderRadius: radius.s, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s, backgroundColor: on ? p.surface : 'transparent', borderWidth: on ? 1 : 0, borderColor: p.line }}>
-            <Txt v="label" tone={on ? 'ink' : 'ink2'} numberOfLines={1} style={{ textAlign: 'center' }}>{o.label}</Txt>
+            style={{ flex: 1, minHeight: 44, borderRadius: radius.s, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s, paddingVertical: space.xs, backgroundColor: on ? p.surface : 'transparent', borderWidth: on ? 1 : 0, borderColor: p.line }}>
+            <Txt v="label" tone={on ? 'ink' : 'ink2'} style={{ textAlign: 'center' }}>{o.label}</Txt>
           </Pressable>
         );
       })}
@@ -316,11 +355,12 @@ export function Segmented<const T extends string>({ options, value, onChange, la
   );
 }
 
+/** One of several choices. Its whole label always shows: a long one goes on to more lines, and the chip grows with it. */
 export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): void }) {
   const { p } = useLook();
   return (
     <Pressable accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={onPress}
-      style={{ minHeight: 44, paddingHorizontal: space.l, borderRadius: radius.pill, justifyContent: 'center', borderWidth: 1, borderColor: on ? p.accent : p.line, backgroundColor: on ? p.accentSoft : p.surface }}>
+      style={{ minHeight: 44, maxWidth: '100%', paddingHorizontal: space.l, paddingVertical: space.s, borderRadius: radius.pill, justifyContent: 'center', borderWidth: 1, borderColor: on ? p.accent : p.line, backgroundColor: on ? p.accentSoft : p.surface }}>
       <Txt v="label" tone={on ? 'accentText' : 'ink2'}>{label}</Txt>
     </Pressable>
   );
@@ -411,7 +451,7 @@ export function Stat({ label, value, note, tone = 'ink', icon }: { label: string
       style={{ flex: 1, minWidth: 150, backgroundColor: p.surface, borderRadius: radius.l, borderWidth: 1, borderColor: p.line, padding: space.l, gap: space.xs }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
         <Icon name={icon} color={p.ink3} size={18} rtl={rtl} />
-        <Txt v="caption" tone="ink2" numberOfLines={1} style={{ flex: 1 }}>{label}</Txt>
+        <Txt v="caption" tone="ink2" style={{ flex: 1 }}>{label}</Txt>
       </View>
       <Txt v="numberLarge" tone={tone} numberOfLines={1} adjustsFontSizeToFit>{value}</Txt>
       {note ? <Txt v="caption" tone="ink3" numberOfLines={2}>{note}</Txt> : null}
@@ -431,7 +471,9 @@ export function TabBar({ tabs, current, onPress }: { tabs: { tab: Tab; icon: Ico
         return (
           <Pressable key={tab.tab} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={tab.badge ? `${tab.label}, ${tab.badge}` : tab.label}
             onPress={() => onPress(tab.tab)} style={{ flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center', gap: 2 }}>
-            <View style={{ paddingHorizontal: 18, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: on ? p.accentSoft : 'transparent' }}>
+            {/* a view of its own always: one that is nothing but transparent is left out, and made again from the change
+                alone (the colour) when it is coloured, without its round corners (React Native's view flattening) */}
+            <View collapsable={false} style={{ paddingHorizontal: 18, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: on ? p.accentSoft : 'transparent' }}>
               <Icon name={tab.icon} color={on ? p.accentText : p.ink3} rtl={rtl} />
               {tab.badge ? <Badge n={tab.badge} style={{ position: 'absolute', top: -2, end: 6 }} /> : null}
             </View>
