@@ -117,7 +117,7 @@ export function DeliveryOrderForm({ id, initial, onClose, onSaved }: { id: strin
   const activeWarehouses = (warehouses.data ?? []).filter((w) => w.active);
   return (
     <Modal title={t(id ? 'mx_editOrder' : 'mx_newOrder')} onClose={onClose}>
-      <div className="stack">
+      <div className="stack return-modal">
         <div className="grid-2">
           <label className="field"><span>{t('mx_customer')}</span>
             <SearchCombo value={d.partyId} options={customerOptions} onChange={pickCustomer} placeholder={t('mx_customerPick')} ariaLabel={t('mx_customer')} emptyLabel={t('mx_customerNew')} />

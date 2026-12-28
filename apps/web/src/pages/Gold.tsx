@@ -597,7 +597,7 @@ function ReceiptForm({ onClose, onDone }: { onClose(): void; onDone(): void }) {
   const total = lines.reduce((s, l) => s + goldOf(l.itemId) + (l.making ?? defaultMaking(l.itemId)), 0);
   return (
     <Modal title={t('gd_receive')} onClose={onClose}>
-      <div className="stack">
+      <div className="stack return-modal">
         <div className="grid-2">
           <div className="field"><span>{t('supplier')}</span><SearchCombo value={partyId} options={suppliers} onChange={setParty} placeholder={t('supplier')} ariaLabel={t('supplier')} /></div>
           <label className="field"><span>{t('warehouse')}</span>

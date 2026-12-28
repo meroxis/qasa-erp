@@ -384,7 +384,7 @@ export function OrderForm({ reps, licencePolicy, repId, partyId, date, order, on
   });
   return (
     <Modal title={order ? order.number : t('ws_newOrder')} onClose={onClose}>
-      <div className="stack return-modal">
+      <div className="stack lines-form">
         <div className="row" style={{ flexWrap: 'wrap' }}>
           <Field label={t('ws_shop')}><SearchCombo value={party} options={customers} onChange={setParty} placeholder={t('ws_shop')} /></Field>
           <Field label={t('ws_date')}><input className="input" type="date" value={day} onChange={(e) => setDay(e.target.value)} /></Field>

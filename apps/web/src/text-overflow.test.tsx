@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 // Text that ran out of its box (found by a sweep of every page in Arabic, English and Kurdish at 1280×720, 1366×768
@@ -112,5 +112,25 @@ describe('text stays inside its box', () => {
     expect(print).not.toContain("placeholder={t('pp_footerHint')}");
     expect(print).toContain('aria-describedby="pp-footer-hint"');
     expect(print).toContain("<small id=\"pp-footer-hint\" className=\"muted small\">{t('pp_footerHint')}</small>");
+  });
+
+  it('a window with lines of goods to type in is wide enough for them (2.1: a price of 823,600 read "8", a unit nothing)', () => {
+    const files = ['pages', 'industry', 'pos'].flatMap((dir) => readdirSync(new URL(`./${dir}/`, import.meta.url)).filter((f) => f.endsWith('.tsx') && !f.includes('.test.')).map((f) => `./${dir}/${f}`));
+    const windows: string[] = [];
+    for (const file of files) {
+      const text = read(file);
+      for (const part of text.split('<Modal ').slice(1)) {
+        const inside = part.slice(0, part.indexOf('</Modal>'));
+        const boxes = inside.match(/<td[^>]*>(?:(?!<\/td>)[\s\S])*?<(?:QtyInput|AmountInput|input|select|SearchCombo)\b/g)?.length ?? 0;
+        // three boxes in a row, or one beside three columns of figures
+        if (boxes >= 3 || (boxes > 0 && (inside.match(/<th\b/g)?.length ?? 0) >= 5)) {
+          windows.push(file);
+          expect(inside, `${file}: ${inside.slice(0, 60)}`).toMatch(/className=(?:"stack (?:return-modal|lines-form)"|\{kind === 'receipt' \? 'stack lines-form' : 'stack return-modal'\})/);
+        }
+      }
+    }
+    expect(windows).toEqual(expect.arrayContaining(['./pages/Consignment.tsx', './pages/Gold.tsx', './pages/Wholesale.tsx', './industry/DeliveryOrderForm.tsx']));
+    expect(css).toContain('.modal:has(.lines-form) { inline-size: min(980px, 100%); }');
+    expect(css).toContain('.modal .table td .input.amount, .modal .table td select.input { min-inline-size: 88px; }');
   });
 });
