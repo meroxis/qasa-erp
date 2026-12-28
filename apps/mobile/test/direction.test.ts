@@ -62,6 +62,10 @@ describe('which way a line reads', () => {
       expect(directed('هاتف 0770 555 0102', rtl)).toBe(`هاتف ${LRI}0770 555 0102${PDI}`);
       expect(directed('هاتف ٠٧٧٠ ٥٥٥ ٠١٠٢', rtl)).toBe(`هاتف ${LRI}٠٧٧٠${LRM} ٥٥٥${LRM} ٠١٠٢${PDI}`);
       expect(directed('هاتف +964 770 555 0102، بعد الظهر', rtl)).toBe(`هاتف ${LRI}+964 770 555 0102${PDI}، بعد الظهر`);
+      // what stands behind the number is no part of it, and stays whole
+      expect(directed('هاتف 0770 555 0102 25,000 د.ع', rtl)).toBe(`هاتف ${LRI}0770 555 0102${PDI} 25,000 د.ع`);
+      expect(directed('هاتف 0770 555 0102/0750 445 1290', rtl)).toBe(`هاتف ${LRI}0770 555 0102${PDI}/${LRI}0750 445 1290${PDI}`);
+      for (const text of ['هاتف 07705550102 25,000 د.ع', 'هاتف 07705550102 12/11/2026', 'هاتف 07705550102 12:30', 'هاتف ٠٧٧٠٥٥٥٠١٠٢ ٢٥٬٠٠٠']) expect(directed(text, rtl)).toBe(text);
       // sizes, amounts and counts beside each other are read in their own order
       for (const text of ['بيبسي 330 24', 'حليب 0.5 12', 'شاي 5,000 2']) expect(directed(text, rtl)).toBe(text);
     }

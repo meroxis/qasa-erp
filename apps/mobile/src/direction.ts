@@ -32,9 +32,10 @@ const steady = (text: string) => (isGroups(text) ? text.replace(/([\u0660-\u0669
 
 /**
  * A phone number (or another long one that begins with a nought) in the middle of Arabic words: its groups would go the
- * other way round behind them. Numbers that only stand beside each other ("330 24") stay in the order they are read.
+ * other way round behind them. Numbers that only stand beside each other ("330 24") stay in the order they are read, and
+ * an amount, a date or a time behind the number is no part of it.
  */
-const PHONE = /(^|[^\d\u0660-\u0669\u06F0-\u06F9.,])([+0\u0660\u06F0][\d\u0660-\u0669\u06F0-\u06F9]{2,}(?:[ \u00A0-][\d\u0660-\u0669\u06F0-\u06F9]{2,})+)/g;
+const PHONE = /(^|[^\d\u0660-\u0669\u06F0-\u06F9.,])([+0\u0660\u06F0][\d\u0660-\u0669\u06F0-\u06F9]{2,}(?:[ \u00A0-][\d\u0660-\u0669\u06F0-\u06F9]{2,})+)(?![\d\u0660-\u0669\u06F0-\u06F9]|[.,:\u066B\u066C][\d\u0660-\u0669\u06F0-\u06F9]|\/[\d\u0660-\u0669\u06F0-\u06F9]+\/)/g;
 const withPhones = (text: string) => (RIGHT.test(text)
   ? text.replace(PHONE, (all, before: string, number: string) => (number.replace(/[ \u00A0+-]/g, '').length < 7 ? all : `${before}\u2066${steady(number)}\u2069`))
   : text);

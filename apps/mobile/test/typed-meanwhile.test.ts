@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { unlessChosen } from '../src/lists';
+import { NEW_SALE, nextBegun, unlessChosen, type Sale } from '../src/lists';
 
 // 1.3: an expense typed while the last one was still on its way was wiped when that one was answered
 
@@ -16,7 +16,7 @@ it('the keyboard goes with the tap, never while something else is being typed wh
 });
 
 it('an expense of the same kind begun meanwhile keeps its kind, and an arrival that has gone is no longer said to wait', () => {
-  expect(read('staff/expense.tsx')).toContain('if (typed.current === amount) setCategory(unlessChosen(category, null));');
+  expect(read('staff/expense.tsx')).toContain('if (!begun()) setCategory(unlessChosen(category, null));');
   expect(read('staff/receive.tsx')).toMatch(/if \(waited\.current && !queued\) \{\s+load\.reload\(\);\s+if \(message\?\.kind === 'info'\) setMessage\(null\);/);
 });
 
@@ -27,6 +27,20 @@ it('what the office refused after the next one was begun waits apart, on every p
     expect(read(file), file).toMatch(/if \(kept\) (cleared\(\)|lists\.\w+\()/);
     expect(read(file), file).toContain("t('refusedApart', {");
   }
+  // a form goes with its page: left while it was on its way, what was refused is kept too
+  for (const file of ['customers.tsx', 'staff/expense.tsx']) expect(read(file), file).toContain('(kept = !shown.current || begun())');
+  expect(read('customers.tsx')).toContain('useNextBegun(amount, note, currency)');
+  expect(read('staff/expense.tsx')).toContain('useNextBegun(category, amount, note, currency, photo, cash, back)');
+});
+
+it('the next sale is begun by another item, customer or way of paying, not by choosing the same ones again', () => {
+  const las = { id: 'c-1', name: 'Las' } as unknown as Sale['customer'];
+  const sent: Sale = { cart: [], customer: las, saleAs: NEW_SALE };
+  expect(nextBegun(sent, sent)).toBe(false);
+  expect(nextBegun({ ...sent, customer: { ...las! }, saleAs: { ...NEW_SALE } }, sent)).toBe(false);
+  expect(nextBegun({ ...sent, customer: null }, sent)).toBe(true);
+  expect(nextBegun({ ...sent, saleAs: { mode: 'sale', payment: 'credit' } }, sent)).toBe(true);
+  expect(nextBegun({ ...sent, saleAs: { mode: 'order', payment: 'cash' } }, sent)).toBe(true);
 });
 
 it('nothing is taken off a list on its way: picked anew for the next one, it would be taken for what was sent', () => {

@@ -37,6 +37,17 @@ async function draw<T>(load: () => Promise<T>) {
 }
 beforeEach(() => { Object.assign(h, { cells: [], at: 0, effects: [], state: 'online' }); });
 
+it('a page that reads itself again every ten seconds stays in sight, also with the reload of its first drawing', async () => {
+  // (the tables turned into the grey loading page every ten seconds, with whatever was being typed)
+  const load = async () => 'the tables';
+  const first = useLoad(load, []);
+  h.at = 0;
+  await draw(load);
+  first.reload();
+  h.at = 0;
+  expect(useLoad(load, [])).toMatchObject({ data: 'the tables', loading: false, refreshing: true });
+});
+
 describe('a page opened without the link', () => {
   it('reads what it couldn\'t as soon as the link is back, once', async () => {
     let asked = 0;

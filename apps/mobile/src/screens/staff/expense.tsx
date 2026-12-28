@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Image, Keyboard, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { today, type Currency, type Settings } from '../../api';
 import { readAmount } from '../../documents';
 import { dateText, money, nameIn, qty } from '../../i18n';
-import { unlessChosen } from '../../lists';
+import { unlessChosen, useNextBegun } from '../../lists';
 import { recall, remember } from '../../office-cache';
 import { PHOTOS_MAX } from '../../outbox';
 import { radius, space } from '../../theme';
-import { Banner, Button, Chip, ErrorState, Field, IconButton, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook, useNotice } from '../../ui';
+import { Banner, Button, Chip, ErrorState, Field, IconButton, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook, useNotice, useShown } from '../../ui';
 import { useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
 import type { MoneyAccount } from '../../staff/api';
@@ -59,8 +59,8 @@ export function ExpenseScreen() {
   const { busy, sending } = useSending();
   const [message, setMessage] = useNotice();
   const minor = readAmount(amount, currency);
-  const typed = useRef(amount);
-  useEffect(() => { typed.current = amount; }, [amount]);
+  const begun = useNextBegun(category, amount, note, currency, photo, cash, back);
+  const shown = useShown();
   const day = daysBefore(today(), back);
   const photos = outbox.filter((o) => o.blob).length;
   const close = () => nav({ type: 'back' });
@@ -95,16 +95,17 @@ export function ExpenseScreen() {
     Keyboard.dismiss();
     // (the next expense begun while this one was on its way stays, its kind too when it is the same one)
     const cleared = () => {
-      if (typed.current === amount) setCategory(unlessChosen(category, null));
+      if (!begun()) setCategory(unlessChosen(category, null));
       setAmount(unlessChosen(amount, ''));
       setNote(unlessChosen(note, ''));
       setPhoto(unlessChosen(photo, null));
     };
-    // refused after the next amount was typed: this one waits apart (with its photo), and isn't written over
+    // refused after the next one was begun, or this page left: this one waits apart (with its photo), neither written over
+    // nor gone
     let kept = false;
     try {
       const body = expenseBody({ category, amount: minor, currency, cashAccountCode: from, date: day, note, lang });
-      const { result, answer } = await queueFor('expense', body, { title: t(CATEGORY_TEXT[category]), amount: minor, currency }, undefined, photo ?? undefined, () => (kept = typed.current !== amount));
+      const { result, answer } = await queueFor('expense', body, { title: t(CATEGORY_TEXT[category]), amount: minor, currency }, undefined, photo ?? undefined, () => (kept = !shown.current || begun()));
       const outcome = expenseOutcome(result, answer);
       const rate = (answer as { rateX100?: unknown } | null)?.rateX100;
       const usd = currency === 'USD' && typeof rate === 'number' ? ` ${t('expUsdRate', { r: qty(rate * 1000) })}` : '';

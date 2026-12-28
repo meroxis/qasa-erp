@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Keyboard, View } from 'react-native';
 import { today, type Currency, type Party, type Statement } from '../api';
 import { readAmount, receiptBody } from '../documents';
 import { dateText, money, onePhone } from '../i18n';
-import { unlessChosen, useLists } from '../lists';
+import { unlessChosen, useLists, useNextBegun } from '../lists';
 import { sellingTerms } from '../own-safe';
 import { space } from '../theme';
 import {
-  Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook, useNotice
+  Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook, useNotice, useShown
 } from '../ui';
 import { useBackOnline, useLoad } from '../use-load';
 import { useSending } from '../use-sending';
@@ -184,8 +184,8 @@ export function CollectScreen({ id }: { id: string }) {
   const { busy, sending } = useSending();
   const [message, setMessage] = useNotice();
   const minor = readAmount(amount, currency);
-  const typed = useRef(amount);
-  useEffect(() => { typed.current = amount; }, [amount]);
+  const begun = useNextBegun(amount, note, currency);
+  const shown = useShown();
   const back = () => nav({ type: 'back' });
   if (load.loading) return <Screen title={t('collectTitle')} onBack={back}><Skeleton rows={3} /></Screen>;
   // (an error with the customer here is the debt that couldn't be read again: the form stays, and what was said of the receipt)
@@ -199,7 +199,7 @@ export function CollectScreen({ id }: { id: string }) {
     Keyboard.dismiss();
     // (the next one begun meanwhile stays)
     const cleared = () => { setAmount(unlessChosen(amount, '')); setNote(unlessChosen(note, '')); };
-    // refused after the next amount was typed: this one waits apart, and isn't written over
+    // refused after the next one was begun, or this page left: this one waits apart, neither written over nor gone
     let kept = false;
     try {
       const body = receiptBody({
@@ -207,14 +207,14 @@ export function CollectScreen({ id }: { id: string }) {
         rateX100, cashAccount: cash, date: today(),
         description: t('receiptDescription', { c: customer.name }), note
       });
-      const result = await queue('receipt', body, { title: customer.name, amount: minor, currency }, undefined, () => (kept = typed.current !== amount));
+      const result = await queue('receipt', body, { title: customer.name, amount: minor, currency }, undefined, () => (kept = !shown.current || begun()));
       cleared();
       // what is owed now, once the office has the receipt
       if (result !== 'queued') load.reload();
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : result === 'posted' ? t('collectPosted') : t('collectSent') });
     } catch (e) {
       if (kept) cleared();
-      setMessage({ kind: 'bad', text: kept ? t('refusedApart', { w: money(minor, currency, lang), r: explain(e) }) : explain(e) });
+      setMessage({ kind: 'bad', text: kept ? t('refusedApart', { w: `${customer.name} · ${money(minor, currency, lang)}`, r: explain(e) }) : explain(e) });
     }
   });
 

@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 import type { Party, Warehouse } from './api';
 import { leftAfter, type CartLine, type CountLine, type Payment } from './documents';
 import type { StockLine } from './staff/stock';
@@ -16,12 +16,23 @@ export const NEW_SALE: SaleAs = { mode: 'sale', payment: 'cash' };
  */
 export const unlessChosen = <T>(gone: T, fresh: T) => (now: T): T => (now === gone ? fresh : now);
 
+/**
+ * For a form that is sent and stays open: asked when the answer comes, whether it holds something else by then than what
+ * was sent. The next one was begun, and what the office refused must not become one with it.
+ */
+export function useNextBegun(...form: unknown[]): () => boolean {
+  const latest = useRef(form);
+  useEffect(() => { latest.current = form; });
+  return () => form.some((v, i) => v !== latest.current[i]);
+}
+
 /** The sale being made: its lines, whom it is for and how it goes. */
 export interface Sale { cart: CartLine[]; customer: Party | null; saleAs: SaleAs }
 export const NO_SALE: Sale = { cart: [], customer: null, saleAs: NEW_SALE };
 
 /** Something was added or chosen for the next sale since `sent` was sent: `now` is no longer only that one. */
-export const nextBegun = (now: Sale, sent: Sale): boolean => leftAfter(now.cart, sent.cart).length > 0 || now.customer !== sent.customer;
+export const nextBegun = (now: Sale, sent: Sale): boolean => leftAfter(now.cart, sent.cart).length > 0
+  || now.customer?.id !== sent.customer?.id || now.saleAs.mode !== sent.saleAs.mode || now.saleAs.payment !== sent.saleAs.payment;
 
 /**
  * What the sale's screen holds once `gone` has been sent (a slow office answers long after): what was added and chosen
@@ -29,7 +40,10 @@ export const nextBegun = (now: Sale, sent: Sale): boolean => leftAfter(now.cart,
  * sale begun under "On credit" asks for its customer, and never turns into a cash sale by itself.
  */
 export function afterSale(now: Sale, gone: Sale): Sale {
-  return { cart: leftAfter(now.cart, gone.cart), customer: unlessChosen(gone.customer, null)(now.customer), saleAs: nextBegun(now, gone) ? now.saleAs : unlessChosen(gone.saleAs, NEW_SALE)(now.saleAs) };
+  const cart = leftAfter(now.cart, gone.cart);
+  // (the same customer chosen anew is chosen for the next one)
+  const begun = cart.length > 0 || now.customer !== gone.customer;
+  return { cart, customer: unlessChosen(gone.customer, null)(now.customer), saleAs: begun ? now.saleAs : unlessChosen(gone.saleAs, NEW_SALE)(now.saleAs) };
 }
 
 /** What arrived of a purchase order, being counted. */

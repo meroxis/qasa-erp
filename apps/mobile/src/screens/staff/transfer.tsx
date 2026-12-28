@@ -87,7 +87,7 @@ export function TransferScreen() {
     let kept = false;
     const apart = () => {
       const { transfer, transferWarehouses: w } = lists.now();
-      return (kept = stockLeftAfter(transfer, lines).length > 0 || w.from !== lists.transferWarehouses.from || w.to !== chosenTo);
+      return (kept = stockLeftAfter(transfer, lines).length > 0 || (w.from ?? from) !== from || (w.to ?? to) !== to);
     };
     try {
       const body = transferBody({ date: today(), from, to, notes: t('phoneNote'), lines });

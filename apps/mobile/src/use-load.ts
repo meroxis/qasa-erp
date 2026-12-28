@@ -37,6 +37,9 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly (string | numb
   const { state } = useApp();
   const key = JSON.stringify(deps);
   const slow = useRef({ key, times: 0 });
+  // (reload() may be an old drawing's: a page that reads itself again every ten seconds keeps the first one)
+  const read = useRef(false);
+  read.current = data !== undefined;
   const back = useBackOnline(!!error && slow.current.times < 2);
   useEffect(() => {
     let live = true;
@@ -56,5 +59,5 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly (string | numb
     // function each render
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tick, back]);
-  return { data, error, loading, refreshing, reload: () => { slow.current.times = 0; if (data === undefined) setLoading(true); else setRefreshing(true); setTick((n) => n + 1); }, set: (value) => { setData(value); setError(null); } };
+  return { data, error, loading, refreshing, reload: () => { slow.current.times = 0; if (read.current) setRefreshing(true); else setLoading(true); setTick((n) => n + 1); }, set: (value) => { setData(value); setError(null); } };
 }
