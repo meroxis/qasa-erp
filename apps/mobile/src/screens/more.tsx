@@ -117,6 +117,9 @@ export function OutboxScreen() {
                 <View style={{ flex: 1 }}>
                   <Txt v="bodyStrong">{`${t(KIND_TEXT[o.kind])} · ${o.summary.title}`}</Txt>
                   <Txt v="caption" tone="ink3">{describe(o)}</Txt>
+                  {/* two moves between the same warehouses read alike, and the PC gets a draft */}
+                  {o.kind === 'transfer' && !!o.summary.items?.length && <Txt v="caption" tone="ink2">{o.summary.items.join(lang === 'en' ? ', ' : '، ')}</Txt>}
+                  {o.kind === 'transfer' && <Txt v="caption" tone="ink3">{t('mvQueuedNote')}</Txt>}
                 </View>
                 <IconButton icon="trash" tone="bad" label={t('deleteItem')} onPress={async () => {
                   if (await confirm(t('deleteItem'), t('deleteConfirm'), t('deleteItem'), t('cancel'), 'danger')) await deleteOutbox(o.id);

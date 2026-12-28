@@ -7,7 +7,7 @@ import { forgetOffice, setOfficeScope } from '../src/office-cache';
 import { LinkError } from '../src/link';
 import { OfficeError } from '../src/answers';
 import { askSafeAgain, fillTerms, lacksTerms, lastTerms, ownSafe, sellingTerms } from '../src/own-safe';
-import { afterSale, NEW_SALE, type Sale } from '../src/lists';
+import { afterSale, saleEmptied, NEW_SALE, type Sale } from '../src/lists';
 import { CollectScreen } from '../src/screens/customers';
 import { CartScreen } from '../src/screens/sell';
 import { TransferScreen } from '../src/screens/staff/transfer';
@@ -174,11 +174,12 @@ describe('the safe of a sale and of a receipt', () => {
     for (const [cart, anew] of [[[{ item, qty: 2 }], true], [[{ item, qty: 2 }, { item: { ...item, id: 'i-2', name: names('Cable') }, qty: 1 }], false]] as const) {
       const set: Record<string, unknown> = {};
       now.lists = { cart, setCart: (c: unknown[]) => { set.lines = c.length; }, customer: { id: 'c-1', name: 'Raz' }, setCustomer: (c: unknown) => { set.customer = c; }, warehouseId: 'w-1', setWarehouseId: () => {}, warehouses: [],
-        saleAs: { mode: 'sale', payment: 'credit' }, setSaleAs: (a: unknown) => { set.saleAs = a; } };
+        saleAs: { mode: 'sale', payment: 'credit' }, setSaleAs: (a: unknown) => { set.saleAs = a; },
+        saleEmptied: () => Object.assign(set, saleEmptied({ cart: [...cart], customer: null, saleAs: { mode: 'sale', payment: 'credit' } })) };
       now.states = [];
       const bin = draw(CartScreen).find((n) => n.type === 'IconButton' && n.props.label === `${translate('en', 'remove')} Charger`)!;
       (bin.props.onPress as () => void)();
-      expect(set).toEqual(anew ? { lines: 0, customer: null, saleAs: NEW_SALE } : { lines: 1 });
+      expect(set).toEqual(anew ? { cart: [], customer: null, saleAs: NEW_SALE } : { lines: 1 });
     }
   });
 

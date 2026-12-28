@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { NEW_SALE, nextBegun, unlessChosen, type Sale } from '../src/lists';
+import { afterSale, NEW_SALE, nextBegun, NO_SALE, saleEmptied, takeUp, unlessChosen, type Sale } from '../src/lists';
 
 // 1.3: an expense typed while the last one was still on its way was wiped when that one was answered
 
@@ -41,6 +41,36 @@ it('the next sale is begun by another item, customer or way of paying, not by ch
   expect(nextBegun({ ...sent, customer: null }, sent)).toBe(true);
   expect(nextBegun({ ...sent, saleAs: { mode: 'sale', payment: 'credit' } }, sent)).toBe(true);
   expect(nextBegun({ ...sent, saleAs: { mode: 'order', payment: 'cash' } }, sent)).toBe(true);
+});
+
+it('what is left of a sale in two currencies keeps its customer, and is never put on the next one\'s invoice', () => {
+  const who = (id: string, name: string) => ({ id, name } as unknown as NonNullable<Sale['customer']>);
+  const line = (id: string, qty = 1) => ({ item: { id }, qty } as unknown as Sale['cart'][number]);
+  const [las, raz] = [who('c-1', 'Las'), who('c-2', 'Raz')];
+  const credit = { mode: 'sale', payment: 'credit' } as const;
+  const [tikka, tray, dolma] = [line('tikka'), line('tray'), line('dolma')];
+  const whole = [tray, tikka];
+  const gone: Sale = { cart: [tikka], customer: las, saleAs: credit };
+  // nothing begun: the dollars are the same sale's still
+  expect(afterSale({ cart: whole, customer: las, saleAs: credit }, gone, whole)).toEqual({ cart: [tray], customer: las, saleAs: credit });
+  // the next one begun: they wait apart
+  const next = afterSale({ cart: [dolma, ...whole], customer: raz, saleAs: credit }, gone, whole);
+  const waits = { cart: [tray], customer: las, saleAs: credit };
+  expect(next).toEqual({ cart: [dolma], customer: raz, saleAs: credit, rest: [waits] });
+  // another of the same item scanned for the next one: one each
+  expect(afterSale({ cart: [line('tray', 2), tikka], customer: raz, saleAs: credit }, gone, whole)).toMatchObject({ cart: [{ item: { id: 'tray' }, qty: 1 }], customer: raz, rest: [waits] });
+  // only the next customer chosen
+  expect(afterSale({ cart: whole, customer: raz, saleAs: credit }, gone, whole)).toEqual({ cart: [], customer: raz, saleAs: credit, rest: [waits] });
+  // that one sent, or emptied: what waited is on the screen again, with its customer
+  expect(afterSale(next, { cart: [dolma], customer: raz, saleAs: credit }, next.cart)).toEqual(waits);
+  expect(saleEmptied(next)).toEqual(waits);
+  expect(saleEmptied({ cart: [dolma], customer: raz, saleAs: credit })).toEqual(NO_SALE);
+  // or taken up before: the other one waits, and nothing is lost
+  expect(takeUp(next, next.rest![0]!)).toEqual({ ...waits, rest: [{ cart: [dolma], customer: raz, saleAs: credit }] });
+  // while the last of them is on its way a third is begun: all three stay apart
+  expect(afterSale({ ...next, cart: [line('tea'), dolma], customer: null }, { cart: [dolma], customer: raz, saleAs: credit }, [dolma])).toEqual({ cart: [line('tea')], customer: null, saleAs: credit, rest: [waits] });
+  // not while a sale is on its way: it would be waiting and sent
+  expect(read('sell.tsx')).toContain("action={busy ? undefined : { label: t('rsOpen')");
 });
 
 it('nothing is taken off a list on its way: picked anew for the next one, it would be taken for what was sent', () => {

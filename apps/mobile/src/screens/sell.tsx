@@ -3,7 +3,7 @@ import { today } from '../api';
 import { cartCurrency, lineAmount, linesIn, orderBody, paymentReady, saleBody, total, type Payment } from '../documents';
 import { withItem } from '../explain';
 import { money, nameIn, onePhone } from '../i18n';
-import { NEW_SALE, nextBegun, useLists } from '../lists';
+import { nextBegun, useLists } from '../lists';
 import { lastTerms, sellingTerms } from '../own-safe';
 import { space } from '../theme';
 import { Banner, Button, Card, Chip, EmptyState, Group, IconButton, ListItem, Screen, Section, Segmented, Stepper, Txt, useApp, useLook, useNotice } from '../ui';
@@ -59,21 +59,18 @@ export function CartScreen() {
           lines, currency, date, warehouseId: lists.warehouseId!, customer, payment, notes,
           cashAccount: cash, rateX100
         }), summary, undefined, apart);
-      lists.saleGone({ cart: lines, customer, saleAs });
+      lists.saleGone({ cart: lines, customer, saleAs }, sent.cart);
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : mode === 'order' ? t('orderSent') : t('draftSent') });
     } catch (e) {
       const why = withItem(explain(e), e, items);
-      if (kept) lists.saleGone({ cart: lines, customer, saleAs });
+      if (kept) lists.saleGone({ cart: lines, customer, saleAs }, sent.cart);
       setMessage({ kind: 'bad', text: kept ? t('refusedApart', { w: summary.title, r: why }) : why });
     }
   });
 
   // no line left is no sale: the next one doesn't begin on credit for this one's customer
   const keepLines = (left: typeof lists.cart) => {
-    lists.setCart(left);
-    if (left.length) return;
-    lists.setCustomer(null);
-    lists.setSaleAs(NEW_SALE);
+    if (left.length) lists.setCart(left); else lists.saleEmptied();
   };
   const modes = [...(can('sale') ? [{ value: 'sale' as const, label: t('modeSale') }] : []), ...(can('order') ? [{ value: 'order' as const, label: t('modeOrder') }] : [])];
   const buyer = customer?.name ?? (mode === 'order' || payment === 'credit' ? t('chooseCustomer') : t('walkIn'));
@@ -93,6 +90,10 @@ export function CartScreen() {
         <Button icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'cart' })} style={{ flex: 1 }} />
         <Button kind="secondary" icon="search" label={t('searchToAdd')} onPress={() => go({ name: 'items' })} style={{ flex: 1 }} />
       </View>
+      {(lists.rest ?? []).map((s, i) => (
+        <Banner key={i} kind="warn" action={busy ? undefined : { label: t('rsOpen'), onPress: () => { lists.takeUp(s); setMessage(null); } }}
+          text={t('saleWaits', { c: s.customer?.name ?? t('walkIn'), a: (['IQD', 'USD'] as const).filter((c) => linesIn(s.cart, c).length).map((c) => money(total(linesIn(s.cart, c)), c, lang)).join(' + ') })} />
+      ))}
       {!lists.cart.length ? <EmptyState icon="cart" title={t('cart')} text={t('cartEmpty')} /> : (
         <>
           {modes.length > 1 && <Segmented<'sale' | 'order'> label={t('cart')} options={modes} value={mode} onChange={setMode} />}

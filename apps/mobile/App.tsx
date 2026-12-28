@@ -13,7 +13,7 @@ import type { IconName } from './src/icons';
 import { KnownOffice } from './src/known-office';
 import { LinkError, OfficeLink, type AnsweredBy, type Connection, type LinkState, type OfficeInfo, type Route as LinkRoute, type SocketLike } from './src/link';
 import { ConfirmHost, dropQuestion } from './src/confirm';
-import { afterSale, ListsCtx, NO_SALE, type Arrival, type Lists, type Sale } from './src/lists';
+import { afterSale, ListsCtx, NO_SALE, saleEmptied, takeUp, type Arrival, type Lists, type Sale } from './src/lists';
 import { shouldLock, type LockSettings } from './src/lock';
 import { canGoBack, current, initialNav, navigate, type Tab } from './src/nav';
 import { forgetOffice, officeScope, setOfficeScope } from './src/office-cache';
@@ -423,7 +423,9 @@ function Main() {
     setCart: (lines) => setSale((now) => ({ ...now, cart: typeof lines === 'function' ? lines(now.cart) : lines })),
     setCustomer: (customer) => setSale((now) => ({ ...now, customer })),
     setSaleAs: (saleAs) => setSale((now) => ({ ...now, saleAs })),
-    saleGone: (gone) => setSale((now) => afterSale(now, gone)),
+    saleGone: (gone, whole) => setSale((now) => afterSale(now, gone, whole)),
+    saleEmptied: () => setSale(saleEmptied),
+    takeUp: (waiting) => setSale((now) => takeUp(now, waiting)),
     count, setCount, warehouseId, setWarehouseId, warehouses,
     transfer, setTransfer, transferWarehouses, setTransferWarehouses, arrival, setArrival
   };
@@ -484,7 +486,7 @@ function Main() {
   const tabs: { tab: Tab; icon: IconName; label: string; badge?: number; on: boolean }[] = [
     { tab: 'home', icon: 'home', label: t('tabHome'), on: true },
     { tab: 'items', icon: 'box', label: t('tabItems'), on: can('lookup') },
-    { tab: 'sell', icon: 'cart', label: t('tabSell'), badge: sale.cart.length, on: can('sale') || can('order') },
+    { tab: 'sell', icon: 'cart', label: t('tabSell'), badge: [sale, ...(sale.rest ?? [])].reduce((n, s) => n + s.cart.length, 0), on: can('sale') || can('order') },
     { tab: 'customers', icon: 'users', label: t('tabCustomers'), on: can('statement') || can('collect') },
     { tab: 'more', icon: 'more', label: t('tabMore'), badge: mine.length, on: true }
   ];

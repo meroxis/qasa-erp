@@ -139,7 +139,7 @@ describe('every screen that sends', () => {
     expect(text('CartScreen')).toContain("useSending('cart')");
     expect(text('CountScreen')).toContain("useSending('count')");
     expect(text('TransferScreen')).toContain("useSending('transfer')");
-    expect(text('CartScreen')).toContain('lists.saleGone({ cart: lines, customer, saleAs });');
+    expect(text('CartScreen')).toContain('lists.saleGone({ cart: lines, customer, saleAs }, sent.cart);');
     expect(text('CountScreen')).toContain('lists.setCount((now) => leftAfter(now, lines));');
     expect(text('TransferScreen')).toContain('lists.setTransfer((now) => stockLeftAfter(now, lines));');
   });

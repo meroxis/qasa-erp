@@ -144,7 +144,7 @@ describe('the next sale, begun while the last one is on its way', () => {
     now.can = ['sale', 'order'];
     now.lists = {
       warehouses: [store('w-1')], warehouseId: 'w-1', ...kept, now: () => ({ sale: kept, transfer: [], transferWarehouses: { from: null, to: null } }),
-      saleGone: (gone: Sale) => { Object.assign(kept, afterSale(kept as unknown as Sale, gone)); }
+      saleGone: (gone: Sale, whole: Sale['cart']) => { Object.assign(kept, afterSale(kept as unknown as Sale, gone, whole)); }
     };
     now.data[0] = { settings: null, cash: '1811', rateX100: 142_000 };
     now.during = () => meanwhile({ customer: (c) => { kept.customer = c; }, saleAs: (a) => { kept.saleAs = a; }, lines: (l) => { kept.cart = [...l, ...kept.cart]; } });
