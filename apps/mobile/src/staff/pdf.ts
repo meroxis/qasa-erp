@@ -109,6 +109,7 @@ table{width:100%;border-collapse:collapse;margin:6px 0;}
 th{text-align:start;font-weight:700;padding:5px 6px;${ledger ? 'border:1px solid #000;background:#fff;color:#000;' : `background:${accent};color:#fff;`}}
 td{padding:5px 6px;vertical-align:top;${ledger ? 'border:1px solid #000;' : 'border-bottom:1px solid #d9dde3;'}}
 .num{text-align:end;white-space:nowrap;}
+.whole{white-space:nowrap;}
 .totals{margin-inline-start:auto;width:55%;}
 .totals td{${ledger ? 'border:1px solid #000;' : 'border-bottom:1px solid #d9dde3;'}}
 .totals tr.grand td{font-weight:700;font-size:11.5pt;${ledger ? '' : `border-top:2px solid ${accent};`}}
@@ -204,7 +205,7 @@ export function statementHtml(lang: Lang, look: PdfLook, s: Statement, period: {
     s.party.phone && shown(look.design, 'partyPhone') ? `<div><span>${esc(t('pdfPhone'))}:</span> <bdi>${esc(s.party.phone)}</bdi></div>` : '',
     `<div>${esc(period.from ? t('pdfPeriod', { f: dateText(period.from), t: dateText(period.to) }) : dateText(period.to))}</div>`
   ].join('');
-  const lines = s.lines.map((l) => `<tr><td class="num">${esc(dateText(l.date))}</td><td><bdi>${esc(l.number)}</bdi></td><td>${esc(l.description)}</td>`
+  const lines = s.lines.map((l) => `<tr><td class="num">${esc(dateText(l.date))}</td><td class="whole"><bdi>${esc(l.number)}</bdi></td><td>${esc(l.description)}</td>`
     + `<td class="num">${l.debit ? esc(m(l.debit)) : ''}</td><td class="num">${l.credit ? esc(m(l.credit)) : ''}</td><td class="num">${esc(m(l.balance))}</td></tr>`).join('');
   const body = header(lang, look)
     + `<h1>${esc(t('pdfStatement'))}</h1><div class="meta">${meta}</div>`

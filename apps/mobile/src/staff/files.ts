@@ -15,8 +15,8 @@ import { inTime, PDF_LIMIT_MS, shareExpired } from './share';
  * written anywhere else; Android backup is off.
  */
 
-/** Where the camera, the gallery's picker and the image manipulator leave their pictures (this app's own cache). */
-const TEMP_DIRS = ['Camera', 'ImagePicker', 'ImageManipulator'];
+/** Where the camera, the gallery's picker and the image manipulator leave their pictures, and the PDF maker a PDF the app was stopped over (this app's own cache). */
+const TEMP_DIRS = ['Camera', 'ImagePicker', 'ImageManipulator', 'Print'];
 const shareDir = () => new Directory(Paths.cache, 'share');
 
 let sharedAt: number | null = null;

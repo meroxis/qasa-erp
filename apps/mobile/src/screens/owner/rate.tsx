@@ -8,7 +8,7 @@ import { Banner, Button, Card, ErrorState, Field, Group, ListItem, Screen, Secti
 import { useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
 import { uuidV4 } from '../../uuid';
-import { confirm } from '../items';
+import { confirm } from '../../confirm';
 
 /** A refusal that says the rate is out of the office's range (a validation answer with rate_invalid). */
 const outOfRange = (e: unknown) => e instanceof OfficeError && e.code === 'validation' && Array.isArray(e.details) && e.details.some((d) => (d as { code?: unknown })?.code === 'rate_invalid');

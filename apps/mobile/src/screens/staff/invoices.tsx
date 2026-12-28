@@ -51,6 +51,9 @@ export function InvoiceScreen({ id }: { id: string }) {
     <Screen title={inv.number ?? t('pdfSaleInvoice')} subtitle={`${dateText(inv.date)} · ${inv.partyName ?? ''}`} onBack={back}
       footer={<Button icon="share" label={t('shrSendPdf')} onPress={() => go({ name: 'share', doc: 'invoice', id })} />}>
       <Card>
+        {/* what lies between the lines and the total, as on the PDF */}
+        {inv.discount > 0 && <Row label={t('pdfSubtotal')} value={m(inv.subtotal)} />}
+        {inv.discount > 0 && <Row label={t('pdfDiscount')} value={m(inv.discount)} />}
         <Row label={t('total')} value={m(inv.total)} strong />
         <Row label={t('payment')} value={t(inv.payment === 'credit' ? 'payCredit' : 'payCash')} />
         {inv.payment === 'credit' && inv.settlement && <Row label={t('pdfStillOwed')} value={m(inv.settlement.open)} />}

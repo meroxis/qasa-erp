@@ -237,7 +237,7 @@ describe('what the phone says about privacy', () => {
     expect(keep).toMatch(/deleteTemporary\(saved\.uri\);[\s\S]*finally \{\s*deleteTemporary\(uri\);/);
     expect(screen).not.toContain('uri: saved.uri');
     // what a stopped app left behind goes at the next start: the camera's, the gallery picker's and the small copies
-    expect(readFileSync(join(root, 'src/staff/files.ts'), 'utf8')).toContain("const TEMP_DIRS = ['Camera', 'ImagePicker', 'ImageManipulator'];");
+    expect(readFileSync(join(root, 'src/staff/files.ts'), 'utf8')).toContain("const TEMP_DIRS = ['Camera', 'ImagePicker', 'ImageManipulator', 'Print'];");
   });
 });
 

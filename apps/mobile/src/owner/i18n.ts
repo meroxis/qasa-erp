@@ -76,7 +76,7 @@ export const OWNER_T = {
   dayMZainCash: ['زين كاش', 'ZainCash', 'زەین کاش'],
   dayMQi: ['كي كارد', 'Qi Card', 'کی کارد'],
   dayMLoyalty: ['نقاط الولاء', 'Loyalty points', 'خاڵەکانی دڵسۆزی'],
-  dayRegisters: ['الصناديق (الكاشير)', 'Registers', 'کاشێرەکان'],
+  dayRegisters: ['الصناديق', 'Registers', 'سندووقەکان'],
   dayNoRegisters: ['لم يُفتح صندوق في هذا اليوم.', 'No register was open on this day.', 'لەم ڕۆژەدا هیچ کاشێرێک نەکراوەتەوە.'],
   dayOwnShifts: [
     'تظهر هنا الصناديق التي فتحتها أنت فقط، مع مبيعات وردياتها والديون الجديدة فيها، وسندات القبض التي نظّمتها أنت.',

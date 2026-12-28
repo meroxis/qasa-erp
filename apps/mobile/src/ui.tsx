@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator, Animated, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
   type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle
@@ -317,21 +317,30 @@ export function Section({ title, children, action }: { title: string; children: 
 export function Field({ label, hint, error, numeric, ...input }: TextInputProps & { label: string; hint?: string | undefined; error?: string | null | undefined; numeric?: boolean }) {
   const { p, rtl } = useLook();
   const text = useTextStyle(numeric ? 'numberLarge' : 'body', numeric);
+  const field = useRef<ComponentRef<typeof TextInput>>(null);
+  const [typing, setTyping] = useState(false);
   return (
     <View style={{ gap: 6 }}>
       <Txt v="label" tone="ink2">{label}</Txt>
-      <TextInput
-        placeholderTextColor={p.ink3}
-        accessibilityLabel={label}
-        accessibilityHint={hint}
-        maxFontSizeMultiplier={1.5}
-        {...input}
-        style={[text, {
-          minHeight: numeric ? 60 : 52, borderRadius: radius.m, borderWidth: 1.5, borderColor: error ? p.bad : p.line, backgroundColor: input.editable === false ? p.surface2 : p.surface,
-          // a side here, not 'start': a text field takes 'left' and 'right' as they are, and 'start' by what is typed (Latin would go left)
-          paddingHorizontal: space.l, paddingVertical: space.s, color: p.ink, textAlign: rtl ? 'right' : 'left'
-        }, input.style]}
-      />
+      {/* Android takes a field written from the right for one that scrolls sideways, and keeps a finger put on it: the page
+          would not scroll from there. Until it is typed in, the touch is this box's: a tap opens the field, a drag scrolls */}
+      <Pressable accessible={false} focusable={false} pointerEvents={rtl && !typing ? 'box-only' : 'box-none'} onPress={() => field.current?.focus()}>
+        <TextInput
+          ref={field}
+          placeholderTextColor={p.ink3}
+          accessibilityLabel={label}
+          accessibilityHint={hint}
+          maxFontSizeMultiplier={1.5}
+          {...input}
+          onFocus={(e) => { setTyping(true); input.onFocus?.(e); }}
+          onBlur={(e) => { setTyping(false); input.onBlur?.(e); }}
+          style={[text, {
+            minHeight: numeric ? 60 : 52, borderRadius: radius.m, borderWidth: 1.5, borderColor: error ? p.bad : p.line, backgroundColor: input.editable === false ? p.surface2 : p.surface,
+            // a side here, not 'start': a text field takes 'left' and 'right' as they are, and 'start' by what is typed (Latin would go left)
+            paddingHorizontal: space.l, paddingVertical: space.s, color: p.ink, textAlign: rtl ? 'right' : 'left'
+          }, input.style]}
+        />
+      </Pressable>
       {error ? <Txt v="caption" tone="bad" accessibilityLiveRegion="polite">{error}</Txt> : hint ? <Txt v="caption" tone="ink3">{hint}</Txt> : null}
     </View>
   );

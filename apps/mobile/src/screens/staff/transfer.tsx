@@ -13,7 +13,7 @@ import { useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
 import type { BarcodeHit, Destination, OrderDetail } from '../../staff/api';
 import { addStockLine, arrivalProblem, moreThanThere, scannedQtyMilli, setStockLine, stockLeftAfter, transferBody, transferProblem, type StockLine } from '../../staff/stock';
-import { confirm } from '../items';
+import { confirm } from '../../confirm';
 
 /** Where a transfer may go, as read last: it can still be recorded when the link drops (office-cache.ts). */
 const DESTINATIONS = 'transfer.destinations';

@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 import { today, type Currency, type Party, type Statement } from '../api';
 import { readAmount, receiptBody } from '../documents';
-import { dateText, money } from '../i18n';
+import { dateText, money, onePhone } from '../i18n';
 import { useLists } from '../lists';
 import { sellingTerms } from '../own-safe';
 import { space } from '../theme';
 import {
-  Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook
+  Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook
 } from '../ui';
 import { useLoad } from '../use-load';
 import { useSending } from '../use-sending';
@@ -19,6 +19,8 @@ function balanceText(t: ReturnType<typeof useLook>['t'], lang: ReturnType<typeof
   if (balance < 0) return { text: `${t('inCredit')} ${money(-balance, 'IQD', lang)}`, tone: 'ok' };
   return { text: t('owesNothing'), tone: 'ink3' };
 }
+
+const codeAndPhone = (c: Pick<Party, 'code' | 'phone'>): string => [c.code, c.phone && onePhone(c.phone)].filter(Boolean).join(' · ');
 
 // ——— customers: search, pick one for a sale, or open one ———
 
@@ -54,7 +56,7 @@ export function CustomersScreen({ pick }: { pick?: 'sale' | undefined }) {
             {list.map((c) => {
               const b = balanceText(t, lang, c.balance);
               return (
-                <ListItem key={c.id} icon="user" title={c.name} subtitle={[c.code, c.phone].filter(Boolean).join(' · ')} value={b.text} valueTone={b.tone}
+                <ListItem key={c.id} icon="user" title={c.name} subtitle={codeAndPhone(c)} value={b.text} valueTone={b.tone}
                   onPress={() => (pick ? choose(c) : go({ name: 'customer', id: c.id }))} />
               );
             })}
@@ -77,7 +79,7 @@ export function CustomerScreen({ id }: { id: string }) {
   if (load.error || !c) return <Screen title={t('customer')} onBack={back}><ErrorState text={explain(load.error)} onRetry={load.reload} /></Screen>;
   const b = balanceText(t, lang, c.balance);
   return (
-    <Screen title={c.name} subtitle={[c.code, c.phone].filter(Boolean).join(' · ')} onBack={back} onRefresh={load.reload} refreshing={load.refreshing}>
+    <Screen title={c.name} subtitle={codeAndPhone(c)} onBack={back} onRefresh={load.reload} refreshing={load.refreshing}>
       <Card>
         <Txt v="caption" tone="ink2">{(c.balance ?? 0) > 0 ? t('owes') : t('closing')}</Txt>
         <Txt v="numberLarge" tone={b.tone === 'ink3' ? 'ink' : b.tone}>{b.text}</Txt>
@@ -183,8 +185,9 @@ export function CollectScreen({ id }: { id: string }) {
   const minor = readAmount(amount, currency);
   const back = () => nav({ type: 'back' });
   if (load.loading) return <Screen title={t('collectTitle')} onBack={back}><Skeleton rows={3} /></Screen>;
-  if (load.error || !load.data) return <Screen title={t('collectTitle')} onBack={back}><ErrorState text={explain(load.error)} onRetry={load.reload} /></Screen>;
-  const { customer, settings, cash } = load.data;
+  // (an error with the customer here is the debt that couldn't be read again: the form stays, and what was said of the receipt)
+  if (!load.data) return <Screen title={t('collectTitle')} onBack={back}><ErrorState text={explain(load.error)} onRetry={load.reload} /></Screen>;
+  const { customer, cash, rateX100 } = load.data;
 
   const send = () => sending(async () => {
     if (minor === null) return;
@@ -193,36 +196,40 @@ export function CollectScreen({ id }: { id: string }) {
     try {
       const body = receiptBody({
         customer: { id: customer.id, name: customer.name, accountCode: customer.accountCode }, amount: minor, currency,
-        rateX100: settings?.defaultRateX100 ?? 142_000, cashAccount: cash, date: today(),
+        rateX100, cashAccount: cash, date: today(),
         description: t('receiptDescription', { c: customer.name }), note
       });
       const result = await queue('receipt', body, { title: customer.name, amount: minor, currency });
+      Keyboard.dismiss();
       setAmount('');
       setNote('');
+      // what is owed now, once the office has the receipt
+      if (result !== 'queued') load.reload();
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : result === 'posted' ? t('collectPosted') : t('collectSent') });
     } catch (e) {
       setMessage({ kind: 'bad', text: explain(e) });
     }
   });
 
-  const b = balanceText(t, lang, customer.balance);
+  // a debt from before the receipt is not shown as today's
+  const known = !load.refreshing && !load.error;
+  const b = balanceText(t, lang, known ? customer.balance : undefined);
   return (
-    <Screen title={t('collectTitle')} subtitle={customer.name} onBack={back}
+    <Screen title={t('collectTitle')} subtitle={customer.name} onBack={back} notice={message} onRefresh={load.reload} refreshing={load.refreshing}
       footer={<Button icon="check" label={t('collectSend')} onPress={() => void send()} busy={busy} disabled={minor === null} />}>
       <Card>
         <Txt v="caption" tone="ink2">{customer.name}</Txt>
-        <Txt v="number" tone={b.tone === 'ink3' ? 'ink2' : b.tone}>{(customer.balance ?? 0) > 0 ? `${t('owes')} ${b.text}` : b.text}</Txt>
+        <Txt v="number" tone={b.tone === 'ink3' ? 'ink2' : b.tone}>{!known ? '…' : (customer.balance ?? 0) > 0 ? `${t('owes')} ${b.text}` : b.text}</Txt>
       </Card>
       <Segmented<Currency> label={t('currency')} value={currency} onChange={setCurrency} options={[{ value: 'IQD', label: t('iqdShort') }, { value: 'USD', label: '$' }]} />
-      <Field label={t('amount')} value={amount} onChangeText={setAmount} keyboardType={currency === 'USD' ? 'decimal-pad' : 'number-pad'} numeric autoFocus
+      <Field label={t('amount')} value={amount} onChangeText={(v) => { setAmount(v); setMessage(null); }} keyboardType={currency === 'USD' ? 'decimal-pad' : 'number-pad'} numeric autoFocus
         error={amount && minor === null ? t('amountInvalid') : undefined} hint={minor ? money(minor, currency, lang) : undefined} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
         {(currency === 'IQD' ? [25_000, 50_000, 100_000, 250_000] : [5000, 10_000, 50_000]).map((v) => (
-          <Chip key={v} label={money(v, currency, lang)} on={minor === v} onPress={() => setAmount(String(currency === 'USD' ? v / 100 : v))} />
+          <Chip key={v} label={money(v, currency, lang)} on={minor === v} onPress={() => { setAmount(String(currency === 'USD' ? v / 100 : v)); setMessage(null); }} />
         ))}
       </View>
       <Field label={t('note')} value={note} onChangeText={setNote} maxLength={200} />
-      {message && <Banner kind={message.kind} text={message.text} />}
       <Section title={t('statement')}>
         <Button kind="ghost" icon="doc" label={t('statement')} onPress={() => nav({ type: 'replace', route: { name: 'statement', id } })} />
       </Section>

@@ -9,7 +9,7 @@ import { radius, space } from '../../theme';
 import { Banner, Button, Card, EmptyState, ErrorState, Field, Group, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook } from '../../ui';
 import { useLoad } from '../../use-load';
 import { useSending } from '../../use-sending';
-import { confirm } from '../items';
+import { confirm } from '../../confirm';
 
 /**
  * Approvals (phone app 1.1): what waits for this user, as on the desktop. An approver sees the vouchers sent for approval

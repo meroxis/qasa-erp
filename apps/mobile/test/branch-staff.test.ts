@@ -35,7 +35,7 @@ vi.mock('../src/use-load', () => ({
   useLoad: (load: () => Promise<unknown>) => { now.load = load; return { data: now.data, error: null, loading: now.loading, refreshing: false, reload: () => {} }; }
 }));
 vi.mock('../src/use-sending', () => ({ useSending: () => ({ busy: false, doing: null, sending: (work: () => Promise<void>) => work() }) }));
-vi.mock('../src/screens/items', () => ({ confirm: async () => true }));
+vi.mock('../src/confirm', () => ({ confirm: async () => true }));
 vi.mock('../src/lists', async (original) => ({ ...(await original<typeof import('../src/lists')>()), useLists: () => now.lists }));
 vi.mock('../src/ui', async () => {
   const { translate: word } = await import('../src/i18n');

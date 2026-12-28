@@ -11,6 +11,7 @@ import { FONT_SOURCES } from './src/fonts';
 import { companyName, isRtl, translate, type Key, type Lang } from './src/i18n';
 import type { IconName } from './src/icons';
 import { LinkError, OfficeLink, type LinkState, type OfficeInfo, type Route as LinkRoute, type SocketLike } from './src/link';
+import { ConfirmHost } from './src/confirm';
 import { ListsCtx, NEW_SALE, type Arrival, type Lists, type SaleAs } from './src/lists';
 import { shouldLock, type LockSettings } from './src/lock';
 import { canGoBack, current, initialNav, navigate, type Tab } from './src/nav';
@@ -394,6 +395,7 @@ function Main() {
       <LookCtx.Provider value={look}>
         {bar}
         <LockScreen pinHash={lock.pin} length={lock.length} biometric={lock.biometric && bioReady} onUnlock={() => setLocked(false)} onForgot={unpair} />
+        <ConfirmHost />
       </LookCtx.Provider>
     );
   }
@@ -427,6 +429,7 @@ function Main() {
             }
           }}
         />
+        <ConfirmHost />
       </LookCtx.Provider>
     );
   }
@@ -492,6 +495,7 @@ function Main() {
           </ListsCtx.Provider>
         </PrefsCtx.Provider>
       </Ctx.Provider>
+      <ConfirmHost />
     </LookCtx.Provider>
   );
 }

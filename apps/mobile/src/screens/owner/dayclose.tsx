@@ -24,16 +24,16 @@ export function DayCloseScreen() {
   const both = (m: Money) => [m.IQD || !m.USD ? money(m.IQD, 'IQD', lang) : null, m.USD ? money(m.USD, 'USD', lang) : null].filter(Boolean).join(' · ');
   const yesterday = yesterdayOf(day);
   return (
-    <Screen title={t('dayTitle')} subtitle={dateText(date)} onBack={() => nav({ type: 'back' })} onRefresh={load.reload} refreshing={load.refreshing}
-      right={
-        <View style={{ flexDirection: 'row' }}>
-          <IconButton icon="back" label={t('dayPrev')} onPress={() => setDate((d) => stepDay(d, -1, day))} />
-          {date < day && <IconButton icon="forward" label={t('dayNext')} onPress={() => setDate((d) => stepDay(d, 1, day))} />}
-        </View>
-      }>
-      <View accessibilityRole="radiogroup" accessibilityLabel={t('date')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
+    <Screen title={t('dayTitle')} subtitle={dateText(date)} onBack={() => nav({ type: 'back' })} onRefresh={load.reload} refreshing={load.refreshing}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s, alignItems: 'center' }}>
         <Chip label={t('today')} on={date === day} onPress={() => setDate(day)} />
         <Chip label={t('yesterday')} on={date === yesterday} onPress={() => setDate(yesterday)} />
+        {/* the arrows beside the date they change, as on the expense form (in the header one looked like Back) */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+          <IconButton icon="back" label={t('dayPrev')} onPress={() => setDate((d) => stepDay(d, -1, day))} tone="accentText" />
+          <Txt v="bodyStrong" numeric>{dateText(date)}</Txt>
+          <IconButton icon="forward" label={t('dayNext')} onPress={() => setDate((d) => stepDay(d, 1, day))} tone={date < day ? 'accentText' : 'ink'} />
+        </View>
       </View>
       {mine && <Banner kind="info" text={t('dayOwnShifts')} />}
       {load.loading ? <Skeleton rows={4} height={72} />

@@ -83,7 +83,8 @@ const BASE = {
   invoicesN: ['{n} فاتورة', '{n} invoices', '{n} پسوولە'],
   vsLastWeek: ['اليوم نفسه من الأسبوع الماضي: {v}', 'Same day last week: {v}', 'هەمان ڕۆژی هەفتەی ڕابردوو: {v}'],
   monthSales: ['مبيعات الشهر', 'This month\'s sales', 'فرۆشتنی ئەم مانگە'],
-  cashTotal: ['النقد في الصناديق', 'Cash in the safes', 'پارەی ناو قاسەکان'],
+  // the safes and the banks together, in the PC's words (apps/web/src/i18n/brief.ts)
+  cashTotal: ['النقد في القاصات والمصارف', 'Cash in safes and banks', 'پارەی نەقد لە قاسە و بانکەکان'],
   receivables: ['ديون الزبائن', 'Customers owe', 'قەرزی کڕیاران'],
   lateCustomers: ['زبائن متأخرون (أكثر من 30 يوماً)', 'Late customers (over 30 days)', 'کڕیارانی دواکەوتوو (زیاتر لە 30 ڕۆژ)'],
   daysLate: ['{n} يوماً', '{n} days', '{n} ڕۆژ'],
@@ -277,16 +278,17 @@ const BASE = {
   unpairQueued: ['انتباه: {n} لم تُرسل بعد وستُحذف.', 'Careful: {n} not sent yet will be deleted.', 'ئاگاداربە: {n} هێشتا نەنێردراون و دەسڕدرێنەوە.'],
 
   // ——— app lock ———
+  // (a Kurdish text that begins with "PIN" begins with a right-to-left mark: else the whole line is laid out left to right)
   security: ['قفل التطبيق', 'App lock', 'قفڵی ئەپ'],
-  securityHelp: ['رمز PIN يحمي التطبيق إن وقع الهاتف في يد غيرك.', 'A PIN keeps the app closed if the phone is in someone else\'s hands.', 'PIN ئەپەکە دەپارێزێت ئەگەر مۆبایلەکە کەوتە دەستی کەسێکی تر.'],
+  securityHelp: ['رمز PIN يحمي التطبيق إن وقع الهاتف في يد غيرك.', 'A PIN keeps the app closed if the phone is in someone else\'s hands.', '\u200FPIN ئەپەکە دەپارێزێت ئەگەر مۆبایلەکە کەوتە دەستی کەسێکی تر.'],
   setPin: ['تعيين رمز PIN', 'Set a PIN', 'دانانی PIN'],
   changePin: ['تغيير رمز PIN', 'Change the PIN', 'گۆڕینی PIN'],
   removePin: ['إيقاف رمز PIN', 'Turn the PIN off', 'ناچالاککردنی PIN'],
-  newPin: ['رمز PIN جديد (4 إلى 8 أرقام)', 'New PIN (4 to 8 digits)', 'PIN ی نوێ (4 تا 8 ژمارە)'],
+  newPin: ['رمز PIN جديد (4 إلى 8 أرقام)', 'New PIN (4 to 8 digits)', '\u200FPIN ی نوێ (4 تا 8 ژمارە)'],
   confirmPin: ['أعد إدخاله', 'Enter it again', 'دووبارە بینووسەوە'],
   pinMismatch: ['الرمزان غير متطابقين.', 'The two PINs are not the same.', 'هەردوو PIN وەک یەک نین.'],
   pinWeak: ['سهل التخمين. اختر رمزاً آخر.', 'Too easy to guess. Choose another.', 'زۆر ئاسانە بۆ تەخمین. یەکێکی تر هەڵبژێرە.'],
-  pinSet: ['تم تعيين رمز PIN', 'The PIN is set', 'PIN دانرا'],
+  pinSet: ['تم تعيين رمز PIN', 'The PIN is set', '\u200FPIN دانرا'],
   // a phone that acts as an admin or sees the company's figures keeps a PIN: asked for before anything else, never turned off
   pinRequired: ['هذا الهاتف يعرض أرقام الشركة، فيحتاج رمز PIN يحميه إن ضاع أو أخذه أحد.', 'This phone shows the company\'s figures, so it needs a PIN that protects it if it is lost or taken.', 'ئەم مۆبایلە ژمارەکانی کۆمپانیا پیشان دەدات، بۆیە پێویستی بە PIN ێکە کە بیپارێزێت ئەگەر ون بوو یان کەسێک بردی.'],
   biometric: ['البصمة أو الوجه', 'Fingerprint or face', 'پەنجەمۆر یان ڕوخسار'],
@@ -295,12 +297,12 @@ const BASE = {
   lockNow: ['فوراً', 'At once', 'دەستبەجێ'],
   lock1m: ['دقيقة', '1 minute', '1 خولەک'],
   lock5m: ['5 دقائق', '5 minutes', '5 خولەک'],
-  lockTitle: ['أدخل رمز PIN', 'Enter your PIN', 'PIN بنووسە'],
-  lockWrong: ['رمز PIN غير صحيح.', 'Wrong PIN.', 'PIN هەڵەیە.'],
+  lockTitle: ['أدخل رمز PIN', 'Enter your PIN', '\u200FPIN بنووسە'],
+  lockWrong: ['رمز PIN غير صحيح.', 'Wrong PIN.', '\u200FPIN هەڵەیە.'],
   lockWait: ['محاولات كثيرة. حاول بعد {s} ثانية.', 'Too many tries. Try again in {s} seconds.', 'هەوڵی زۆر. دوای {s} چرکە هەوڵ بدەرەوە.'],
   useBiometric: ['استخدم البصمة أو الوجه', 'Use fingerprint or face', 'پەنجەمۆر یان ڕوخسار بەکاربهێنە'],
   unlockPrompt: ['افتح قاصة', 'Unlock Qasa', 'قاسە بکەرەوە'],
-  forgotPin: ['نسيت رمز PIN؟', 'Forgot the PIN?', 'PIN لەبیرت چووە؟'],
+  forgotPin: ['نسيت رمز PIN؟', 'Forgot the PIN?', '\u200FPIN لەبیرت چووە؟'],
   forgotPinConfirm: [
     'سيُفك ربط الهاتف ويُمسح كل ما يحفظه، ومنه ما لم يُرسل بعد. اربطه من جديد من الحاسوب.',
     'This unpairs the phone and wipes everything it keeps, including anything not sent yet. Pair it again from the PC.',
@@ -357,8 +359,27 @@ export const TEXT_PARTS: Record<string, Record<string, readonly [string, string,
 export type Key = keyof typeof T;
 export const KEYS = Object.keys(T) as Key[];
 
+/** English for exactly one of what a text counts ("1 line", not "1 lines"); Arabic and Kurdish write the same for both. */
+export const ONE_EN: Partial<Record<Key, string>> = {
+  linesN: '{n} line',
+  invoicesN: '{n} invoice',
+  daysLate: '{n} day',
+  dayLowStock: '{n} item at its reorder level or out',
+  refusedN: 'The PC refused {n} — open it to see why.',
+  receiptsSentWaiting: 'Receipts that were waiting were sent; {n} of them counts once approved on the PC. See Waiting to send.',
+  receiptsSentPosted: '{n} receipt that was waiting was sent and posted.',
+  expSentN: '{n} expense that was waiting has been sent. See Waiting to send.',
+  mvConfirm: 'Move {n} line from {f} to {t}?',
+  rsGuestsN: '{n} guest',
+  othersText: '{n} not sent yet, made on this phone while it was paired for: {w}. It goes by itself once the phone is paired there again for the same person, and never from here.',
+  othersConfirm: 'Delete {n} from the phone? It has not reached any office, and can’t be brought back.',
+  errExpenseTooOld: 'This expense is dated more than {d} day ago. Enter it on the PC.',
+  lockWait: 'Too many tries. Try again in {s} second.'
+};
+
 export function translate(lang: Lang, key: Key, vars?: Record<string, string | number>): string {
-  let text: string = T[key][LANGS.indexOf(lang)] ?? T[key][1];
+  const one = lang === 'en' && Number(vars?.n ?? vars?.s ?? vars?.d) === 1 ? ONE_EN[key] : undefined;
+  let text: string = one ?? T[key][LANGS.indexOf(lang)] ?? T[key][1];
   for (const [k, v] of Object.entries(vars ?? {})) text = text.replace(`{${k}}`, String(v));
   return text;
 }
@@ -376,6 +397,9 @@ export const companyName = (lang: Lang, names: Parameters<typeof nameIn>[1], pai
 
 /** Left-to-right isolate: "$1,500.00" keeps its "$" on the left inside Arabic and Kurdish text. */
 export const ltr = (text: string) => `⁦${text}⁩`;
+
+/** A phone number kept on one line: no-break spaces between its groups of digits. */
+export const onePhone = (phone: string) => phone.trim().replace(/\s+/g, '\u00A0');
 
 const group = (whole: string) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 

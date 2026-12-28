@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { today } from '../api';
 import { cartCurrency, leftAfter, lineAmount, linesIn, orderBody, paymentReady, saleBody, total, type Payment } from '../documents';
 import { withItem } from '../explain';
-import { money, nameIn } from '../i18n';
+import { money, nameIn, onePhone } from '../i18n';
 import { NEW_SALE, useLists } from '../lists';
 import { lastTerms, sellingTerms } from '../own-safe';
 import { space } from '../theme';
@@ -94,7 +94,7 @@ export function CartScreen() {
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.m }}>
                 <View style={{ flex: 1 }}>
                   <Txt v="bodyStrong">{customer?.name ?? (mode === 'order' || payment === 'credit' ? t('chooseCustomer') : t('walkIn'))}</Txt>
-                  {customer?.phone ? <Txt v="caption" tone="ink3">{customer.phone}</Txt> : null}
+                  {customer?.phone ? <Txt v="caption" tone="ink3">{onePhone(customer.phone)}</Txt> : null}
                 </View>
                 <Txt v="label" tone="accentText">{t('change')}</Txt>
               </View>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Image, Keyboard, View } from 'react-native';
+import { Image, Keyboard, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
@@ -404,9 +404,4 @@ export function CountScreen() {
       )}
     </Screen>
   );
-}
-
-/** Asks before something that can't be undone; resolves true on yes. */
-export function confirm(title: string, text: string, yes: string, no: string): Promise<boolean> {
-  return new Promise((resolve) => Alert.alert(title, text, [{ text: no, style: 'cancel', onPress: () => resolve(false) }, { text: yes, style: 'destructive', onPress: () => resolve(true) }], { cancelable: true, onDismiss: () => resolve(false) }));
 }

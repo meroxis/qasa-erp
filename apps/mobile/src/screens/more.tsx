@@ -11,7 +11,7 @@ import type { ThemeChoice } from '../theme';
 import {
   Banner, Button, Card, EmptyState, Group, IconButton, KeyPad, ListItem, PinDots, Screen, Section, Segmented, Txt, useApp, useLook
 } from '../ui';
-import { confirm } from './items';
+import { confirm } from '../confirm';
 
 /** The phone's own settings, kept by App. */
 export interface Prefs {
@@ -60,7 +60,7 @@ export function MoreScreen() {
       <Section title={t('unpair')}>
         <Button kind="danger" icon="unlink" label={t('unpair')} onPress={async () => {
           const text = t('unpairConfirm') + (waiting + others.length ? `\n\n${t('unpairQueued', { n: waiting + others.length })}` : '');
-          if (await confirm(t('unpair'), text, t('unpair'), t('cancel'))) await prefs.unpair();
+          if (await confirm(t('unpair'), text, t('unpair'), t('cancel'), 'danger')) await prefs.unpair();
         }} />
       </Section>
     </Screen>
@@ -119,7 +119,7 @@ export function OutboxScreen() {
                   <Txt v="caption" tone="ink3">{describe(o)}</Txt>
                 </View>
                 <IconButton icon="trash" tone="bad" label={t('deleteItem')} onPress={async () => {
-                  if (await confirm(t('deleteItem'), t('deleteConfirm'), t('deleteItem'), t('cancel'))) await deleteOutbox(o.id);
+                  if (await confirm(t('deleteItem'), t('deleteConfirm'), t('deleteItem'), t('cancel'), 'danger')) await deleteOutbox(o.id);
                 }} />
               </View>
               {o.error && (
@@ -135,7 +135,7 @@ export function OutboxScreen() {
           <Card>
             <Txt>{t('othersText', { n: others.length, w: [...new Set(others.map((o) => o.owner?.name).filter(Boolean))].join(lang === 'en' ? ', ' : '، ') })}</Txt>
             <Button kind="danger" icon="trash" label={t('othersDelete')} onPress={async () => {
-              if (await confirm(t('othersDelete'), t('othersConfirm', { n: others.length }), t('othersDelete'), t('cancel'))) await deleteOthers();
+              if (await confirm(t('othersDelete'), t('othersConfirm', { n: others.length }), t('othersDelete'), t('cancel'), 'danger')) await deleteOthers();
             }} />
           </Card>
         </Section>

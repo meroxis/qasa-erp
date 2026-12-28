@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Image, View } from 'react-native';
+import { Image, Keyboard, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { today, type Currency, type Settings } from '../../api';
@@ -95,6 +95,7 @@ export function ExpenseScreen() {
       const outcome = expenseOutcome(result, answer);
       const rate = (answer as { rateX100?: unknown } | null)?.rateX100;
       const usd = currency === 'USD' && typeof rate === 'number' ? ` ${t('expUsdRate', { r: qty(rate * 1000) })}` : '';
+      Keyboard.dismiss();
       setMessage({ kind: outcome === 'queued' ? 'info' : 'ok', text: outcome === 'queued' ? t('queuedOne') : t(OUTCOME_TEXT[outcome]) + usd });
       setAmount('');
       setNote('');
@@ -121,15 +122,15 @@ export function ExpenseScreen() {
   const data = load.data;
   const from = cash ?? defaultCash(data);
   return (
-    <Screen title={t('expTitle')} onBack={close}
+    <Screen title={t('expTitle')} onBack={close} notice={message}
       footer={<Button icon="check" label={t('expSave')} onPress={() => void save(data)} busy={busy} disabled={!category || minor === null || !from} />}>
       <Section title={t('expWhatFor')}>
         <View accessibilityRole="radiogroup" accessibilityLabel={t('expWhatFor')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
-          {EXPENSE_CATEGORIES.map((c) => <Chip key={c} label={t(CATEGORY_TEXT[c])} on={category === c} onPress={() => setCategory(c)} />)}
+          {EXPENSE_CATEGORIES.map((c) => <Chip key={c} label={t(CATEGORY_TEXT[c])} on={category === c} onPress={() => { setCategory(c); setMessage(null); }} />)}
         </View>
       </Section>
       <Segmented<Currency> label={t('currency')} value={currency} onChange={setCurrency} options={[{ value: 'IQD', label: t('iqdShort') }, { value: 'USD', label: '$' }]} />
-      <Field label={t('amount')} value={amount} onChangeText={setAmount} keyboardType={currency === 'USD' ? 'decimal-pad' : 'number-pad'} numeric
+      <Field label={t('amount')} value={amount} onChangeText={(v) => { setAmount(v); setMessage(null); }} keyboardType={currency === 'USD' ? 'decimal-pad' : 'number-pad'} numeric
         error={amount && minor === null ? t('amountInvalid') : undefined} hint={minor ? money(minor, currency, lang) : undefined} />
       {currency === 'USD' && <Banner kind="info" text={t('expUsdOffice')} />}
       <Section title={t('expPaidFrom')}>
@@ -161,7 +162,6 @@ export function ExpenseScreen() {
         </View>
         <Txt v="caption" tone="ink3">{t('expPhotoHelp')}</Txt>
       </Section>
-      {message && <Banner kind={message.kind} text={message.text} />}
     </Screen>
   );
 }
