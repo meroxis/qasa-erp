@@ -43,6 +43,8 @@ function asVersion23(full: Db, file: string): void {
   const old = new DatabaseSync(file);
   migrate(old as unknown as Db, 23);
   old.exec('PRAGMA foreign_keys = OFF');
+  // one write for all rows: a disk that is waited for after each row took this test past its time on a busy PC
+  old.exec('BEGIN');
   // children first: the "posted is permanent" triggers look at the parent, which is not there yet
   for (const table of [...COMPANY_TABLES].reverse()) {
     const cols = columnsOf(old as unknown as Db, table).map((c) => `"${c}"`);
@@ -50,6 +52,7 @@ function asVersion23(full: Db, file: string): void {
     old.exec(`DELETE FROM ${table}`);
     for (const r of full.prepare(`SELECT ${cols.join(', ')} FROM ${table}`).all() as Record<string, SqlValue>[]) insert.run(...Object.values(r));
   }
+  old.exec('COMMIT');
   old.close();
 }
 
