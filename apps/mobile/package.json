@@ -47,14 +47,14 @@
   "description": "The Qasa ERP phone app: scan barcodes, check prices and stock, add items with photos, count stock, send draft sales",
   "overrides": {
     "@expo/cli": {
-      "glob": "^14.0.9"
+      "glob": "^15.0.14"
     },
     "@expo/fingerprint": {
-      "glob": "^14.0.9",
-      "minimatch": "^11.0.13"
+      "glob": "^15.0.14",
+      "minimatch": "^11.0.25"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "^11.0.13"
+      "minimatch": "^11.0.25"
     }
   }
 }
