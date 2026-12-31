@@ -89,7 +89,7 @@ export function isStarterTrade(value: unknown): value is StarterTrade {
 /** The starter list a business type suggests first (any trade can still be picked). */
 export const BUSINESS_STARTER_TRADE: Record<BusinessType, StarterTrade> = {
   trade: 'general', market: 'grocery', realEstate: 'building', mobileShop: 'electronics', autoParts: 'autoParts', engineeringWorks: 'building',
-  electricalSolar: 'electricalSolar', generators: 'generators', pharmacy: 'pharmacy', petrolStation: 'general', goldShop: 'jewellery', wholesale: 'grocery', clothingShop: 'clothing', restaurant: 'restaurant'
+  electricalSolar: 'electricalSolar', generators: 'generators', pharmacy: 'pharmacy', petrolStation: 'general', goldShop: 'jewellery', wholesale: 'grocery', medicineWarehouse: 'pharmacy', clothingShop: 'clothing', restaurant: 'restaurant'
 };
 
 /** The suggested trade for a company: its first business type with a list of its own, else general trade. */
@@ -133,7 +133,7 @@ export const STARTER_LISTS: Record<StarterTrade, StarterList> = {
     name: n('موبايلات وحاسبات', 'Mobiles and computers', 'مۆبایل و کۆمپیوتەر'),
     categories: [
       { name: n('هواتف محمولة', 'Mobile phones', 'مۆبایل'), sub: [n('هواتف ذكية', 'Smartphones', 'مۆبایلی زیرەک'), n('هواتف عادية', 'Basic phones', 'مۆبایلی ئاسایی'), n('أجهزة لوحية', 'Tablets', 'تابلێت')] },
-      { name: n('حاسبات', 'Computers', 'کۆمپیوتەر'), sub: [n('حاسبات محمولة', 'Laptops', 'لاپتۆپ'), n('حاسبات مكتبية', 'Desktops', 'کۆمپیوتەری سەرمێز'), n('شاشات', 'Monitors', 'شاشە'), n('طابعات', 'Printers', 'پرینتەر')] },
+      { name: n('حاسبات', 'Computers', 'کۆمپیوتەر'), sub: [n('حاسبات محمولة', 'Laptops', 'لاپتۆپ'), n('حاسبات مكتبية', 'Desktops', 'کۆمپیوتەری سەرمێز'), n('شاشات', 'Monitors', 'شاشە'), n('طابعات', 'Printers', 'چاپکەر')] },
       {
         name: ACCESSORIES,
         sub: [
@@ -315,8 +315,8 @@ export const STARTER_LISTS: Record<StarterTrade, StarterList> = {
       { name: n('أدوات الكتابة', 'Writing', 'کەرەستەی نووسین'), sub: [n('أقلام جاف', 'Pens', 'پێنووس'), n('أقلام رصاص', 'Pencils', 'قەڵەمی ڕەساس'), n('ماركرات', 'Markers and highlighters', 'مارکەر')] },
       { name: n('ورق ودفاتر', 'Paper and notebooks', 'کاغەز و دەفتەر'), sub: [n('دفاتر', 'Notebooks', 'دەفتەر'), n('ورق طباعة', 'Printing paper', 'کاغەزی چاپ'), n('ظروف', 'Envelopes', 'زەرف')] },
       { name: n('مستلزمات مدرسية', 'School supplies', 'پێداویستیی قوتابخانە'), sub: [n('حقائب مدرسية', 'School bags', 'جانتای قوتابخانە'), n('أدوات هندسية', 'Geometry sets', 'ئامێری ئەندازە'), n('ألوان', 'Colours', 'ڕەنگ')] },
-      { name: n('لوازم مكتبية', 'Office supplies', 'پێداویستیی ئۆفیس'), sub: [n('ملفات', 'Files and folders', 'فایل و دۆسیە'), n('دباسات وخرامات', 'Staplers and punches', 'دەباسە و کونکەر'), n('لاصق وصمغ', 'Tape and glue', 'سەلۆتێپ و چەسپ')] },
-      { name: n('أحبار ومستلزمات طابعات', 'Ink and printer supplies', 'مەرەکەب و پێداویستیی پرینتەر') },
+      { name: n('لوازم مكتبية', 'Office supplies', 'پێداویستیی نووسینگە'), sub: [n('ملفات', 'Files and folders', 'فایل و دۆسیە'), n('دباسات وخرامات', 'Staplers and punches', 'دەباسە و کونکەر'), n('لاصق وصمغ', 'Tape and glue', 'سەلۆتێپ و چەسپ')] },
+      { name: n('أحبار ومستلزمات طابعات', 'Ink and printer supplies', 'مەرەکەب و پێداویستیی چاپکەر') },
       { name: n('أدوات رسم', 'Art supplies', 'کەرەستەی وێنەکێشان') }
     ],
     brands: [
@@ -429,6 +429,8 @@ export const BUSINESS_UNITS: Record<BusinessType, readonly UnitCode[] | null> = 
   petrolStation: ['l', 'bottle', 'piece', 'carton', 'box', 'service'],
   goldShop: ['piece', 'set', 'pair', 'g', 'service'],
   wholesale: ['carton', 'piece', 'pack', 'box', 'dozen', 'bag', 'kg', 'l', 'bottle', 'sachet', 'roll'],
+  // medicines by the carton and the pack first, then the units a pharmacy counts in
+  medicineWarehouse: ['carton', 'pack', 'box', 'strip', 'tablet', 'capsule', 'bottle', 'tube', 'ampoule', 'vial', 'sachet', 'piece'],
   clothingShop: ['piece', 'pair', 'set', 'dozen', 'pack', 'box', 'carton', 'm', 'service'],
   // a dish or a drink is a piece; what the kitchen buys, by weight, volume or the box
   restaurant: ['piece', 'set', 'bottle', 'kg', 'g', 'l', 'box', 'carton', 'pack', 'bag', 'service']

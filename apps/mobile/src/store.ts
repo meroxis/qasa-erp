@@ -60,6 +60,8 @@ export const saveOffice = (office: OfficeInfo) => set(OFFICE, JSON.stringify(off
 
 export const loadMe = async () => parseJson<Me>(await get(ME));
 export const saveMe = (me: Me) => set(ME, JSON.stringify(me));
+/** The office removed this phone: whoever it is paired for next is asked of the office again. */
+export const forgetMe = () => del(ME);
 
 export async function loadLang(): Promise<Lang | null> {
   const v = await get(LANG);

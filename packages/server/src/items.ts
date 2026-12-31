@@ -476,6 +476,8 @@ export function updateItem(db: Db, id: string, input: ItemInput, user: string): 
       UNION ALL SELECT 1 FROM invoice_lines WHERE item_id = ? AND cost IS NOT NULL LIMIT 1`).get(id, id)) throw conflict('item_has_recipe');
   const trackExpiry = trackStock && (input.trackExpiry ?? current.trackExpiry);
   const trackBatches = trackStock && (trackExpiry || (input.trackBatches ?? current.trackBatches));
+  // 2.1: without batches no sale asks which one it takes, so a batch on hold would be sold again: released first
+  if (current.trackBatches && !trackBatches && db.prepare('SELECT 1 FROM item_batches WHERE item_id = ? AND held_at IS NOT NULL LIMIT 1').get(id)) throw conflict('batch_on_hold');
   const name = itemNames(input.name);
   // the purchase price: absent keeps what is written; null clears it; a price takes the currency sent, else the sale currency
   const purchasePrice = input.purchasePrice === undefined ? current.purchasePrice ?? null : input.purchasePrice;
@@ -607,11 +609,13 @@ export function itemMoves(db: Db, itemId: string, warehouses: WarehouseFilter = 
   getItem(db, itemId);
   const [w, wp] = whereWarehouse('m.warehouse_id', warehouses);
   const rows = db.prepare(`SELECT m.id, m.date, m.qty_milli, m.value, m.source_type, m.source_id, m.warehouse_id, w.code AS warehouse_code,
-                                  COALESCE(i.number, d.number, a.number) AS number
+                                  COALESCE(i.number, d.number, a.number, c.number, g.number) AS number
                            FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id
                            LEFT JOIN invoices i ON i.id = m.source_id
                            LEFT JOIN stock_docs d ON d.id = m.source_id
                            LEFT JOIN stock_adjustments a ON a.id = m.source_id
+                           LEFT JOIN consignment_docs c ON c.id = m.source_id
+                           LEFT JOIN gold_docs g ON g.id = m.source_id
                            WHERE m.item_id = ?${w} ORDER BY m.date, m.id`).all(itemId, ...wp) as
     { id: number; date: string; qty_milli: number; value: number; source_type: string; source_id: string | null; warehouse_id: string; warehouse_code: string; number: string | null }[];
   const running = new Map<string, number>();

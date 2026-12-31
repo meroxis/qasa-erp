@@ -1,6 +1,6 @@
 import { OfficeError, ok, q, safeId } from '../answers';
 import type { Currency, Money, Names } from '../api';
-import type { OfficeLink } from '../link';
+import type { Requests } from '../link';
 
 /**
  * The office's API for what phone app 1.1 does for the owner and the managers: the vouchers that wait (and acting on
@@ -86,6 +86,8 @@ export type DayMethod = 'cash' | 'bank' | 'card' | 'fib' | 'zaincash' | 'qi' | '
 export interface DayRegister {
   shiftId: string; number: string; register: string; openedBy: string; status: 'open' | 'closed';
   sales: Money; count: number; expected: Money; counted: Money | null; difference: Money | null;
+  /** an open shift of a cashier who closes blind (an office of 2.0 on): its sales and expected cash are left out (zeros) */
+  blind?: true;
 }
 
 /** The end-of-day close (GET /api/brief/day-close): what the office sends this phone of it. */
@@ -101,7 +103,7 @@ export interface DayClose {
   lowStock: { count: number };
 }
 
-export function ownerApi(link: OfficeLink) {
+export function ownerApi(link: Requests) {
   return {
     voucherApproval: async () => ok(await link.request<ApprovalState>('GET', '/api/voucher-approval')),
     /** what waits for approval, the drafts, or the checked entries (up to the office's 500, newest first) */

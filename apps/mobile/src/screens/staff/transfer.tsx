@@ -1,16 +1,28 @@
 import { useState } from 'react';
 import { View } from 'react-native';
+import { refused } from '../../answers';
 import { OfficeError, today, type ItemDetail } from '../../api';
+import { fromTo } from '../../direction';
 import { readQty } from '../../documents';
+import { withItem } from '../../explain';
 import { nameIn, qty } from '../../i18n';
-import { useLists } from '../../lists';
+import { useLists, type Lists } from '../../lists';
 import type { Purpose } from '../../nav';
+import { recall, remember } from '../../office-cache';
 import { space } from '../../theme';
-import { Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Skeleton, Stepper, Txt, useApp, useLook } from '../../ui';
+import { Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Skeleton, Stepper, Txt, useApp, useLook, useNotice } from '../../ui';
 import { useLoad } from '../../use-load';
-import type { BarcodeHit, OrderDetail } from '../../staff/api';
-import { addStockLine, arrivalProblem, moreThanThere, scannedQtyMilli, setStockLine, transferBody, transferProblem, type StockLine } from '../../staff/stock';
-import { confirm } from '../items';
+import { useSending } from '../../use-sending';
+import type { BarcodeHit, Destination, OrderDetail } from '../../staff/api';
+import { addStockLine, arrivalProblem, moreThanThere, scannedQtyMilli, setStockLine, stockLeftAfter, transferBody, transferProblem, type StockLine } from '../../staff/stock';
+import { confirm } from '../../confirm';
+
+/** Where a transfer may go, as read last: it can still be recorded when the link drops (office-cache.ts). */
+const DESTINATIONS = 'transfer.destinations';
+
+/** The warehouse stock leaves: the one chosen while the person may still use it, else their first. */
+const leaves = ({ transferWarehouses: { from }, warehouses }: Pick<Lists, 'transferWarehouses' | 'warehouses'>): string | null =>
+  (warehouses.some((w) => w.id === from) ? from : warehouses[0]?.id ?? null);
 
 /**
  * Moving stock between warehouses by scanning: from and to (two active warehouses), the items with their quantities,
@@ -21,15 +33,30 @@ import { confirm } from '../items';
  */
 
 export function TransferScreen() {
-  const { t, lang } = useLook();
-  const { nav, go, queueFor, explain } = useApp();
+  const { t, lang, rtl } = useLook();
+  const { api, nav, go, queueFor, explain, state } = useApp();
   const lists = useLists();
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn' | 'info'; text: string } | null>(null);
+  const { busy, sending } = useSending('transfer');
+  const [message, setMessage] = useNotice();
   const warehouses = lists.warehouses;
-  const from = lists.transferWarehouses.from ?? warehouses[0]?.id ?? null;
-  const to = lists.transferWarehouses.to ?? warehouses.find((w) => w.id !== from)?.id ?? null;
-  const name = (id: string | null) => nameIn(lang, warehouses.find((w) => w.id === id)?.name);
+  // someone limited to a branch sends from their own warehouses to any of the company's (an older office: their own only)
+  const load = useLoad<Destination[] | null>(async () => {
+    const read = await api.transferDestinations().catch((e: unknown) => {
+      const last = recall<Destination[]>(DESTINATIONS);
+      // (an older office has no such list. One that couldn't be asked is asked again when the link is back)
+      if (last || refused(e)) return last;
+      throw e;
+    });
+    if (read) remember(DESTINATIONS, read);
+    return read;
+  }, [], recall<Destination[]>(DESTINATIONS) ?? undefined);
+  const places: readonly Destination[] = load.data ?? warehouses;
+  const from = leaves(lists);
+  const chosenTo = lists.transferWarehouses.to;
+  // the one chosen, or none while it isn't among them (not read yet, or no longer theirs): never another in its place
+  const first = warehouses.find((w) => w.id !== from) ?? places.find((w) => w.id !== from);
+  const to = (chosenTo && chosenTo !== from ? [...places, ...warehouses].find((w) => w.id === chosenTo) : first)?.id ?? null;
+  const name = (id: string | null) => nameIn(lang, [...warehouses, ...places].find((w) => w.id === id)?.name);
   const setWarehouses = (f: string | null, tt: string | null) => lists.setTransferWarehouses({ from: f, to: tt });
   const problem = transferProblem({ from: from ?? '', to: to ?? '', lines: lists.transfer });
 
@@ -37,46 +64,61 @@ export function TransferScreen() {
    * Posts the draft: kept in the outbox first (with its own key), then sent. No answer: it waits there and goes by itself
    * once connected; a refusal keeps the draft at the office and says why.
    */
-  async function post(draftId: string, title: string) {
+  async function post(draftId: string, title: string, items: string[]) {
     try {
-      const { result, answer } = await queueFor('transferPost', {}, { title }, draftId);
+      const { result, answer } = await queueFor('transferPost', {}, { title, items }, draftId);
       if (result === 'queued') { setMessage({ kind: 'warn', text: t('mvPostQueued') }); return; }
       const number = (answer as { number?: unknown } | null)?.number;
       setMessage({ kind: 'ok', text: t('mvPosted', { n: typeof number === 'string' ? number : '' }) });
     } catch (e) {
-      setMessage({ kind: 'bad', text: `${t('mvDraft')} ${e instanceof OfficeError ? explain(e) : t('needsOnline')}` });
+      setMessage({ kind: 'bad', text: `${t('mvDraft')}\n${e instanceof OfficeError ? withItem(explain(e), e, items) : t('needsOnline')}` });
     }
   }
 
-  async function send() {
+  const send = () => sending(async () => {
     if (problem || !from || !to) return;
     const sure = await confirm(t('mvTitle'), t('mvConfirm', { n: lists.transfer.length, f: name(from), t: name(to) }), t('mvSend'), t('cancel'));
     if (!sure) return;
-    setBusy(true);
     setMessage(null);
+    const lines = lists.transfer;
+    const items = lines.map((l) => nameIn(lang, l.item.name));
+    const title = fromTo(name(from), name(to), rtl);
+    // refused after the next move was begun (another item scanned, another warehouse chosen): this one waits apart
+    let kept = false;
+    const apart = () => {
+      const { transfer, transferWarehouses: w } = lists.now();
+      return (kept = stockLeftAfter(transfer, lines).length > 0 || (w.from ?? from) !== from || (w.to ?? to) !== to);
+    };
     try {
-      const body = transferBody({ date: today(), from, to, notes: t('phoneNote'), lines: lists.transfer });
-      const title = `${name(from)} → ${name(to)}`;
-      const { result, answer } = await queueFor('transfer', body, { title, lines: lists.transfer.length });
-      lists.setTransfer([]);
+      const body = transferBody({ date: today(), from, to, notes: t('phoneNote'), lines });
+      const { result, answer } = await queueFor('transfer', body, { title, lines: lines.length, items }, undefined, undefined, apart);
+      lists.setTransfer((now) => stockLeftAfter(now, lines));
       const draftId = (answer as { id?: unknown } | null)?.id;
       if (result === 'queued' || typeof draftId !== 'string') {
         setMessage({ kind: 'info', text: `${t('queuedOne')} ${t('mvQueuedNote')}` });
         return;
       }
       // the draft is there: posted now, with a key of its own for this post (kept on the phone until it is done)
-      await post(draftId, title);
+      await post(draftId, title, items);
     } catch (e) {
-      setMessage({ kind: 'bad', text: explain(e) });
-    } finally {
-      setBusy(false);
+      const why = withItem(explain(e), e, items);
+      if (kept) lists.setTransfer((now) => stockLeftAfter(now, lines));
+      setMessage({ kind: 'bad', text: kept ? t('refusedApart', { w: title, r: why }) : why });
     }
-  }
+  });
 
   const back = () => nav({ type: 'back' });
-  if (warehouses.length < 2) return <Screen title={t('mvTitle')} onBack={back}><EmptyState icon="truck" title={t('mvNeedsTwo')} /></Screen>;
+  if (!from || !places.some((w) => w.id !== from)) {
+    // (the office couldn't be asked: how many there are isn't known)
+    const unread = !!load.error || (!warehouses.length && state !== 'online');
+    return (
+      <Screen title={t('mvTitle')} onBack={back} notice={message} onRefresh={load.reload} refreshing={load.refreshing}>
+        {from && load.loading ? <Skeleton rows={3} /> : <EmptyState icon="truck" title={t(unread ? 'mvTitle' : 'mvNeedsTwo')} text={unread ? t('needsOnline') : undefined} />}
+      </Screen>
+    );
+  }
   return (
-    <Screen title={t('mvTitle')} onBack={back}
+    <Screen title={t('mvTitle')} onBack={back} notice={message}
       footer={lists.transfer.length ? <Button icon="truck" label={t('mvSend')} onPress={() => void send()} busy={busy} disabled={!!problem} /> : undefined}>
       <Section title={t('mvFrom')}>
         <View accessibilityRole="radiogroup" accessibilityLabel={t('mvFrom')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
@@ -85,17 +127,15 @@ export function TransferScreen() {
       </Section>
       <Section title={t('mvTo')}>
         <View accessibilityRole="radiogroup" accessibilityLabel={t('mvTo')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
-          {warehouses.filter((w) => w.id !== from).map((w) => <Chip key={w.id} label={nameIn(lang, w.name)} on={w.id === to} onPress={() => setWarehouses(from, w.id)} />)}
+          {places.filter((w) => w.id !== from).map((w) => <Chip key={w.id} label={nameIn(lang, w.name)} on={w.id === to} onPress={() => setWarehouses(from, w.id)} />)}
         </View>
       </Section>
-      {problem === 'same_warehouse' && lists.transfer.length > 0 && <Banner kind="warn" text={t('errSameWarehouse')} />}
       {problem === 'service' && <Banner kind="warn" text={t('mvService')} />}
-      {message && <Banner kind={message.kind} text={message.text} />}
       <Button icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'transfer' })} />
       {!lists.transfer.length ? <EmptyState icon="truck" title={t('mvTitle')} text={t('mvEmpty')} /> : (
         <Section title={t('linesN', { n: lists.transfer.length })}>
           <Group>
-            {lists.transfer.map((l) => <StockLineRow key={l.item.id} line={l} onChange={(q) => lists.setTransfer(setStockLine(lists.transfer, l.item.id, q))} />)}
+            {lists.transfer.map((l) => <StockLineRow key={l.item.id} line={l} fixed={busy} onChange={(q) => lists.setTransfer(setStockLine(lists.transfer, l.item.id, q))} />)}
           </Group>
         </Section>
       )}
@@ -103,18 +143,19 @@ export function TransferScreen() {
   );
 }
 
-/** A line of stock: the item, its quantity (a stepper while it is whole) and a way to take it off. */
-export function StockLineRow({ line, onChange }: { line: StockLine; onChange(qtyMilli: number): void }) {
+/** A line of stock: the item, its quantity (a stepper while it is whole) and a way to take it off (`fixed`: neither, it is being sent). */
+export function StockLineRow({ line, fixed = false, onChange }: { line: StockLine; fixed?: boolean; onChange(qtyMilli: number): void }) {
   const { t, lang } = useLook();
-  const whole = line.qtyMilli % 1000 === 0;
+  const whole = line.qtyMilli % 1000 === 0 && !fixed;
   return (
-    <ListItem title={nameIn(lang, line.item.name)} subtitle={line.item.code} value={whole ? undefined : qty(line.qtyMilli)}
-      right={(
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-          {whole && <Stepper label={nameIn(lang, line.item.name)} value={line.qtyMilli / 1000} onChange={(v) => onChange(v * 1000)} />}
-          <IconButton icon="trash" label={`${t('remove')} ${nameIn(lang, line.item.name)}`} tone="bad" onPress={() => onChange(0)} />
-        </View>
-      )} />
+    <View style={{ paddingVertical: space.m, paddingHorizontal: space.l, gap: space.s }}>
+      <Txt v="bodyStrong">{nameIn(lang, line.item.name)}</Txt>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+        <Txt v="caption" tone="ink3" style={{ flex: 1 }}>{line.item.code}</Txt>
+        {whole ? <Stepper label={nameIn(lang, line.item.name)} value={line.qtyMilli / 1000} onChange={(v) => onChange(v * 1000)} /> : <Txt v="number">{qty(line.qtyMilli)}</Txt>}
+        {!fixed && <IconButton icon="trash" label={`${t('remove')} ${nameIn(lang, line.item.name)}`} tone="bad" onPress={() => onChange(0)} />}
+      </View>
+    </View>
   );
 }
 
@@ -153,8 +194,10 @@ export function StockItemScreen({ code, itemId, purpose }: { code: string; itemI
   const line = { id: item.id, code: item.code, name: item.name, unit: item.unit, trackStock: item.trackStock };
   let note: { kind: 'warn' | 'bad' | 'info'; text: string } | null = null;
   let blocked = qtyMilli === null;
-  if (purpose === 'transfer') {
-    const from = lists.transferWarehouses.from ?? lists.warehouses[0]?.id ?? null;
+  const from = leaves(lists);
+  const inUse = item.active !== false;
+  if (!inUse) { note = { kind: 'bad', text: t('errItemInvalid') }; blocked = true; }
+  else if (purpose === 'transfer') {
     const there = item.stock.find((s) => s.warehouseId === from);
     const already = lists.transfer.find((l) => l.item.id === item.id)?.qtyMilli ?? 0;
     if (item.trackStock === false) { note = { kind: 'bad', text: t('mvService') }; blocked = true; }
@@ -173,8 +216,8 @@ export function StockItemScreen({ code, itemId, purpose }: { code: string; itemI
     else if (lists.arrival) lists.setArrival({ ...lists.arrival, lines: addStockLine(lists.arrival.lines, line, qtyMilli) });
     next();
   };
-  const fromName = purpose === 'transfer' ? lists.warehouses.find((w) => w.id === (lists.transferWarehouses.from ?? lists.warehouses[0]?.id))?.name : undefined;
-  const inFrom = purpose === 'transfer' ? item.stock.find((s) => s.warehouseId === (lists.transferWarehouses.from ?? lists.warehouses[0]?.id))?.qtyMilli ?? 0 : 0;
+  const fromName = lists.warehouses.find((w) => w.id === from)?.name;
+  const inFrom = item.stock.find((s) => s.warehouseId === from)?.qtyMilli ?? 0;
   return (
     <Screen title={nameIn(lang, item.name)} subtitle={[item.code, item.barcode].filter(Boolean).join(' · ')} onBack={back}
       footer={(

@@ -12,6 +12,8 @@ import { ChequesHomeNote } from '../industry/ChequesAhead.tsx';
 import { ReorderHomeNote } from '../industry/ReorderList.tsx';
 import { RenewalBanner } from '../industry/RenewalBanner.tsx';
 import { TrialEndBanner } from '../industry/TrialEndBanner.tsx';
+import { PreviousServerHomeNotice } from '../industry/PreviousServerNotice.tsx';
+import { WebhookNotice } from '../industry/WebhookNotice.tsx';
 import type { I18n, Key } from '../i18n.ts';
 import { QuickVoucherButton } from '../industry/QuickVoucher.tsx';
 import { mayQuickVoucher } from '../industry/quick-voucher.ts';
@@ -35,6 +37,8 @@ export function Home({ viewer, user, favourites }: { viewer: NavViewer; user: st
   const month = todayIso().slice(0, 7);
   const sales = useLoad(() => api.invoices({ kind: 'sale', status: 'posted', from: `${month}-01` }), [month]);
   const salesTotal = (sales.data ?? []).reduce((s, v) => s + v.baseTotal, 0);
+  // someone who closes blind is sent no sales figures: a dash and why, never zero
+  const blindSales = { label: t('salesThisMonth'), value: '—', link: 'sales', icon: 'trend', tone: pageTone('invoices'), sub: t('dc_blindSales') };
   const parties = useLoad(() => api.parties(), []);
   const owed = (type: 'customer' | 'supplier') => (parties.data ?? []).filter((p) => p.type === type).reduce((sum, p) => sum + p.balance, 0);
   // the same in each currency's real money (each party's lines as on the customers' list, an advance taken off), so a
@@ -59,7 +63,7 @@ export function Home({ viewer, user, favourites }: { viewer: NavViewer; user: st
   const d = dash.data;
   // (the dashboard's figures are as of the server's day, d.date: their ≈ at that day's rate, not the browser's today)
   const tiles = (d ? [
-    { label: t('salesThisMonth'), value: <Amount value={d.salesMonth} date={d.date} />, link: 'sales', icon: 'trend', tone: pageTone('invoices'), sub: trendText(i18n, d.salesMonth, d.salesLastMonth) },
+    d.blind ? blindSales : { label: t('salesThisMonth'), value: <Amount value={d.salesMonth} date={d.date} />, link: 'sales', icon: 'trend', tone: pageTone('invoices'), sub: trendText(i18n, d.salesMonth, d.salesLastMonth) },
     // (the safes and banks hold real dollars too: shown as they are, and the whole in the other currency)
     ...(d.cash ? [{ label: t('cashAndBanks'), value: <Amount value={d.cash.total} date={d.date} />, icon: 'wallet', tone: pageTone('bk_title'), link: 'brief' }] : []),
     ...(d.profitMonth ? [{ label: t('br_profitMonth'), value: <Amount value={d.profitMonth.profit} date={d.date} />, icon: 'chart', tone: pageTone('finalAccounts'), ...(books ? { link: 'final-accounts' } : {}), loss: d.profitMonth.profit < 0 }] : []),
@@ -69,7 +73,7 @@ export function Home({ viewer, user, favourites }: { viewer: NavViewer; user: st
     ...(suppliers ? [{ label: t('payables'), value: <OwedTotal owed={d.payablesOwed} book={d.payables} date={d.date} />, link: journal ? 'reports-more/supplier-aging' : 'suppliers', icon: 'truck', tone: pageTone('suppliers') }] : [])
   ] : [
     ...(journal ? [{ label: t('cashAndBanks'), value: <Amount value={cash} />, icon: 'wallet', tone: pageTone('bk_title') }] : []),
-    { label: t('salesThisMonth'), value: <Amount value={salesTotal} />, link: 'sales', icon: 'trend', tone: pageTone('invoices') },
+    (sales.data ?? []).some((v) => v.blind) ? blindSales : { label: t('salesThisMonth'), value: <Amount value={salesTotal} />, link: 'sales', icon: 'trend', tone: pageTone('invoices') },
     { label: t('receivables'), value: <OwedTotal owed={owedMoney('customer')} book={owed('customer')} />, link: 'customers', icon: 'contact', tone: pageTone('customers') },
     ...(suppliers ? [{ label: t('payables'), value: <OwedTotal owed={owedMoney('supplier')} book={owed('supplier')} />, link: 'suppliers', icon: 'truck', tone: pageTone('suppliers') }] : [])
   ]) as { label: string; value: ReactNode; link?: string; icon: string; tone: Tone; sub?: string; loss?: boolean }[];
@@ -91,6 +95,8 @@ export function Home({ viewer, user, favourites }: { viewer: NavViewer; user: st
           <a href={href('plans')}>{t('planLicense')}</a>
         </div>
       )}
+      <PreviousServerHomeNotice admin={viewer.admin} />
+      <WebhookNotice admin={viewer.admin} />
       <RenewalBanner admin={viewer.admin} />
       <TrialEndBanner admin={viewer.admin} />
       {plan?.nudge && (
@@ -146,7 +152,7 @@ export function Home({ viewer, user, favourites }: { viewer: NavViewer; user: st
       <DualRateHint date={d?.date} />
       <FirstSteps viewer={viewer} />
       <Launcher viewer={viewer} user={user} favourites={favourites} />
-      {d && <SalesChart d={d} />}
+      {d && !d.blind && <SalesChart d={d} />}
       {journal && <div className="card flow">
         <div className="flow-title">
           <h2>{t('voucherFlow')}</h2>

@@ -11,6 +11,7 @@ import { assertValid, insertEntry, nextNumber, reverseEntryInternal } from './jo
 import { addStockMove, stockOf } from './items.ts';
 import { isPeriodLocked, readSetting } from './settings.ts';
 import { resolveLines } from './item-units.ts';
+import { inWarehousesSql } from './branches.ts';
 import {
   addTaken, allocateOut, assertReversible, batchColumns, batchTracking, cancelBatchMoves, inboundBatch, lineBatchErrors, writeBatchMoves,
   type BatchError, type BatchMove
@@ -159,11 +160,16 @@ export function getStockDoc(db: Db, id: string): StockDocView {
   };
 }
 
-export function listStockDocs(db: Db, f: { kind?: StockDocKind | undefined; status?: StockDocStatus | undefined } = {}): StockDocSummary[] {
+/** `warehouses`: a user limited to branches gets the documents of theirs, and the transfers sent to them. */
+export function listStockDocs(db: Db, f: { kind?: StockDocKind | undefined; status?: StockDocStatus | undefined; warehouses?: readonly string[] | null | undefined } = {}): StockDocSummary[] {
   const where: string[] = [];
   const params: string[] = [];
   if (f.kind) { where.push('d.kind = ?'); params.push(f.kind); }
   if (f.status) { where.push('d.status = ?'); params.push(f.status); }
+  if (f.warehouses) {
+    where.push(`(${inWarehousesSql('d.warehouse_id', f.warehouses)} OR ${inWarehousesSql('d.to_warehouse_id', f.warehouses)})`);
+    params.push(...f.warehouses, ...f.warehouses);
+  }
   return (db.prepare(`${SELECT_DOC} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY d.date DESC, d.created_at DESC LIMIT 500`).all(...params) as unknown as DocRow[])
     .map(toSummary);
 }
@@ -329,9 +335,12 @@ export function postStockDoc(db: Db, id: string, user: string, actor?: Pick<Acto
     // batch items move with their batches: the same batch leaves one warehouse and arrives in the other
     const taken = new Map<string, number>();
     const batchErrors: BatchError[] = [];
+    // 2.1: what goes into a rep's van is on its way to be sold, so a batch on hold is not loaded; any other warehouse
+    // may take it (a place kept for such goods), and it stays on hold there
+    const held = db.prepare('SELECT 1 FROM ws_reps WHERE warehouse_id = ?').get(view.toWarehouseId!) ? 'refuse' as const : undefined;
     for (const l of view.lines) {
       if (!batchTracking(db, l.itemId).batches) continue;
-      const r = allocateOut(db, { itemId: l.itemId, warehouseId: view.warehouseId, qtyMilli: l.qtyMilli, date: view.date, line: l.lineNo, purpose: 'other', pinned: l.batchId }, taken);
+      const r = allocateOut(db, { itemId: l.itemId, warehouseId: view.warehouseId, qtyMilli: l.qtyMilli, date: view.date, line: l.lineNo, purpose: 'other', pinned: l.batchId, held }, taken);
       if ('code' in r) { batchErrors.push(r); continue; }
       addTaken(taken, r.picks);
       for (const p of r.picks) {

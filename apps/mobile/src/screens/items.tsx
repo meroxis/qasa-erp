@@ -1,19 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Image, View } from 'react-native';
+import { Image, Keyboard, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { exactMatch, type Currency, type Item, type ItemDetail, type PartHit } from '../api';
-import { addCount, addLine, countListBody, countSessionBody, readAmount, readQty } from '../documents';
+import { exactMatch, OfficeError, type CountSession, type Currency, type Item, type ItemDetail, type PartHit } from '../api';
+import { addCount, addLine, countListBody, countSessionBody, leftAfter, readAmount, readQty } from '../documents';
+import { withItem } from '../explain';
 import { lookupBarcodeFor, namesFor, photoAfterLookup, SOURCE_NAMES, type ChosenPhoto, type ItemLookup } from '../item-lookup';
 import { money, nameIn, qty as qtyText } from '../i18n';
 import { useLists } from '../lists';
 import type { Purpose } from '../nav';
+import { recall, remember } from '../office-cache';
+import { deleteTemporary } from '../staff/files';
 import { radius, space } from '../theme';
 import {
-  Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook
+  Banner, Button, Card, Chip, EmptyState, ErrorState, Field, Group, IconButton, ListItem, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook, useNotice, useShown
 } from '../ui';
-import { useLoad } from '../use-load';
+import { useBackOnline, useLoad } from '../use-load';
+import { useSending } from '../use-sending';
+import { uuidV4 } from '../uuid';
 import { Scanner } from './scanner';
 import { StockItemScreen } from './staff/transfer';
 
@@ -26,9 +31,10 @@ export function ItemsScreen() {
   const [results, setResults] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const again = useBackOnline(!!error);
   useEffect(() => {
     const q = text.trim();
-    if (q.length < 2) return;
+    if (q.length < 2) { setError(null); return; }
     let live = true;
     const timer = setTimeout(() => {
       setBusy(true);
@@ -36,7 +42,7 @@ export function ItemsScreen() {
         .finally(() => { if (live) setBusy(false); });
     }, 300);
     return () => { live = false; clearTimeout(timer); };
-  }, [text, api, explain]);
+  }, [text, api, explain, again]);
 
   return (
     <Screen title={t('items')} large right={<IconButton icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'look' })} tone="accentText" />}>
@@ -154,11 +160,13 @@ function LookItemScreen({ code, itemId, purpose }: { code: string; itemId?: stri
         {part?.shelf ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Txt tone="ink2">{t('shelf')}</Txt><Txt v="bodyStrong">{part.shelf}</Txt></View> : null}
       </Card>
       <Section title={`${t('stock')} · ${qtyText(onHand)}`}>
-        <Group>
-          {item.stock.map((w) => (
-            <ListItem key={w.warehouseId} title={nameIn(lang, w.warehouseName)} subtitle={w.warehouseCode} value={qtyText(w.qtyMilli)} valueTone={w.qtyMilli > 0 ? 'ink' : 'bad'} />
-          ))}
-        </Group>
+        {item.stock.length > 0 && (
+          <Group>
+            {item.stock.map((w) => (
+              <ListItem key={w.warehouseId} title={nameIn(lang, w.warehouseName)} subtitle={w.warehouseCode} value={qtyText(w.qtyMilli)} valueTone={w.qtyMilli > 0 ? 'ink' : 'bad'} />
+            ))}
+          </Group>
+        )}
       </Section>
       {purpose === 'look' && <Button kind="secondary" icon="scan" label={t('scanNext')} onPress={() => nav({ type: 'replace', route: { name: 'scan', purpose: 'look' } })} />}
       {purpose === 'cart' && <Button kind="ghost" label={t('cart')} onPress={() => go({ name: 'cart' })} />}
@@ -184,8 +192,11 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
   const looksUp = can('itemLookup');
   const [lookup, setLookup] = useState<ItemLookup | 'looking' | null>(looksUp ? 'looking' : null);
   const [shooting, setShooting] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, sending } = useSending();
+  const [message, setMessage] = useNotice();
+  const shown = useShown();
+  // the item being saved, with its key: saved again after a lost answer, or for its picture, it stays one item
+  const made = useRef<{ what: string; key: string; id: string | null } | null>(null);
   const minor = readAmount(price, currency);
 
   useEffect(() => {
@@ -200,12 +211,21 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
     return () => { live = false; };
   }, [api, barcode, looksUp]);
 
-  /** A picture made small enough for the office (≤ 800 px, JPEG): the same size the desktop app keeps. */
+  /**
+   * A picture made small enough for the office (≤ 800 px, JPEG): the same size the desktop app keeps. It is drawn anew,
+   * so nothing the camera wrote into the original (the place it was taken) is in what the office gets; the original and
+   * the small file are deleted from this app's cache at once, and the form keeps the small one in memory.
+   */
   async function keepSmall(uri: string, width?: number) {
-    const picture = ImageManipulator.manipulate(uri);
-    const ref = await (width !== undefined && width > 0 && width <= 800 ? picture : picture.resize({ width: 800 })).renderAsync();
-    const saved = await ref.saveAsync({ compress: 0.7, format: SaveFormat.JPEG, base64: true });
-    if (saved.base64) setPhoto({ from: 'own', uri: saved.uri, base64: saved.base64 });
+    try {
+      const picture = ImageManipulator.manipulate(uri);
+      const ref = await (width !== undefined && width > 0 && width <= 800 ? picture : picture.resize({ width: 800 })).renderAsync();
+      const saved = await ref.saveAsync({ compress: 0.7, format: SaveFormat.JPEG, base64: true });
+      deleteTemporary(saved.uri);
+      if (saved.base64) setPhoto({ from: 'own', uri: `data:image/jpeg;base64,${saved.base64}`, base64: saved.base64 });
+    } finally {
+      deleteTemporary(uri);
+    }
   }
 
   async function shoot() {
@@ -222,42 +242,46 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
       const asset = picked.canceled ? null : picked.assets[0];
       if (asset) await keepSmall(asset.uri, asset.width);
     } catch (e) {
-      setError(explain(e));
+      setMessage({ kind: 'bad', text: explain(e) });
     }
   }
 
-  async function save() {
+  const save = () => sending(async () => {
     if (!name.trim() || minor === null) return;
-    setBusy(true);
-    setError(null);
+    setMessage(null);
     try {
       const names = { ar: '', en: '', ku: '', [lang]: name.trim().slice(0, 200) } as { ar: string; en: string; ku: string };
-      const item = await api.createItem({ name: names, barcode: barcode.slice(0, 64), unit, salePrice: minor, saleCurrency: currency });
+      const input = { name: names, barcode: barcode.slice(0, 64), unit, salePrice: minor, saleCurrency: currency };
+      const what = JSON.stringify(input);
+      if (made.current?.what !== what) made.current = { what, key: uuidV4(), id: null };
+      const item = made.current;
+      item.id ??= (await api.createItem(input, item.key)).id;
       // a picture the office's lookup found is saved with its barcode: the office keeps where it came from, for the credit
       if (photo) await api.setImage(item.id, photo.base64, lookupBarcodeFor(photo, barcode));
       toast(t('saved'), 'ok');
-      nav({ type: 'replace', route: { name: 'item', code: barcode, itemId: item.id, purpose: 'look' } });
+      // (left while it was on its way: whoever left is somewhere else by now)
+      if (shown.current) nav({ type: 'replace', route: { name: 'item', code: barcode, itemId: item.id, purpose: 'look' } });
     } catch (e) {
-      setError(explain(e));
-    } finally {
-      setBusy(false);
+      setMessage({ kind: 'bad', text: explain(e) });
     }
-  }
+  });
 
   const found = lookup !== null && lookup !== 'looking' && lookup.found ? lookup : null;
-  if (shooting) {
-    return (
-      <View style={{ flex: 1, backgroundColor: '#000' }}>
+  // over the form, which stays as it was left: scrolled to the photo, the keyboard closed
+  const cameraOn = () => { Keyboard.dismiss(); setShooting(true); };
+  const viewfinder = (
+      <View style={{ position: 'absolute', top: 0, bottom: 0, start: 0, end: 0, backgroundColor: '#000' }}>
         <CameraView ref={camera} style={{ flex: 1 }} facing="back" />
         <View style={{ position: 'absolute', start: 0, end: 0, bottom: 0, padding: space.l, paddingBottom: space.xxl, gap: space.m }}>
           <Button icon="camera" label={t('takePhoto')} onPress={() => void shoot()} />
           <Button kind="secondary" label={t('cancel')} onPress={() => setShooting(false)} />
         </View>
       </View>
-    );
-  }
+  );
   return (
-    <Screen title={t('addItem')} onBack={() => nav({ type: 'back' })}
+    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1 }} importantForAccessibility={shooting ? 'no-hide-descendants' : 'auto'}>
+    <Screen title={t('addItem')} onBack={() => nav({ type: 'back' })} notice={message}
       footer={<Button icon="check" label={t('save')} onPress={() => void save()} busy={busy} disabled={!name.trim() || minor === null} />}>
       <Field label={t('barcode')} value={barcode} editable={false} />
       <Field label={t('name')} value={name} onChangeText={setName} autoFocus maxLength={200} />
@@ -288,25 +312,45 @@ export function NewItemScreen({ barcode }: { barcode: string }) {
         </View>
       )}
       <Button kind="secondary" icon="camera" label={photo?.from === 'own' ? t('retake') : t('takePhoto')}
-        onPress={() => { if (!permission?.granted) void requestPermission().then((r) => r.granted && setShooting(true)); else setShooting(true); }} />
+        onPress={() => { if (!permission?.granted) void requestPermission().then((r) => { if (r.granted) cameraOn(); }); else cameraOn(); }} />
       <Button kind="secondary" label={t('chooseFromGallery')} onPress={() => void choose()} />
       {photo && <Button kind="secondary" label={t('removePhoto')} onPress={() => setPhoto(null)} />}
-      {error && <Banner kind="bad" text={error} />}
     </Screen>
+    </View>
+    {shooting && viewfinder}
+    </View>
   );
 }
 
 // ——— stock count: into the warehouse's open count on the PC, or a list for the admin ———
 
+/** A warehouse's open count as read last (null: none was open): what is counted while the link is down still goes into it. */
+const openCountOf = (warehouseId: string) => `count.open.${warehouseId}`;
+/** `asked` false: not known (never read, and the office can't be reached). */
+interface OpenCount { warehouseId: string | null; session: CountSession | null; asked: boolean }
+
 export function CountScreen() {
   const { t, lang } = useLook();
-  const { api, nav, go, queue, explain, can } = useApp();
+  const { api, nav, go, queueFor, explain, can, state } = useApp();
   const lists = useLists();
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ kind: 'ok' | 'bad'; text: string } | null>(null);
+  const { busy, sending } = useSending('count');
+  const [message, setMessage] = useNotice();
   const warehouseId = lists.warehouseId;
-  const open = useLoad(async () => (warehouseId && can('countSession') ? api.openCount(warehouseId).catch(() => null) : null), [warehouseId]);
-  const session = open.data ?? null;
+  const open = useLoad(async (): Promise<OpenCount> => {
+    const none: OpenCount = { warehouseId, session: null, asked: true };
+    if (!warehouseId || !can('countSession')) return none;
+    try {
+      const read = { ...none, session: await api.openCount(warehouseId) };
+      remember(openCountOf(warehouseId), read);
+      return read;
+    } catch (e) {
+      // (the office's refusal: none for this phone)
+      return e instanceof OfficeError ? none : recall<OpenCount>(openCountOf(warehouseId)) ?? { ...none, asked: false };
+    }
+  }, [warehouseId, state === 'online']);
+  // another warehouse was just chosen: the last one's open count is never the one to send into
+  const count = open.data?.warehouseId === warehouseId ? open.data : null;
+  const session = count?.session ?? null;
   const warehouse = lists.warehouses.find((w) => w.id === warehouseId);
   // an office that offers it: what is sent adds to the open count (a shelf at a time, several phones)
   const adds = !!session && can('countAdd');
@@ -315,29 +359,34 @@ export function CountScreen() {
   const soFar = new Map((session?.lines ?? []).filter((l) => !again.has(l.itemId)).map((l) => [l.itemId, l.countedMilli]));
   const againNames = useLoad(async () => (await Promise.all([...again].slice(0, 20).map((id) => api.item(id).then((i) => nameIn(lang, i.name), () => '')))).filter(Boolean), [[...again].join()]);
 
-  async function send() {
-    if (!lists.count.length) return;
-    setBusy(true);
+  const send = () => sending(async () => {
+    const lines = lists.count;
+    if (!lines.length) return;
     setMessage(null);
+    const items = lines.map((l) => nameIn(lang, l.item.name));
     try {
-      const summary = { title: warehouse ? nameIn(lang, warehouse.name) : t('count'), lines: lists.count.length };
-      const result = session
-        ? await queue('countSession', countSessionBody(lists.count, adds, again), summary, session.id)
-        : await queue('count', countListBody(warehouseId, lists.count, (i) => nameIn(lang, i.name)), summary);
-      lists.setCount([]);
-      setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : session ? t('countSessionSent') : t('countSent') });
+      const summary = { title: warehouse ? nameIn(lang, warehouse.name) : t('count'), lines: lines.length, items };
+      const list = countListBody(warehouseId, lines, (i) => nameIn(lang, i.name));
+      // (the open count may be finished on the PC before this gets there: it goes as a list then, never nowhere)
+      const { result, answer } = session
+        ? await queueFor('countSession', { ...countSessionBody(lines, adds, again), list }, summary, session.id)
+        : await queueFor('count', list, summary);
+      const asList = (answer as { asList?: unknown } | null)?.asList === true;
+      lists.setCount((now) => leftAfter(now, lines));
+      // not known whether a count is open: said, so whoever finishes one on the PC looks for this list
+      if (result === 'queued' && !count?.asked) setMessage({ kind: 'warn', text: `${t('queuedOne')} ${t('countAsList')}` });
+      else if (asList) setMessage({ kind: 'warn', text: t('countOverList') });
+      else setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : session ? t('countSessionSent') : t('countSent') });
       // what the count has now, for "counted so far"
       if (session && result !== 'queued') open.reload();
     } catch (e) {
-      setMessage({ kind: 'bad', text: explain(e) });
-    } finally {
-      setBusy(false);
+      setMessage({ kind: 'bad', text: withItem(explain(e), e, items) });
     }
-  }
+  });
 
   return (
-    <Screen title={t('count')} onBack={() => nav({ type: 'back' })}
-      footer={lists.count.length ? <Button icon="send" label={t('sendCount')} onPress={() => void send()} busy={busy} /> : undefined}>
+    <Screen title={t('count')} onBack={() => nav({ type: 'back' })} notice={message}
+      footer={lists.count.length ? <Button icon="send" label={t('sendCount')} onPress={() => void send()} busy={busy} disabled={!count} /> : undefined}>
       {lists.warehouses.length > 1 && (
         <View accessibilityRole="radiogroup" accessibilityLabel={t('warehouse')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
           {lists.warehouses.map((w) => <Chip key={w.id} label={nameIn(lang, w.name)} on={w.id === warehouseId} onPress={() => lists.setWarehouseId(w.id)} />)}
@@ -345,7 +394,6 @@ export function CountScreen() {
       )}
       {session && <Banner kind="info" icon="clipboard" text={t(adds ? 'openCountAddNote' : 'openCountNote')} />}
       {again.size > 0 && <Banner kind="warn" text={t('countAgainN', { c: (againNames.data ?? []).join(lang === 'en' ? ', ' : '، ') || String(again.size) })} />}
-      {message && <Banner kind={message.kind} text={message.text} />}
       <Button icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'count' })} />
       {!lists.count.length ? <EmptyState icon="clipboard" title={t('count')} text={t('countEmpty')} /> : (
         <Section title={t('linesN', { n: lists.count.length })}>
@@ -354,16 +402,11 @@ export function CountScreen() {
               <ListItem key={l.item.id} title={nameIn(lang, l.item.name)}
                 subtitle={again.has(l.item.id) ? `${l.item.code} · ${t('countAgain')}` : soFar.has(l.item.id) ? `${l.item.code} · ${t('countedSoFar', { n: qtyText(soFar.get(l.item.id)!) })}` : l.item.code}
                 value={qtyText(Math.round(l.qty * 1000))}
-                right={<IconButton icon="trash" label={`${t('remove')} ${nameIn(lang, l.item.name)}`} tone="bad" onPress={() => lists.setCount(lists.count.filter((x) => x !== l))} />} />
+                right={busy ? undefined : <IconButton icon="trash" label={`${t('remove')} ${nameIn(lang, l.item.name)}`} tone="bad" onPress={() => lists.setCount(lists.count.filter((x) => x !== l))} />} />
             ))}
           </Group>
         </Section>
       )}
     </Screen>
   );
-}
-
-/** Asks before something that can't be undone; resolves true on yes. */
-export function confirm(title: string, text: string, yes: string, no: string): Promise<boolean> {
-  return new Promise((resolve) => Alert.alert(title, text, [{ text: no, style: 'cancel', onPress: () => resolve(false) }, { text: yes, style: 'destructive', onPress: () => resolve(true) }], { cancelable: true, onDismiss: () => resolve(false) }));
 }

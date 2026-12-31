@@ -34,7 +34,7 @@ describe('a count a shelf at a time', () => {
     expect(countSessionBody(lines, false, new Set(['a']))).toEqual({ counts: [{ itemId: 'a', countedMilli: 12_500 }] });
     const screen = readFileSync(join(root, 'src/screens/items.tsx'), 'utf8');
     expect(screen).toContain("const adds = !!session && can('countAdd');");
-    expect(screen).toContain('countSessionBody(lists.count, adds, again)');
+    expect(screen).toContain('countSessionBody(lines, adds, again)');
   });
 
   it('who has it: whoever counts into the open count, with an office that offers it', () => {

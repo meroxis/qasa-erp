@@ -21,8 +21,8 @@ only the letters used).
 ## Components (runtime, JavaScript)
 
 All under the MIT licence: @noble/ciphers, @noble/curves and @noble/hashes 2.4.0; expo 58.0.23 with expo-asset,
-expo-camera, expo-crypto, expo-file-system, expo-font, expo-haptics, expo-image-manipulator, expo-local-authentication,
-expo-localization, expo-print, expo-secure-store, expo-sharing and expo-status-bar (SDK 58); react 19.3.0;
+expo-camera, expo-crypto, expo-file-system, expo-font, expo-haptics, expo-image-manipulator, expo-image-picker (1.3),
+expo-local-authentication, expo-localization, expo-print, expo-secure-store, expo-sharing and expo-status-bar (SDK 58); react 19.3.0;
 react-native 0.88.1; react-native-safe-area-context 5.11.1; react-native-svg 15.16.0. (1.1: expo-print 58.0.9 makes the
 PDF of an invoice or a statement on the phone, expo-sharing 58.0.23 hands it to Android's share sheet; expo-asset
 58.0.20, which Expo already ships with expo-font, reads the bundled fonts for those PDFs. All three: MIT, copyright
@@ -30,26 +30,22 @@ PDF of an invoice or a statement on the phone, expo-sharing 58.0.23 hands it to 
 
 ## Components (runtime, native: in the Android APK)
 
-(1.2.0, not built yet, adds `expo-image-picker` ~58.0.10 — MIT, copyright 650 Industries, Inc. (Expo) — for choosing
-an item's picture from the gallery; add its native libraries to the table below from the release build's dependency
-tree when the APK exists. Pictures and names a new item gets by its barcode come through the office from Open Food
-Facts and its sister projects: data under the Open Database License, pictures under Creative Commons
-Attribution-ShareAlike; nothing of them ships with the app.)
-
-What the APK holds besides the app's own code, as of 1.1.0 (the same libraries as 1.0.2: 1.1 adds only Expo's print
-and sharing modules, compiled into the app's code, and sharing's file provider in the manifest, not exported; no new
-permission). Taken from the release build's dependency tree
-(`./gradlew :app:dependencies --configuration releaseRuntimeClasspath` after `npx expo prebuild`) and checked against
-the APK itself (its `META-INF/*.version` files, the `*.properties` files the Google libraries leave at its root, its
-`assets/` and `lib/`). Licences are as each library's own POM, licence file or project says; "POM" or a file name
-below says where.
+What the APK holds besides the app's own code, as of 1.3.0. Since 1.1.0 it has Expo's image picker (for choosing an item's
+picture from the gallery) and the image cropper that comes with it, with their AndroidX view binding; the native
+libraries, the models and the permissions are the same. (1.2.0 was never built.) Taken from the release build's
+dependency tree (`./gradlew :app:dependencies --configuration releaseRuntimeClasspath` after `npx expo prebuild`) and
+checked against the APK itself (its `META-INF/*.version` files, the `*.properties` files the Google libraries leave at its
+root, its `assets/` and `lib/`). Licences are as each library's own POM, licence file or project says; "POM" or a file
+name below says where. Pictures and names a new item gets by its barcode come through the office from Open Food Facts and
+its sister projects: data under the Open Database License, pictures under Creative Commons Attribution-ShareAlike;
+nothing of them ships with the app.
 
 | Component | Version | Licence | Where it shows |
 | --- | --- | --- | --- |
 | **Google ML Kit barcode scanning**, bundled (runs on the phone; the models above and `lib/*/libbarhopper_v3.so`): barcode-scanning, barcode-scanning-common, common, vision-common, vision-interfaces | 17.3.0, 17.0.0, 18.11.0, 17.3.0, 16.3.0 | ML Kit Terms (developers.google.com/ml-kit/terms). Each library's `third_party_licenses.txt` names the open-source parts built into it (Abseil, TensorFlow Lite, XNNPACK, Protocol Buffers, Eigen, RE2, zlib, Zstandard and others) | `barcode-scanning.properties`, `common.properties`, `vision-common.properties`, `vision-interfaces.properties`, `barcode-scanning-common.properties` |
 | **Google Play services** client parts ML Kit needs: play-services-base, play-services-basement, play-services-tasks, play-services-mlkit-barcode-scanning; and com.google.android.odml:image | 18.5.0, 18.10.0, 18.2.1, 18.3.1; 1.0.0-beta1 | Android Software Development Kit License (developer.android.com/studio/terms); each with its own `third_party_licenses.txt` | `play-services-*.properties`, `image.properties` |
 | Google data transport API and runtime; Firebase components and encoders (asked for by ML Kit; with no backend in the app they send nothing, see below) | transport-api 2.2.1, transport-runtime 2.2.6; firebase-components 16.1.0, firebase-encoders 16.1.0, firebase-encoders-json 17.1.0, firebase-annotations 16.0.0 | Apache-2.0 (firebase-android-sdk) | `transport-*.properties`, `firebase-*.properties` |
-| AndroidX: activity, annotation, appcompat, arch core, autofill, biometric, collection, concurrent, core, cursoradapter, customview, documentfile, drawerlayout, emoji2, exifinterface, fragment, interpolator, lifecycle, loader, media3 (common, container, muxer: CameraX video), profileinstaller, resourceinspection, savedstate, startup, swiperefreshlayout, tracing, vectordrawable, versionedparcelable, viewpager, window | as in `META-INF` | Apache-2.0 | `META-INF/androidx.*.version` |
+| AndroidX: activity, annotation, appcompat, arch core, autofill, biometric, collection, concurrent, core, cursoradapter, customview, documentfile, drawerlayout, emoji2, exifinterface, fragment, interpolator, lifecycle, loader, media3 (common, container, muxer: CameraX video), profileinstaller, resourceinspection, savedstate, startup, swiperefreshlayout, tracing, vectordrawable, versionedparcelable, view binding (1.3), viewpager, window | as in `META-INF` | Apache-2.0 | `META-INF/androidx.*.version` |
 | CameraX: camera-core, camera-camera2, camera-camera2-pipe, camera-lifecycle, camera-video, camera-view, camera-extensions, camera-mlkit-vision, viewfinder-core, featurecombinationquery | 1.6.0 | Apache-2.0 | `META-INF/androidx.camera_*.version` |
 | Kotlin standard library and reflection, kotlinx.coroutines, atomicfu; JetBrains annotations | 2.2.x; 1.10.2; 0.28.0; 23.0.0 | Apache-2.0 | `META-INF/*.kotlin_module`, `META-INF/kotlinx_coroutines_*.version` |
 | OkHttp (with okhttp-urlconnection), Okio | 4.9.2; 3.16.0 | Apache-2.0; the Public Suffix List inside OkHttp (`okhttp3/internal/publicsuffix/publicsuffixes.gz`) is under MPL-2.0, as its `NOTICE` says | `okhttp3/internal/publicsuffix/NOTICE` |
@@ -58,7 +54,8 @@ below says where.
 | Apache Commons Codec, Apache Commons IO | 1.10; 1.4 | Apache-2.0 | their jars' `META-INF/LICENSE.txt` and `NOTICE.txt` |
 | SoLoader, fbjni (Meta) | 0.12.1; 0.7.0 | Apache-2.0 | fbjni POM: Apache-2 |
 | React Native (react-android), Hermes, Yoga annotations, Fresco (image pipeline, Vito, animated GIF and WebP), Infer annotations (Meta) | 0.88.1; as React Native 0.88.1; 1.19.0; 3.7.0; 0.18.0 | MIT | react-android, hermes-android and fresco POMs: MIT |
-| Expo modules: modules core, asset, camera, crypto, file-system, font, haptics, image-loader, image-manipulator, keep-awake, local-authentication, localization, print (1.1), secure-store, sharing (1.1, with its FileProvider for the PDF shared from the app's cache), status-bar; expo-modules-v2-react, kolibri, pika | SDK 58 | MIT | kolibri, pika and expo-modules-v2-react POMs: MIT |
+| Expo modules: modules core, asset, camera, crypto, file-system, font, haptics, image-loader, image-manipulator, image-picker (1.3), keep-awake, local-authentication, localization, print (1.1), secure-store, sharing (1.1, with its FileProvider for the PDF shared from the app's cache), status-bar; expo-modules-v2-react, kolibri, pika | SDK 58 | MIT | kolibri, pika and expo-modules-v2-react POMs: MIT |
+| Android Image Cropper (com.vanniktech:android-image-cropper; 1.3, comes with the image picker) | 4.7.0 | Apache-2.0 | its POM: Apache-2 |
 | Glide (with gifdecoder, disklrucache; used by Expo's image loader) | 5.0.5 | BSD-2-Clause, with parts under Apache-2.0 (disklrucache) and MIT (gifdecoder) | the dependency tree; the project's licence file |
 | Bolts Tasks | 1.4.0 | BSD | the dependency tree; the project's licence file |
 | Brotli decoder | 0.1.2 | MIT | the dependency tree; the project's licence file |

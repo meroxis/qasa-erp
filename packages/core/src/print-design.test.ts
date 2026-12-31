@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkPrintDesign, DEFAULT_PRINT_DESIGN, DEFAULT_RECEIPT_DESIGN, designFor, LATER_PRINT_FIELDS, PRINT_FIELDS, printFieldApplies, readPrintDesignFile, type PrintDesign } from './print-design.ts';
+import { checkPrintDesign, DEFAULT_PRINT_DESIGN, DEFAULT_RECEIPT_DESIGN, designFor, LATER_PRINT_FIELDS, MEDICINE_PRINT_DESIGN, PRINT_FIELDS, printFieldApplies, readPrintDesignFile, type PrintDesign } from './print-design.ts';
 
 const design = (over: Record<string, unknown> = {}) => ({ ...structuredClone(DEFAULT_PRINT_DESIGN), ...over });
 const problems = (input: unknown) => {
@@ -56,6 +56,19 @@ describe('which design a paper prints with', () => {
     expect(designFor(null, 'sale')).toBe(DEFAULT_PRINT_DESIGN);
     expect(designFor({}, 'voucher')).toBe(DEFAULT_PRINT_DESIGN);
     expect(designFor({}, 'pos')).toBe(DEFAULT_RECEIPT_DESIGN);
+  });
+
+  it('starts a medicine warehouse with batches on its papers, and changes no saved design and no receipt', () => {
+    const business = ['medicineWarehouse', 'pharmacy'];
+    expect(designFor(null, 'sale', business)).toBe(MEDICINE_PRINT_DESIGN);
+    expect(MEDICINE_PRINT_DESIGN).toEqual({ ...DEFAULT_PRINT_DESIGN, show: { ...DEFAULT_PRINT_DESIGN.show, batch: true } });
+    expect(designFor({ sale }, 'purchase', business)).toBe(sale);
+    expect(designFor(null, 'pos', business)).toBe(DEFAULT_RECEIPT_DESIGN);
+    expect(designFor(null, 'sale', ['pharmacy'])).toBe(DEFAULT_PRINT_DESIGN);
+    expect(DEFAULT_PRINT_DESIGN.show.batch).toBe(false);
+    expect(DEFAULT_RECEIPT_DESIGN.show.batch).toBe(false);
+    expect(printFieldApplies('batch', 'quote', 'classic')).toBe(false);
+    expect(printFieldApplies('batch', 'purchase', 'ledger')).toBe(true);
   });
 
   it('prints every kind like the sale invoice unless it has its own', () => {

@@ -100,15 +100,38 @@ export function userBranchLists(db: Db, actor: Actor | null | undefined): { ware
 
 const sqlList = (list: readonly string[]) => (list.length ? list.map(() => '?').join(', ') : 'NULL');
 
-/** SQL: entry `a` was made on one of the safes or banks, by a document of one of the warehouses, or for a cheque on a bank. */
+/**
+ * SQL: `column` is one of these warehouses (none given: no row), with the warehouses as its parameters. The lists of
+ * documents are narrowed with it before their LIMIT: with only filterBranchResult after it, a busy head office's newest
+ * documents filled the list and a branch's own were gone from it.
+ */
+export const inWarehousesSql = (column: string, warehouses: readonly string[]): string => `${column} IN (${sqlList(warehouses)})`;
+
+/** SQL, the same way: the account in `column` is no safe or bank (or there is none), or it is one of these. */
+export const inSafesSql = (column: string, accounts: readonly string[]): string => `(${column} IS NULL OR ${column} NOT LIKE '18%' OR ${column} IN (${sqlList(accounts)}))`;
+
+/** SQL, the same way, with its parameters: the wholesale rep `r` is the branch's (featureScope repOutside: his van and his cash). */
+export const repInBranchSql = (r: string, branch: { warehouses: readonly string[]; accounts: readonly string[] }): [string, string[]] =>
+  [`(${inWarehousesSql(`${r}.warehouse_id`, branch.warehouses)} AND ${inSafesSql(`${r}.cash_account`, branch.accounts)})`, [...branch.warehouses, ...branch.accounts]];
+
+/** SQL, the same way: all goods on consignment from the supplier in `column` are in these warehouses (featureScope consignmentSupplierOutside). */
+export const supplierInWarehousesSql = (column: string, warehouses: readonly string[]): string =>
+  `${column} NOT IN (SELECT cm.supplier_id FROM consignment_moves cm${warehouses.length ? ` WHERE cm.warehouse_id NOT IN (${sqlList(warehouses)})` : ''})`;
+
+/**
+ * SQL: entry `a` was made on one of the safes or banks, by a document of one of the warehouses, or for a cheque on a bank.
+ * An invoice is looked up by its entry (an index). The others have no such index in a company file, so their entries are
+ * read once as a list: looked for entry by entry, a list of a big company's journal took seconds.
+ */
 function ownEntry(a: string, wh: readonly string[], acc: readonly string[]): [string, string[]] {
+  const docs = `stock_docs bd WHERE bd.warehouse_id IN (${sqlList(wh)}) OR bd.to_warehouse_id IN (${sqlList(wh)})`;
+  const cheques = `cheques bc WHERE bc.bank_account IN (${sqlList(acc)})`;
   return [`(${a}.cash_account IN (${sqlList(acc)})
       OR EXISTS (SELECT 1 FROM invoices bi WHERE (bi.entry_id = ${a}.id OR bi.cancel_entry_id = ${a}.id) AND bi.warehouse_id IN (${sqlList(wh)}))
-      OR EXISTS (SELECT 1 FROM stock_docs bd WHERE (bd.entry_id = ${a}.id OR bd.cancel_entry_id = ${a}.id)
-                 AND (bd.warehouse_id IN (${sqlList(wh)}) OR bd.to_warehouse_id IN (${sqlList(wh)})))
-      OR EXISTS (SELECT 1 FROM stock_adjustments ba WHERE ba.entry_id = ${a}.id AND ba.warehouse_id IN (${sqlList(wh)}))
-      OR EXISTS (SELECT 1 FROM cheques bc WHERE (bc.entry_id = ${a}.id OR bc.clear_entry_id = ${a}.id OR bc.bounce_entry_id = ${a}.id)
-                 AND bc.bank_account IN (${sqlList(acc)})))`, [...acc, ...wh, ...wh, ...wh, ...wh, ...acc]];
+      OR ${a}.id IN (SELECT bd.entry_id FROM ${docs}) OR ${a}.id IN (SELECT bd.cancel_entry_id FROM ${docs})
+      OR ${a}.id IN (SELECT ba.entry_id FROM stock_adjustments ba WHERE ba.warehouse_id IN (${sqlList(wh)}))
+      OR ${a}.id IN (SELECT bc.entry_id FROM ${cheques}) OR ${a}.id IN (SELECT bc.clear_entry_id FROM ${cheques}) OR ${a}.id IN (SELECT bc.bounce_entry_id FROM ${cheques}))`,
+  [...acc, ...wh, ...wh, ...wh, ...wh, ...wh, ...wh, ...acc, ...acc, ...acc]];
 }
 
 /**
@@ -288,20 +311,26 @@ function featureScope(db: Db, scope: BranchScope) {
 }
 
 /**
- * Entries a scope may see: those of its branches (entryInBranchSql), and plain journals (no safe of their own, not made
- * by an invoice, a stock document or a stock adjustment) none of whose lines is on a safe or bank outside the scope. A
- * journal an admin wrote on another branch's (or the head office's) safe is that branch's business, not theirs.
+ * SQL: a limited user may see entry `e`, with its parameters: it is one of their branches' (entryInBranchSql), or a plain
+ * journal (no safe of its own, not made by an invoice, a stock document or a stock adjustment) none of whose lines is on
+ * a safe or bank outside them. A journal an admin wrote on another branch's (or the head office's) safe is that branch's
+ * business, not theirs. The journal is narrowed with it before its LIMIT (journal.ts listEntries).
  */
+export function visibleEntrySql(e: string, branch: { warehouses: readonly string[]; accounts: readonly string[] }): [string, string[]] {
+  const acc = branch.accounts;
+  const [own, ownParams] = branchEntry(e, branch.warehouses, acc);
+  const notMadeBy = (table: string, column: string) => `${e}.id NOT IN (SELECT x.${column} FROM ${table} x WHERE x.${column} IS NOT NULL)`;
+  const plain = `(${e}.cash_account IS NULL AND NOT EXISTS (SELECT 1 FROM invoices x WHERE x.entry_id = ${e}.id OR x.cancel_entry_id = ${e}.id)
+      AND ${notMadeBy('stock_docs', 'entry_id')} AND ${notMadeBy('stock_docs', 'cancel_entry_id')} AND ${notMadeBy('stock_adjustments', 'entry_id')}
+      AND NOT EXISTS (SELECT 1 FROM entry_lines jl WHERE jl.entry_id = ${e}.id AND jl.account_code LIKE '18%'${acc.length ? ` AND jl.account_code NOT IN (${sqlList(acc)})` : ''}))`;
+  return [`(${own} OR ${plain})`, [...ownParams, ...acc]];
+}
+
+/** Which of these entries a scope may see (visibleEntrySql). */
 function visibleEntries(db: Db, scope: BranchScope, ids: string[]): Set<string> {
   if (!ids.length) return new Set();
-  const acc = [...scope.accounts];
-  const [own, ownParams] = branchEntry('e', [...scope.warehouses], acc);
-  const linked = ['invoices', 'stock_docs'].map((t) => `EXISTS (SELECT 1 FROM ${t} x WHERE x.entry_id = e.id OR x.cancel_entry_id = e.id)`)
-    .concat('EXISTS (SELECT 1 FROM stock_adjustments x WHERE x.entry_id = e.id)');
-  const plain = `(e.cash_account IS NULL AND ${linked.map((l) => `NOT ${l}`).join(' AND ')}
-      AND NOT EXISTS (SELECT 1 FROM entry_lines jl WHERE jl.entry_id = e.id AND jl.account_code LIKE '18%'${acc.length ? ` AND jl.account_code NOT IN (${sqlList(acc)})` : ''}))`;
-  const rows = db.prepare(`SELECT e.id FROM entries e WHERE e.id IN (${sqlList(ids)}) AND (${own} OR ${plain})`)
-    .all(...ids, ...ownParams, ...acc) as { id: string }[];
+  const [visible, params] = visibleEntrySql('e', scopeLists(scope)!);
+  const rows = db.prepare(`SELECT e.id FROM entries e WHERE e.id IN (${sqlList(ids)}) AND ${visible}`).all(...ids, ...params) as { id: string }[];
   return new Set(rows.map((r) => r.id));
 }
 
@@ -310,7 +339,11 @@ export function visibleEntryIds(db: Db, scope: BranchScope, ids: readonly string
   return visibleEntries(db, scope, [...new Set(ids)]);
 }
 
-/** Narrows lists (warehouses, safes, invoices, vouchers, stock documents) to the user's branches. */
+/**
+ * Narrows lists (warehouses, safes, invoices, vouchers, stock documents) to the user's branches. The lists with a LIMIT
+ * read the user's own only (inWarehousesSql, visibleEntrySql and the others), by the same rule as here: this stays as
+ * the second guard.
+ */
 export function filterBranchResult(db: Db, actor: Actor | null, method: string, path: string, result: unknown): unknown {
   if (method !== 'GET' || !result || typeof result !== 'object' || !actor || actor.permissions.includes('admin') || !anyBranches(db)) return result;
   const banking = path === '/api/banking/accounts';

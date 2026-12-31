@@ -52,6 +52,11 @@ export interface EntrySummary {
   approvedAt: string | null;
   total: number;
   baseTotal: number;
+  /**
+   * 2.1: the invoice's own total, in the entry's currency, when the entry is an invoice's posting: `total` is the sum
+   * of its lines, the cost of the goods among them. Null for any other entry; left out by an older server.
+   */
+  docTotal?: number | null;
   /** 1.4: sent for approval ("Vouchers need approval"): where that stands (older servers leave it out) */
   approval?: VoucherApproval | null;
   /** 1.5: in a list, whether the voucher has the photo of its paper receipt (older servers leave it out) */
@@ -256,6 +261,9 @@ export interface PartyView {
   balances?: Record<CurrencyCode, number>;
   /** 1.2: the language their WhatsApp messages are written in (null: the app's; older servers leave it out) */
   lang?: Lang | null;
+  /** 2.1: a customer's licence number as written on their card, and its last day (older servers leave them out) */
+  licenceNo?: string | null;
+  licenceExpiry?: string | null;
 }
 
 export interface PartyInput {
@@ -267,6 +275,9 @@ export interface PartyInput {
   notes?: string;
   active?: boolean;
   lang?: Lang | null;
+  /** 2.1: customers only; left out on a change they stay as they are, null clears them */
+  licenceNo?: string | null;
+  licenceExpiry?: string | null;
 }
 
 export interface PartyStatement {
@@ -410,6 +421,8 @@ export interface InvoiceSummary {
   createdAt: string;
   /** 1.1: online payments recorded on it (a website order) */
   paidOnline?: number;
+  /** a sale in a list, for someone who closes blind: its sums are left out (zero); the invoice by itself has them */
+  blind?: true;
 }
 
 /** Money taken for an invoice outside its own cash or credit: POS parts and online payments (1.1). */
@@ -425,6 +438,9 @@ export interface InvoiceView extends InvoiceSummary {
   partyAddress: string | null;
   /** 1.2: the customer's language for WhatsApp messages (null: the app's; older servers leave it out) */
   partyLang?: Lang | null;
+  /** 2.1: the customer's licence as their card has it now (older servers leave them out) */
+  partyLicenceNo?: string | null;
+  partyLicenceExpiry?: string | null;
   warehouseCode: string;
   warehouseName: Names;
   cashAccountName: Names | null;
@@ -445,8 +461,12 @@ export interface InvoiceView extends InvoiceSummary {
     /** 1.1: the unit the line was typed in (null: the base unit), its factor then and the quantity typed */
     lineUnit: UnitCode | null; unitFactorMilli: number | null; unitQtyMilli: number | null;
     batchNo: string | null; expiry: string | null; batchId: string | null;
+    /** 2.1: the batches its goods came from or went into, with how much of each in the base unit (a sale kept on the till has none) */
+    batches?: { id?: string | null; number: string; expiry: string | null; qtyMilli: number; backMilli?: number; held?: boolean }[];
     /** 1.7: the discount offers gave this line (older servers leave it out) */
     offerDiscount?: number;
+    /** 1.7: the line's own part of the invoice's discount (null: shared out by the lines' amounts) */
+    discountShare?: number | null;
   }[];
   actions: InvoiceAction[];
   returnOfNumber: string | null;
@@ -475,6 +495,8 @@ export interface InvoiceView extends InvoiceSummary {
   } | null;
   /** 1.4: a till's cash sale: the cash handed over and the change given back, when it was typed at the till */
   tender?: { paid: number; change: number };
+  /** 2.1: a till's sale: what its dinar rounding put on the cash (below 0: took off it) and what gift vouchers paid (only with either) */
+  tillPaid?: { rounding: number; vouchers: number };
   /** 1.7: the part of `discount` offers gave (the rest is the discount typed), and the offers (older servers leave both out) */
   offerDiscount?: number;
   offers?: { offerId: string; code: string; names: Names; discount: number; lines: { lineNo: number; qtyMilli: number; discount: number }[] }[];
@@ -505,6 +527,26 @@ export interface Me {
   } | null;
 }
 
+/**
+ * 2.1: what a company checks when it sells medicines. A customer whose card has no licence number, or a licence date
+ * gone by: nothing, a warning, or the sale is refused. A controlled medicine sold with no patient named: a warning, or
+ * refused.
+ */
+export type LicencePolicy = 'off' | 'warn' | 'block';
+export type ControlledPolicy = 'warn' | 'block';
+export interface MedicineSettings { licencePolicy: LicencePolicy; controlledPolicy: ControlledPolicy }
+
+/** 2.1: who a controlled medicine on a sale's line went to, sent with the sale when it is posted. */
+export interface ControlledAtPost {
+  /** the line's place in the invoice (1 on) */
+  lineNo: number;
+  patient?: string;
+  prescriber?: string;
+  prescriptionNo?: string;
+  /** the prescription was seen */
+  rxSeen?: boolean;
+}
+
 export interface UserView {
   id: string;
   username: string;
@@ -516,6 +558,8 @@ export interface UserView {
   lastLoginAt: string | null;
   /** Active, but over the plan's number of users: can't sign in until an admin makes room or the plan grows. */
   overLimit?: boolean;
+  /** 2.1: a supervisor PIN is set for them; never the PIN (older servers leave it out) */
+  hasPin?: boolean;
 }
 
 export interface ReturnInput {
@@ -783,12 +827,16 @@ export interface DatabaseStatus {
   available: boolean;
   server: { host: string; port: number; database: string; user: string; tls: DatabaseTls; version: string | null; since: string } | null;
   localCopy: string | null;
+  /** 2.1: the server this company was on before it went back to its own file at a failed start; never the password */
+  previous?: { host: string; port: number; database: string; user: string; leftAt: string } | null;
 }
 export interface DatabaseInput { host: string; port: number; database: string; user: string; password: string; ca?: string; fingerprint?: string }
 export type DatabaseCheck =
   | { step: 'confirm_certificate'; certificate: { fingerprint: string; subject: string; validTo: string } }
   | { step: 'needs_ca'; certificate: { subject: string; issuer: string } }
-  | { step: 'ready'; server: { version: string; mariadb: boolean }; tls: DatabaseTls; state: 'empty' | 'company'; company: { name: string; entries: number; version: number } | null; inUse: boolean; broadAccount: boolean };
+  | { step: 'ready'; server: { version: string; mariadb: boolean }; tls: DatabaseTls; state: 'empty' | 'company'; company: { name: string; entries: number; version: number } | null; inUse: boolean; broadAccount: boolean;
+      /** 2.1: `updating`: the PC that holds the database is changing its tables; `updates`: the company there is of an older version */
+      updating?: boolean; updates?: boolean };
 
 /** Installment sales (Pro module). Missing (404) in builds without Pro. */
 export type ContractState = 'active' | 'overdue' | 'paid' | 'cancelled';
@@ -892,8 +940,13 @@ export const api = {
   checkDatabase: (input: DatabaseInput) => request<DatabaseCheck>('POST', '/api/database/check', input),
   moveDatabase: (input: DatabaseInput, mode: 'copy' | 'use') => request<{ restarting: boolean }>('POST', '/api/database/move', { ...input, mode }),
   leaveDatabase: () => request<{ restarting: boolean }>('POST', '/api/database/leave', {}),
+  /** 2.1: forgets the server left behind (DatabaseStatus.previous); the server itself and its data are not touched */
+  forgetPreviousDatabase: () => request<{ ok: true }>('DELETE', '/api/database/previous'),
   settings: () => request<Settings>('GET', '/api/settings'),
   updateSettings: (patch: Partial<Settings>) => request<Settings>('PUT', '/api/settings', patch),
+  /** 2.1: what the company checks when it sells medicines (everyone reads it, an admin changes it) */
+  medicineSettings: () => request<MedicineSettings>('GET', '/api/medicine/settings'),
+  updateMedicineSettings: (patch: Partial<MedicineSettings>) => request<MedicineSettings>('PUT', '/api/medicine/settings', patch),
   accounts: () => request<AccountView[]>('GET', '/api/accounts'),
   createAccount: (input: { parentCode: string; code: string; name: Names }) => request<AccountView>('POST', '/api/accounts', input),
   renameAccount: (code: string, name: Names) => request<AccountView>('PATCH', `/api/accounts/${code}`, { name }),
@@ -947,7 +1000,7 @@ export const api = {
   removeLicense: () => request<PlanStatus>('DELETE', '/api/plan/license'),
   startTrial: () => request<PlanStatus>('POST', '/api/plan/trial', {}),
 
-  parties: (f: { type?: PartyType; q?: string; active?: string } = {}, options: SendOptions = {}) => request<PartyView[]>('GET', '/api/parties' + qs(f), undefined, options),
+  parties: (f: { type?: PartyType; q?: string; active?: 'true' | 'false' } = {}, options: SendOptions = {}) => request<PartyView[]>('GET', '/api/parties' + qs(f), undefined, options),
   party: (id: string) => request<PartyView>('GET', `/api/parties/${id}`),
   /** options: the idempotency key of a quick add that may be sent again after an answer that was lost */
   createParty: (type: PartyType, input: PartyInput, options: SendOptions = {}) => request<PartyView>('POST', '/api/parties', { type, ...input }, options),
@@ -956,9 +1009,12 @@ export const api = {
   partyStatement: (id: string, from?: string, to?: string, currency?: CurrencyCode) => request<PartyStatement>('GET', `/api/parties/${id}/statement` + qs({ from, to, currency })),
 
   warehouses: () => request<WarehouseView[]>('GET', '/api/warehouses'),
+  /** 2.1: where a transfer may go: every active warehouse of the company, by name (an older office PC has no such list: the person's own). */
+  transferDestinations: (): Promise<Pick<WarehouseView, 'id' | 'code' | 'name'>[]> =>
+    request<Pick<WarehouseView, 'id' | 'code' | 'name'>[]>('GET', '/api/warehouses/destinations').catch(async () => (await api.warehouses()).filter((w) => w.active)),
   createWarehouse: (input: { code: string; name: Names }) => request<WarehouseView>('POST', '/api/warehouses', input),
   updateWarehouse: (id: string, input: { name: Names; active?: boolean }) => request<WarehouseView>('PUT', `/api/warehouses/${id}`, input),
-  items: (f: { q?: string; warehouseId?: string; active?: string; categoryId?: string; brandId?: string; removed?: 'true' } = {}, options: SendOptions = {}) => request<ItemView[]>('GET', '/api/items' + qs(f), undefined, options),
+  items: (f: { q?: string; warehouseId?: string; active?: 'true' | 'false'; categoryId?: string; brandId?: string; removed?: 'true' } = {}, options: SendOptions = {}) => request<ItemView[]>('GET', '/api/items' + qs(f), undefined, options),
   /** Some items by id (up to 500): a document's lines, without the whole list. */
   itemsByIds: (ids: readonly string[]) => (ids.length ? request<ItemView[]>('GET', '/api/items' + qs({ ids: ids.join(',') })) : Promise.resolve([] as ItemView[])),
   /** A scanned barcode: the item, and the unit when it is one of the item's units' barcodes (null: its own, the base unit). */
@@ -981,8 +1037,11 @@ export const api = {
   createInvoice: (input: InvoiceInput) => request<InvoiceView>('POST', '/api/invoices', input),
   updateInvoice: (id: string, input: InvoiceInput) => request<InvoiceView>('PUT', `/api/invoices/${id}`, input),
   deleteInvoice: (id: string) => request<void>('DELETE', `/api/invoices/${id}`),
-  postInvoice: (id: string, opts: { allowExpired?: boolean; loyaltyPoints?: number } = {}) =>
-    request<InvoiceView>('POST', `/api/invoices/${id}/post`, { ...(opts.allowExpired ? { allowExpired: true } : {}), ...(opts.loyaltyPoints ? { loyaltyPoints: opts.loyaltyPoints } : {}) }),
+  /** `controlled` (2.1): who the sale's controlled medicines went to, asked before it is posted (useControlledBefore) */
+  postInvoice: (id: string, opts: { allowExpired?: boolean; loyaltyPoints?: number; controlled?: readonly ControlledAtPost[] } = {}) =>
+    request<InvoiceView>('POST', `/api/invoices/${id}/post`, {
+      ...(opts.allowExpired ? { allowExpired: true } : {}), ...(opts.loyaltyPoints ? { loyaltyPoints: opts.loyaltyPoints } : {}), ...(opts.controlled?.length ? { controlled: opts.controlled } : {})
+    }),
   cancelInvoice: (id: string, date: string) => request<InvoiceView>('POST', `/api/invoices/${id}/cancel`, { date, ...refundApprovals() }),
   createReturn: (id: string, input: ReturnInput) => request<InvoiceView>('POST', `/api/invoices/${id}/returns`, { ...input, ...refundApprovals() }),
 

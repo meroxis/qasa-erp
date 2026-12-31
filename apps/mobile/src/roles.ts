@@ -19,6 +19,10 @@ export interface Me {
   separateDuties?: boolean | undefined;
   user: { id: string | null; name: string; username?: string; roles: string[]; permissions: string[]; branchLimited?: boolean } | null;
   phoneLink?: PhoneLinkInfo | undefined;
+  /** the company's name in the three languages (an office of Qasa ERP 2.1 on) */
+  companyNames?: { ar: string; en: string; ku: string } | undefined;
+  /** the company's own tag, the same after its books moved to another PC (an office of Qasa ERP 2.1 on) */
+  companyTag?: string | undefined;
 }
 
 export type Feature =
@@ -167,6 +171,19 @@ export function lockRequired(me: Me | null): boolean {
   if (!me.signInRequired || !me.user) return true;
   return me.user.roles.some((r) => FIGURES_ROLES.includes(r)) || me.user.permissions.includes('admin');
 }
+
+/**
+ * Who the phone works as, for what waits to be sent (outbox.ts): the user's id, '' for the owner of an office without
+ * sign-in, null while the office hasn't said.
+ */
+export const whoIs = (me: Me | null): string | null => (!me ? null : !me.signInRequired || !me.user ? '' : me.user.id ?? me.user.username ?? me.user.name);
+
+/**
+ * Whether the office answered for another company (one PC can keep several, and the phone was paired with more than one
+ * of them) or another person than the phone knew: what was being made then was for them.
+ */
+export const anotherOwner = (before: Me | null, now: Me): boolean =>
+  !!before && ((!!before.companyTag && !!now.companyTag && before.companyTag !== now.companyTag) || (!!whoIs(before) && !!whoIs(now) && whoIs(before) !== whoIs(now)));
 
 /** The name the phone shows for who it works as. */
 export const actsAs = (me: Me | null): string | null => (me?.signInRequired && me.user ? me.user.name : null);

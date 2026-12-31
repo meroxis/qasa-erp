@@ -7,7 +7,7 @@ import { lockoutMs, verifyPin } from '../lock';
 import { loadLockFails, saveLockFails } from '../store';
 import { radius, space } from '../theme';
 import { Banner, Button, KeyPad, PinDots, Txt, useLook } from '../ui';
-import { confirm } from './items';
+import { confirm } from '../confirm';
 
 /**
  * The lock screen: the PIN pad, and the fingerprint or face when the user turned it on. Wrong PINs make the next try
@@ -87,7 +87,7 @@ export function LockScreen({ pinHash, length, biometric, onUnlock, onForgot }: {
       <KeyPad onDigit={type} onDelete={() => setPin((v) => v.slice(0, -1))}
         extra={biometric ? { icon: 'fingerprint', label: t('useBiometric'), onPress: () => void askBiometric() } : undefined} />
       <Button kind="ghost" label={t('forgotPin')} onPress={async () => {
-        if (await confirm(t('forgotPin'), t('forgotPinConfirm'), t('unpair'), t('cancel'))) await onForgot();
+        if (await confirm(t('forgotPin'), t('forgotPinConfirm'), t('unpair'), t('cancel'), 'danger')) await onForgot();
       }} />
     </View>
   );

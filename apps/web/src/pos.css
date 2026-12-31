@@ -33,7 +33,8 @@
 .pos-picture { display: block; flex: none; }
 .pos-img, .pos-initials { width: 64px; height: 64px; border-radius: 12px; flex: none; }
 .pos-img { display: block; }
-.pos-img { object-fit: cover; background: #fff; }
+/* the whole picture: a tall bottle or a wide box is not cut (2.1) */
+.pos-img { object-fit: contain; background: #fff; }
 .pos-initials { display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 7%, var(--surface)); color: var(--ink-2); font-weight: 700; font-size: 1.3rem; }
 .pos-tile-name { font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pos-tile-price { font-weight: 700; color: var(--ink); }
@@ -92,6 +93,9 @@
   body.pos-printing > #root { display: none !important; }
   body.pos-printing .pos-receipt-host { display: block; }
   .pos-receipt { page: receipt; width: 72mm; margin: 0 auto; color: #000; font-size: 11pt; line-height: 1.35; }
+  /* 2.1: under a design of the company's own, the debt, the barcode and the points stay on the receipt's page: a page of
+     another name began a new one, and a printer that cuts after each page cut the barcode off */
+  .pos-receipt-host > .qd-paper ~ .pos-receipt { page: auto; }
   .pos-receipt .small { font-size: 9pt; }
   .pos-r-center { text-align: center; }
   .pos-r-company { font-size: 13pt; }
@@ -110,6 +114,15 @@
 @media print {
   html[data-print-paper='receipt58'] .pos-receipt { width: 48mm; }
   html[data-print-paper='receipt58'] .qd-80mm { inline-size: 48mm; }
+  /* 2.1: a receipt arranged by hand was arranged on the wide roll: on the narrow one its letters are a little smaller */
+  html[data-print-paper='receipt58'] .qd-80mm.qw-paper { font-size: calc(var(--qd-fs, 10pt) * 0.86); }
+  /* and the table never larger than keeps an amount of millions whole beside the item, the quantity and the price */
+  html[data-print-paper='receipt58'] .qd-80mm .qw-table { font-size: min(1em, 7.7pt); }
+  /* 2.1: the barcode there is as wide as makes its thinnest bar two dots of the printer (Receipt.tsx works it out): stretched to
+     the roll, bars came out one or two dots wide at random and a scanner misread them. Only its blank edges may pass the
+     roll's 48 mm; a number whose bars would not fit prints as text alone */
+  html[data-print-paper='receipt58'] .pos-r-barcode svg { inline-size: var(--bar58); margin-inline: calc((100% - var(--bar58)) / 2); }
+  html[data-print-paper='receipt58'] .pos-r-barcode.no-bars58 svg { display: none; }
 }
 /* the till's category buttons (1.1): large enough to tap, wrapping on narrow screens */
 .pos-cats { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -271,7 +284,7 @@ html[dir='rtl'] .pos-quick-move-back svg { transform: none; }
 .pos-keys td:first-child { white-space: nowrap; width: 1%; }
 .pos-pin-input.input { font-size: 2rem; letter-spacing: .4em; text-align: center; }
 .pos-pic-thumb { position: relative; display: inline-flex; flex-direction: column; gap: 4px; align-items: center; }
-.pos-pic-thumb img { width: 96px; height: 64px; object-fit: cover; background: #fff; border-radius: 8px; border: 1px solid var(--line); }
+.pos-pic-thumb img { width: 96px; height: 64px; object-fit: contain; background: #fff; border-radius: 8px; border: 1px solid var(--line); }
 .pos-pair-code { font-size: 1.4rem; letter-spacing: .2em; }
 
 /* a gift voucher: hidden on screen, printed alone on the receipt roll */
@@ -374,6 +387,13 @@ html[dir='rtl'] .pos-quick-move-back svg { transform: none; }
    bigger share of the height, so the total, cash or credit and the two buttons never squeeze each other */
 @container (max-width: 1150px) { .pos-v2 .pos-body[style] { grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); } }
 @container (max-width: 760px) { .pos-v2 .pos-body[style] { grid-template-rows: none; } }
+/* 2.1: there the payment takes the whole height of its column, beside the basket and the items under it: in the first row
+   alone (about 280 px at 1280×720) it ran out under the items, which were drawn over its buttons */
+@container (max-width: 1150px) { .pos-v2 .pos-body[style] > .pos-pay-panel { grid-column: 2; grid-row: 1 / -1; } .pos-v2 .pos-body[style] > .pos-items { grid-column: 1; } }
+@container (max-width: 760px) { .pos-v2 .pos-body[style] > :is(.pos-pay-panel, .pos-items) { grid-column: auto; grid-row: auto; } }
+/* 2.1: while the till is one screen high the page keeps under it only the 12 px that Register.tsx leaves. With the page's usual
+   32 it was always 20 px too tall, and the scrollbar that brought took the 1280-wide till under its three columns */
+@media screen { .content:has(.pos-v2 .pos-body[style]) { padding-block-end: 12px; } }
 .pos-pay-simple { gap: 8px; }
 .pos-pay-simple .pos-pay-scroll:empty { display: none; }
 @media (max-height: 800px) {

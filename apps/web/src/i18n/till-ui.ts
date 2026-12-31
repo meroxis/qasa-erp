@@ -37,6 +37,7 @@ export const TILL_UI_TEXT = {
   tu_padCash: ['النقد المستلم', 'Cash handed over', 'پارەی وەرگیراو'],
   tu_padQty: ['كمية السطر الأخير', 'Last line quantity', 'بڕی دوایین دێڕ'],
   tu_padOk: ['تم', 'OK', 'باشە'],
+  tu_basketChanged: ['تغيّرت السلة قبل إتمام البيع. راجع المجموع ثم اضغط «دفع» مرة أخرى', 'The basket changed before the sale was made. Check the total, then press Pay again', 'سەبەتەکە پێش تەواوبوونی فرۆشتنەکە گۆڕا. کۆی گشتی بپشکنە و دووبارە «پارەدان» دابگرە'],
   tu_added: ['أُضيف {name}. المجموع {total}', '{name} added. Total {total}', '{name} زیادکرا. کۆی گشتی {total}'],
   tu_saleDone: ['تم البيع', 'Sale done', 'فرۆشتن تەواو بوو'],
   tu_changeDue: ['الباقي للزبون', 'Change to give', 'باقی بۆ کڕیار'],
@@ -163,6 +164,14 @@ export const TILL_UI_TEXT = {
   tu_newPin: ['الرمز الجديد', 'New PIN', 'پینی نوێ'],
   tu_pinSaved: ['حُفظ الرمز', 'PIN saved', 'پین پاشەکەوت کرا'],
   tu_pinRule: ['من 6 إلى 8 أرقام، ليس 123456 ولا أرقاماً متكررة', '6 to 8 digits, not 123456 or one digit repeated', '٦ تا ٨ ژمارە، نە ١٢٣٤٥٦ و نە یەک ژمارەی دووبارە'],
+  // 2.1: an admin takes a forgotten PIN away in Users; the person sets a new one with their own password
+  tu_pinRemove: ['إزالة رمز المشرف', 'Remove supervisor PIN', 'سڕینەوەی پینی سەرپەرشتیار'],
+  tu_pinRemoveQ: [
+    'إزالة رمز المشرف الخاص بـ{name}؟ لن يستطيع الموافقة عند الكاشير حتى يضع رمزاً جديداً بكلمة مروره.',
+    'Remove {name}’s supervisor PIN? They can’t approve at the till until they set a new one with their own password.',
+    'پینی سەرپەرشتیاری {name} بسڕدرێتەوە؟ تا بە وشەی نهێنیی خۆی پینێکی نوێ دانەنێت ناتوانێت لە کاشێر ڕەزامەندی بدات.'
+  ],
+  tu_pinRemoved: ['أُزيل رمز المشرف', 'Supervisor PIN removed', 'پینی سەرپەرشتیار سڕایەوە'],
   tu_pinShort: ['رمزك أقصر من 6 أرقام؛ اختر رمزاً جديداً', 'Your PIN is shorter than 6 digits; please set a new one', 'پینەکەت لە ٦ ژمارە کەمترە؛ تکایە پینێکی نوێ دابنێ'],
   tu_pinAlert: ['رموز مشرف خاطئة من {name} ({n} مرة) أوقفت موافقاته مؤقتاً — {at}', 'Wrong supervisor PINs from {name} ({n} times) locked their approvals for a while — {at}', 'پینی هەڵەی سەرپەرشتیار لە {name} ({n} جار) ڕەزامەندییەکانی بۆ ماوەیەک ڕاگرت — {at}'],
   tu_pinAlertAll: ['رموز مشرف خاطئة كثيرة ({n}) أوقفت الموافقات في كل الكاشيرات مؤقتاً، آخرها من {name} — {at}', 'Many wrong supervisor PINs ({n}) locked approvals at every till for a while, the last from {name} — {at}', 'پینی هەڵەی زۆر ({n}) ڕەزامەندی لە هەموو کاشێرەکان بۆ ماوەیەک ڕاگرت، دوایینیان لە {name} — {at}'],
@@ -258,6 +267,7 @@ export const TILL_UI_TEXT = {
   a_cash_rounding: ['قرّب نقد البيع', 'Cash rounded', 'پارەی فرۆشتنەکەی خڕکردەوە'],
   a_display_code: ['أنشأ رمز ربط شاشة', 'Screen pairing code made', 'کۆدی بەستنەوەی شاشەی دروستکرد'],
   a_pin_failed: ['أُدخل رمز مشرف خاطئ', 'Wrong supervisor PIN', 'پینی هەڵەی سەرپەرشتیاری نووسی'],
+  a_remove_pin: ['أزال رمز المشرف', 'Supervisor PIN removed', 'پینی سەرپەرشتیاری سڕییەوە'],
   a_redeem: ['دفع بقسيمة', 'Paid with a voucher', 'بە کوپۆن پارەی دا'],
   a_set_pin: ['وضع رمز المشرف', 'Supervisor PIN set', 'پینی سەرپەرشتیاری دانا'],
   a_supervisor_ok: ['وافق المشرف', 'Supervisor approved', 'سەرپەرشتیار ڕەزامەندی دا'],

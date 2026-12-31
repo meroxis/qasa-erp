@@ -1,4 +1,5 @@
 import { LANGS, type Lang } from './lang.ts';
+import { checkPrintRows, shopReceiptRows, showOfRows, type PrintRow } from './print-rows.ts';
 
 /**
  * How printed papers look (the print designer). Pure data, checked the same way on the server (before it is saved)
@@ -32,7 +33,9 @@ export const PRINT_FIELDS = [
   'signatures', 'stamp', 'bankDetails', 'terms', 'pageNumbers',
   // 1.4
   'logo', 'companyAddress', 'companyPhone', 'companyTax', 'partyPhone', 'partyAddress', 'subtotal', 'notes',
-  'amountWords', 'exchangeRate', 'previousBalance'
+  'amountWords', 'exchangeRate', 'previousBalance',
+  // 2.1
+  'batch'
 ] as const;
 export type PrintField = (typeof PRINT_FIELDS)[number];
 
@@ -40,24 +43,25 @@ export type PrintField = (typeof PRINT_FIELDS)[number];
  * The parts added in 1.4, with what a design saved before them prints: everything that printed then still prints
  * (the logo, the company's and the party's details, the subtotal and discount lines, the notes, the amount in words,
  * the exchange rate; the amount in words everywhere but on the receipt roll), and the balance before the paper goes
- * with the balance after it.
+ * with the balance after it. 2.1: the batches of a line, which no paper printed before ('off').
  */
-export const LATER_PRINT_FIELDS: Readonly<Partial<Record<PrintField, true | 'partyBalance' | 'notReceipt'>>> = {
+export const LATER_PRINT_FIELDS: Readonly<Partial<Record<PrintField, true | 'partyBalance' | 'notReceipt' | 'off'>>> = {
   logo: true, companyAddress: true, companyPhone: true, companyTax: true, partyPhone: true, partyAddress: true,
-  subtotal: true, notes: true, amountWords: 'notReceipt', exchangeRate: true, previousBalance: 'partyBalance'
+  subtotal: true, notes: true, amountWords: 'notReceipt', exchangeRate: true, previousBalance: 'partyBalance',
+  batch: 'off'
 };
 
 /** The parts a kind of paper and a layout can print at all: the designer offers only these. */
 export function printFieldApplies(field: PrintField, doc: PrintDoc, layout: PrintLayout): boolean {
   // lines have no discount of their own: the discount is on the whole paper (the "subtotal" part)
   if (field === 'discount') return false;
-  const itemField = field === 'itemCode' || field === 'barcode' || field === 'itemImage' || field === 'unit';
+  const itemField = field === 'itemCode' || field === 'barcode' || field === 'itemImage' || field === 'unit' || field === 'batch';
   // a voucher has no item lines, subtotal or verify code, and names its party only (an entry keeps no phone or address)
   if (doc === 'voucher' && (itemField || field === 'subtotal' || field === 'qr' || field === 'partyPhone' || field === 'partyAddress')) return false;
   // the verify code is a posted sale's
   if (field === 'qr' && doc !== 'sale' && doc !== 'pos') return false;
-  // a quotation has no units of its own and moves nobody's balance
-  if (doc === 'quote' && (field === 'unit' || field === 'previousBalance')) return false;
+  // a quotation has no units of its own, takes nothing from a batch and moves nobody's balance
+  if (doc === 'quote' && (field === 'unit' || field === 'previousBalance' || field === 'batch')) return false;
   if (layout === 'receipt80') return field !== 'barcode' && field !== 'itemImage' && field !== 'pageNumbers';
   return true;
 }
@@ -91,6 +95,12 @@ export interface PrintDesign {
   secondLang: Lang | null;
   bankDetails: string;
   terms: string;
+  /**
+   * 2.1: the paper arranged by hand (print-rows.ts). With it the paper is drawn from these rows; the layout then says
+   * only what kind of paper it began as (the letterhead of reports and the phone app follow it), and the switches of
+   * `show` follow the rows. Left out: the layout draws the paper as it always has.
+   */
+  rows?: PrintRow[];
 }
 
 export const PRINT_LIMITS = {
@@ -103,7 +113,7 @@ export const PRINT_LIMITS = {
 };
 
 const allShown = (on: PrintField[]): Record<PrintField, boolean> =>
-  Object.fromEntries(PRINT_FIELDS.map((f) => [f, on.includes(f) || (LATER_PRINT_FIELDS[f] !== undefined && LATER_PRINT_FIELDS[f] !== 'partyBalance')])) as Record<PrintField, boolean>;
+  Object.fromEntries(PRINT_FIELDS.map((f) => [f, on.includes(f) || LATER_PRINT_FIELDS[f] === true || LATER_PRINT_FIELDS[f] === 'notReceipt'])) as Record<PrintField, boolean>;
 
 export const DEFAULT_PRINT_DESIGN: PrintDesign = {
   layout: 'classic',
@@ -118,6 +128,9 @@ export const DEFAULT_PRINT_DESIGN: PrintDesign = {
   bankDetails: '',
   terms: ''
 };
+
+/** 2.1: a medicine warehouse's own start: its invoices name each line's batch and expiry date. */
+export const MEDICINE_PRINT_DESIGN: PrintDesign = { ...DEFAULT_PRINT_DESIGN, show: { ...DEFAULT_PRINT_DESIGN.show, batch: true } };
 
 export const DEFAULT_RECEIPT_DESIGN: PrintDesign = {
   ...DEFAULT_PRINT_DESIGN,
@@ -139,33 +152,53 @@ export const PRINT_GALLERY = [
   { id: 'ledger', layout: 'ledger', paper: 'A4' },
   { id: 'modern', layout: 'modern', paper: 'A4' },
   { id: 'halfPage', layout: 'compact', paper: 'A5' },
-  { id: 'receipt80', layout: 'receipt80', paper: '80mm' }
+  { id: 'receipt80', layout: 'receipt80', paper: '80mm' },
+  // 2.1: arranged in rows, so it opens in the editor as it is
+  { id: 'shopReceipt', layout: 'receipt80', paper: '80mm' }
 ] as const satisfies readonly { id: string; layout: PrintLayout; paper: PrintPaper }[];
 export type PrintGalleryId = (typeof PRINT_GALLERY)[number]['id'];
 
-/** The design after choosing one from the gallery (always one checkPrintDesign accepts). */
-export function withGalleryDesign(d: PrintDesign, id: PrintGalleryId): PrintDesign {
+/** The design after choosing one from the gallery (always one checkPrintDesign accepts). A paper arranged by hand gives way to it. */
+export function withGalleryDesign(given: PrintDesign, id: PrintGalleryId): PrintDesign {
   const g = PRINT_GALLERY.find((x) => x.id === id)!;
+  const { rows: _rows, ...rest } = given;
+  // a receipt arranged by hand has few parts, and its switches say so: another design starts from its own usual ones
+  const d: PrintDesign = given.rows && given.layout === 'receipt80' ? { ...rest, show: { ...(g.layout === 'receipt80' ? DEFAULT_RECEIPT_DESIGN : DEFAULT_PRINT_DESIGN).show, batch: rest.show.batch } } : rest;
+  if (id === 'shopReceipt') {
+    const rows = shopReceiptRows(d.show.batch);
+    return { ...d, layout: g.layout, paper: g.paper, marginMm: Math.min(d.marginMm, 4), fontSize: Math.min(d.fontSize, 10), rows, show: showOfRows(rows, d.show) };
+  }
   if (g.layout === 'receipt80') return { ...d, layout: g.layout, paper: g.paper, marginMm: Math.min(d.marginMm, 5), fontSize: Math.min(d.fontSize, 10) };
   const fromRoll = d.paper === '80mm';
   const marginMm = g.paper === 'A5' ? Math.min(fromRoll ? 8 : d.marginMm, 10) : fromRoll ? DEFAULT_PRINT_DESIGN.marginMm : d.marginMm;
   return { ...d, layout: g.layout, paper: g.paper, marginMm };
 }
 
-/** The gallery design a design is: its layout (the compact one is the half page, on whichever paper). */
-export function galleryIdOf(d: PrintDesign): PrintGalleryId {
+/**
+ * The gallery design a design is: its layout (the compact one is the half page, on whichever paper). One arranged by
+ * hand is none of them (null), except the shop receipt as it comes.
+ */
+export function galleryIdOf(d: PrintDesign): PrintGalleryId | null {
+  // (both checked first, which writes them the same way)
+  if (d.rows) {
+    const mine = JSON.stringify(checkPrintRows(d.rows));
+    return [false, true].some((batch) => mine === JSON.stringify(checkPrintRows(shopReceiptRows(batch)))) ? 'shopReceipt' : null;
+  }
   return d.layout === 'compact' ? 'halfPage' : d.layout;
 }
 
 /** What is saved: the sale invoice's design, and each other kind's own design when it has one. */
 export type PrintDesigns = Partial<Record<PrintDoc, PrintDesign>>;
 
-/** The design a paper prints with: its own, else the sale invoice's (the POS receipt: else the receipt design). */
-export function designFor(designs: PrintDesigns | null | undefined, doc: PrintDoc): PrintDesign {
+/**
+ * The design a paper prints with: its own, else the sale invoice's (the POS receipt: else the receipt design), else
+ * the program's (business: the company's kinds of business, for a medicine warehouse's own start).
+ */
+export function designFor(designs: PrintDesigns | null | undefined, doc: PrintDoc, business?: readonly string[] | null): PrintDesign {
   const own = designs?.[doc];
   if (own) return own;
   if (doc === 'pos') return DEFAULT_RECEIPT_DESIGN;
-  return designs?.sale ?? DEFAULT_PRINT_DESIGN;
+  return designs?.sale ?? (business?.includes('medicineWarehouse') ? MEDICINE_PRINT_DESIGN : DEFAULT_PRINT_DESIGN);
 }
 
 export interface DesignProblem { code: string; path: string }
@@ -191,7 +224,7 @@ export function checkPrintDesign(input: unknown): { design: PrintDesign } | { pr
   const p: DesignProblem[] = [];
   if (!isRecord(input)) return { problems: [{ code: 'pd_not_a_design', path: '' }] };
   const top = ['layout', 'paper', 'accent', 'fontSize', 'marginMm', 'logo', 'show', 'labels', 'secondLang', 'bankDetails', 'terms'];
-  unknownKeys(input, top, '', p);
+  unknownKeys(input, [...top, 'rows'], '', p);
   for (const key of top) if (!(key in input)) p.push({ code: 'pd_missing', path: key });
   const d = input;
   if ('layout' in d && !oneOf(PRINT_LAYOUTS, d.layout)) p.push({ code: 'pd_invalid', path: 'layout' });
@@ -233,7 +266,11 @@ export function checkPrintDesign(input: unknown): { design: PrintDesign } | { pr
   if ('secondLang' in d && d.secondLang !== null && !oneOf(LANGS, d.secondLang)) p.push({ code: 'pd_invalid', path: 'secondLang' });
   if ('bankDetails' in d && !isText(d.bankDetails, PRINT_LIMITS.bankDetails)) p.push({ code: 'pd_text_invalid', path: 'bankDetails' });
   if ('terms' in d && !isText(d.terms, PRINT_LIMITS.terms)) p.push({ code: 'pd_text_invalid', path: 'terms' });
+  // the paper arranged by hand (2.1); a design without it is drawn by its layout
+  const arranged = d.rows === undefined ? null : checkPrintRows(d.rows);
+  if (arranged && 'problems' in arranged) p.push(...arranged.problems);
   if (p.length) return { problems: p };
+  const rows = arranged && 'rows' in arranged ? arranged.rows : null;
   const labels: Partial<Record<PrintLabel, string>> = {};
   for (const [k, v] of Object.entries(d.labels as Record<string, string>)) if (v.trim()) labels[k as PrintLabel] = v.trim();
   const logo = d.logo as { position: LogoPosition; heightMm: number };
@@ -252,11 +289,12 @@ export function checkPrintDesign(input: unknown): { design: PrintDesign } | { pr
       marginMm: d.marginMm as number,
       // rebuilt field by field, so nothing else rides along
       logo: { position: logo.position, heightMm: logo.heightMm },
-      show,
+      show: rows ? showOfRows(rows, show) : show,
       labels,
       secondLang: d.secondLang as Lang | null,
       bankDetails: d.bankDetails as string,
-      terms: d.terms as string
+      terms: d.terms as string,
+      ...(rows ? { rows } : {})
     }
   };
 }

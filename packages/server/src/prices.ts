@@ -54,7 +54,8 @@ export function convertMinor(amount: number, from: CurrencyCode, to: CurrencyCod
 /**
  * The unit price to fill in when this party buys this item: the party's list (wholesale → item_prices, else the
  * car-parts wholesale price, else retail), in the asked currency (the item's own currency when none is asked),
- * converted at the document's own rate when given (else the default rate).
+ * converted at the document's own rate when given (else the default rate). A rate of exactly 1.00 is a dinar document's
+ * own, never a dollar's: the wholesale order form of 2.0 sends it, and gets the default rate like one that sends none.
  */
 export function priceFor(db: Db, itemId: string, partyId: string | null, currency?: CurrencyCode, rateX100?: number): PriceQuote {
   const item = db.prepare('SELECT sale_price, sale_currency FROM items WHERE id = ?').get(itemId) as { sale_price: number | null; sale_currency: CurrencyCode | null } | undefined;
@@ -68,7 +69,8 @@ export function priceFor(db: Db, itemId: string, partyId: string | null, currenc
     if (w) ({ price, source } = w);
   }
   const want = currency ?? own;
-  return { itemId, price: convertMinor(price, own, want, rateX100 ?? getSettings(db).defaultRateX100), currency: want, list, source, converted: want !== own };
+  const rate = rateX100 === undefined || rateX100 === 100 ? getSettings(db).defaultRateX100 : rateX100;
+  return { itemId, price: convertMinor(price, own, want, rate), currency: want, list, source, converted: want !== own };
 }
 
 export function setPartyPriceList(db: Db, partyId: string, list: PriceList, user: string): { partyId: string; list: PriceList } {

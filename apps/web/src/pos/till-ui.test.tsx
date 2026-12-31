@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -9,6 +10,7 @@ import { PaymentPanel, type PaySummary } from './PaymentPanel.tsx';
 import { askBeforeClear, ClearDialog, Keypad, ShortcutsHelp, TILL_KEYS } from './Dialogs.tsx';
 import { protectTill, tillProtected, type SupervisorRules } from './rules-api.ts';
 import { CartLines } from './Cart.tsx';
+import { openNotes } from './shared.ts';
 import { TILL_UI_TEXT } from '../i18n/till-ui.ts';
 import { tillPart, tillSource } from '../till-source.ts';
 import type { ItemView } from '../api.ts';
@@ -120,6 +122,17 @@ describe('the cart', () => {
     expect(html).toMatch(/pos-line-n num">1<.*Tea.*pos-line-n num">2<.*Sugar/);
   });
 
+  it('shows no unit to change on an open-price line (its amount is for what was typed), and keeps the notes within what the server takes', () => {
+    const boxed = { ...tea, units: [{ unit: 'box', factorMilli: 12_000, salePrice: null }] } as unknown as ItemView;
+    const line = { item: boxed, qtyMilli: 1000, unitPrice: 2000, unit: null };
+    const cart = (l: typeof line & { openNo?: number }) => wrap(<CartLines cart={[l]} currency="IQD" warehouseId="w" offerByLine={{}} offerNames={{}} flash={null} rxItems={new Set()}
+      onQty={() => {}} onUnit={() => {}} onLine={() => {}} onRemove={() => {}} onPrice={null} />);
+    expect(cart(line)).toContain('title="Unit"');
+    expect(cart({ ...line, openNo: 1 })).not.toContain('title="Unit"');
+    expect(openNotes([{ ...line, openNo: 1, note: 'bag' }, line, { ...line, openNo: 2, note: 'ice' }], (l) => l.item.code)).toBe('TEA: bag · TEA: ice');
+    expect(openNotes(Array.from({ length: 9 }, (_, i) => ({ ...line, openNo: i + 1, note: 'x'.repeat(120) })), () => 'Tea')).toHaveLength(500);
+  });
+
   it('says so when empty', () => {
     expect(wrap(<CartLines cart={[]} currency="IQD" warehouseId="w" offerByLine={{}} offerNames={{}} flash={null} rxItems={new Set()}
       onQty={() => {}} onUnit={() => {}} onLine={() => {}} onRemove={() => {}} onPrice={null} />)).toContain('pos-empty');
@@ -197,17 +210,30 @@ describe('the payment panel', () => {
 
   it('prints straight after "Sale & print", takes F10 for it, and keeps the tools of the simple till under More', () => {
     const register = tillPart('Register.tsx');
-    expect(register).toContain('onPayPrint={() => void pay(false, undefined, true)}');
-    expect(register).toContain("else if (e.key === 'F10' && cartRef.current) { e.preventDefault(); void payRef.current(false, undefined, true); }");
+    expect(register).toContain('onPayPrint={() => void pay(false, true)}');
+    expect(register).toContain("else if (e.key === 'F10' && cartRef.current) { e.preventDefault(); void payRef.current(false, true); }");
     expect(register).toContain("else if (e.key === 'F10' && receipt) { e.preventDefault(); void printReceipt(); }");
     // the receipt is printed once it is on the page, for a sale sent and for one kept while the office is away
     expect(register).toMatch(/if \(!receipt \|\| !printNext\.current\) return;\s+printNext\.current = false;\s+const timer = window\.setTimeout\(\(\) => \{ void printReceipt\(\); \}, 60\);/);
     expect(register).toContain('printNext.current = print;');
-    expect(register).toContain('if (again) await pay(exact, again, print);');
+    expect(register).toContain('if (again) await payOnce(exact, again, print);');
     const more = register.slice(register.indexOf("{dialog === 'more' && ("), register.indexOf('{showHeld && ('));
     for (const tool of ["reveal('discount')", "reveal('customer')", "reveal('cash')", "setDialog('voucherPay')", 'hold();', 'checked={prefs.full}']) expect(more, tool).toContain(tool);
     // and they go away again with the basket
     expect(register).toMatch(/const clearNow = \(\) => \{\s+setShow\(\{ customer: false, discount: false, cash: false \}\);/);
+  });
+
+  it('one press of Pay is one sale: a second press, or a key held down, does nothing until the first has ended', () => {
+    const register = tillPart('Register.tsx');
+    const pay = register.slice(register.indexOf('const paying = useRef(false);'), register.indexOf('const payOnce ='));
+    expect(pay).toContain('if (!canPay || paying.current) return;');
+    // taken before anything is waited for, and given back only once the till has drawn the end of it
+    expect(pay.indexOf('paying.current = true;')).toBeLessThan(pay.indexOf('await payOnce('));
+    expect(pay).toContain('useEffect(() => { paying.current = false; }, [payEnded]);');
+    expect(pay.match(/paying\.current = false/g)).toHaveLength(1);
+    // every way to pay goes through it
+    expect(register.match(/\bpayOnce\(/g)).toHaveLength(2);
+    expect(register).toContain('e.repeat');
   });
 
   it('the full till shows the change big, or what is short, and the rounding of the cash', () => {
@@ -398,7 +424,7 @@ describe('a credit receipt shows the customer\u2019s debt (2.0.2)', () => {
   it('prints both lines on the standard receipt and under a company\u2019s own design, and sends them on WhatsApp', () => {
     const receipt = tillPart('Receipt.tsx');
     expect(receipt).toContain("{owed && <><div className=\"pos-r-sep\" /><OwedRows owed={owed} /></>}");
-    expect(receipt).toContain('{owed && <div className="pos-receipt pos-r-owed"><OwedRows owed={owed} /></div>}');
+    expect(receipt).toContain('{!arranged && owed && <div className="pos-receipt pos-r-owed"><OwedRows owed={owed} /></div>}');
     expect(receipt).toContain("receiptMessage(m, names ? m.name(names) : '', invoice, owedOnReceipt(invoice))");
   });
 });
@@ -419,5 +445,55 @@ describe('the receipt number as a barcode (2.0.2)', () => {
     const receipt = tillPart('Receipt.tsx');
     expect(receipt).toContain('{bars && <ReceiptBarcode bars={bars} />}');
     expect(receipt).not.toMatch(/https?:\/\//);
+  });
+
+  it('is a whole number of the printer’s dots a bar on a 58 mm roll, or left out there when it would not fit (2.1)', async () => {
+    const { receipt58BarcodeMm, receiptBarcode, ReceiptBarcode } = await import('./Receipt.tsx');
+    expect(receiptBarcode({ number: 'INV-2026-0042' })!.modules).toBe(167);
+    expect(receipt58BarcodeMm({ modules: 167 })).toBe(46.75);
+    expect(receipt58BarcodeMm({ modules: 178 })).toBe(49.5);
+    expect(receipt58BarcodeMm({ modules: 192 })).toBe(53);
+    expect(receipt58BarcodeMm({ modules: 193 })).toBeNull();
+    // each module two dots of 0.125 mm: the drawing is as many modules wide as its viewBox
+    const bars = receiptBarcode({ number: 'INV-2026-00421' })!;
+    const html = wrap(<ReceiptBarcode bars={bars} />);
+    expect(html).toContain('style="--bar58:49.5mm"');
+    expect(html).toContain(`viewBox="-10 0 ${49.5 / 0.25} 40"`);
+    expect(html).not.toContain('no-bars58');
+    // a number too long for the roll: the bars are there for 80 mm paper, and the number always
+    const long = receiptBarcode({ number: 'BRANCH-TWO/INV-2026-0042' })!;
+    const wide = wrap(<ReceiptBarcode bars={long} />);
+    expect(wide).toContain('class="pos-r-center pos-r-barcode no-bars58"');
+    expect(wide).not.toContain('--bar58');
+    expect(wide).toContain('BRANCH-TWO/INV-2026-0042');
+    const css = tillCss();
+    expect(css).toContain("html[data-print-paper='receipt58'] .pos-r-barcode svg { inline-size: var(--bar58); margin-inline: calc((100% - var(--bar58)) / 2); }");
+    expect(css).toContain("html[data-print-paper='receipt58'] .pos-r-barcode.no-bars58 svg { display: none; }");
+    // an 80 mm receipt keeps its barcode as wide as the roll
+    expect(css).toContain('\n  .pos-r-barcode svg { display: block; inline-size: 100%; block-size: 10mm; }');
+  });
+});
+
+const tillCss = () => readFileSync(new URL('../pos.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+
+describe('the till at 1280×720 (2.1)', () => {
+  const css = tillCss();
+
+  it('leaves the page no taller than the window: under it only what the register left', () => {
+    // 32 px of page under a till that left 12: always a scrollbar, whose width took the till under its three columns
+    const left = /- bottom - (\d+)\);/.exec(tillPart('Register.tsx'))?.[1];
+    expect(left).toBe('12');
+    expect(css).toContain(`@media screen { .content:has(.pos-v2 .pos-body[style]) { padding-block-end: ${left}px; } }`);
+  });
+
+  it('gives the payment the whole height of its column where the items go under the basket, so they never cover its buttons', () => {
+    const two = '@container (max-width: 1150px) { .pos-v2 .pos-body[style] > .pos-pay-panel { grid-column: 2; grid-row: 1 / -1; } .pos-v2 .pos-body[style] > .pos-items { grid-column: 1; } }';
+    const one = '@container (max-width: 760px) { .pos-v2 .pos-body[style] > :is(.pos-pay-panel, .pos-items) { grid-column: auto; grid-row: auto; } }';
+    expect(css).toContain(two);
+    // one column again on a narrower till: after the rule it takes back
+    expect(css.indexOf(one)).toBeGreaterThan(css.indexOf(two));
+    // the two rows it spans are named, and the three columns still begin at the same width
+    expect(css).toContain('@container (max-width: 1150px) { .pos-v2 .pos-body[style] { grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); } }');
+    expect(css).toContain('@container (max-width: 1150px) { .pos-v2 .pos-body { grid-template-columns: minmax(0, 1fr) minmax(310px, 370px); }');
   });
 });

@@ -1,7 +1,8 @@
 import { createContext, useContext, useState } from 'react';
 import { Linking, View } from 'react-native';
 import { OfficeError } from '../api';
-import { LANG_NAMES, LANGS, money, type Lang } from '../i18n';
+import { withItem } from '../explain';
+import { LANG_NAMES, LANGS, money, privacyUrl, type Lang } from '../i18n';
 import { hashPin, validPin, weakPin, type AutoLock, type LockSettings } from '../lock';
 import { isPending, type OutboxItem } from '../outbox';
 import { actsAs, lockRequired } from '../roles';
@@ -10,7 +11,7 @@ import type { ThemeChoice } from '../theme';
 import {
   Banner, Button, Card, EmptyState, Group, IconButton, KeyPad, ListItem, PinDots, Screen, Section, Segmented, Txt, useApp, useLook
 } from '../ui';
-import { confirm } from './items';
+import { confirm } from '../confirm';
 
 /** The phone's own settings, kept by App. */
 export interface Prefs {
@@ -27,11 +28,9 @@ export interface Prefs {
 export const PrefsCtx = createContext<Prefs | null>(null);
 const usePrefs = () => useContext(PrefsCtx)!;
 
-export const PRIVACY_URL = 'https://qasaerp.com/privacy/';
-
 export function MoreScreen() {
   const { t, lang } = useLook();
-  const { go, outbox, company, me, via, state, can } = useApp();
+  const { go, outbox, others, company, me, via, state, can } = useApp();
   const prefs = usePrefs();
   const waiting = outbox.filter((o) => !o.result).length;
   const who = actsAs(me);
@@ -60,8 +59,8 @@ export function MoreScreen() {
       </Section>
       <Section title={t('unpair')}>
         <Button kind="danger" icon="unlink" label={t('unpair')} onPress={async () => {
-          const text = t('unpairConfirm') + (waiting ? `\n\n${t('unpairQueued', { n: waiting })}` : '');
-          if (await confirm(t('unpair'), text, t('unpair'), t('cancel'))) await prefs.unpair();
+          const text = t('unpairConfirm') + (waiting + others.length ? `\n\n${t('unpairQueued', { n: waiting + others.length })}` : '');
+          if (await confirm(t('unpair'), text, t('unpair'), t('cancel'), 'danger')) await prefs.unpair();
         }} />
       </Section>
     </Screen>
@@ -80,7 +79,7 @@ const refusalOf = (o: OutboxItem) => (o.errorDetail ? new OfficeError(400, 'vali
 
 export function OutboxScreen() {
   const { t, lang } = useLook();
-  const { outbox, nav, sendOutbox, retryOutbox, deleteOutbox, state, explain } = useApp();
+  const { outbox, others, nav, sendOutbox, retryOutbox, deleteOutbox, deleteOthers, state, explain } = useApp();
   const describe = (o: OutboxItem) => [
     o.summary.amount !== undefined && o.summary.currency ? money(o.summary.amount, o.summary.currency, lang) : null,
     o.summary.lines ? t('linesN', { n: o.summary.lines }) : null,
@@ -89,7 +88,7 @@ export function OutboxScreen() {
   return (
     <Screen title={t('outbox')} onBack={() => nav({ type: 'back' })}
       footer={outbox.some(isPending) ? <Button icon="send" label={t('sendNow')} onPress={sendOutbox} disabled={state === 'connecting'} /> : undefined}>
-      {!outbox.some((o) => !o.result) && <EmptyState icon="check" title={t('outboxEmpty')} />}
+      {!outbox.some((o) => !o.result) && !others.length && <EmptyState icon="check" title={t('outboxEmpty')} />}
       {/* receipts (1.1: and expenses) that went later, by themselves: what the office made of each, until cleared */}
       {(['receipt', 'expense'] as const).filter((kind) => outbox.some((o) => o.result && o.kind === kind)).map((kind) => (
         <Section key={kind} title={t(kind === 'expense' ? 'expSentTitle' : 'receiptsSent')}>
@@ -118,17 +117,31 @@ export function OutboxScreen() {
                 <View style={{ flex: 1 }}>
                   <Txt v="bodyStrong">{`${t(KIND_TEXT[o.kind])} · ${o.summary.title}`}</Txt>
                   <Txt v="caption" tone="ink3">{describe(o)}</Txt>
+                  {/* two moves between the same warehouses read alike, and the PC gets a draft */}
+                  {o.kind === 'transfer' && !!o.summary.items?.length && <Txt v="caption" tone="ink2">{o.summary.items.join(lang === 'en' ? ', ' : '، ')}</Txt>}
+                  {o.kind === 'transfer' && <Txt v="caption" tone="ink3">{t('mvQueuedNote')}</Txt>}
                 </View>
                 <IconButton icon="trash" tone="bad" label={t('deleteItem')} onPress={async () => {
-                  if (await confirm(t('deleteItem'), t('deleteConfirm'), t('deleteItem'), t('cancel'))) await deleteOutbox(o.id);
+                  if (await confirm(t('deleteItem'), t('deleteConfirm'), t('deleteItem'), t('cancel'), 'danger')) await deleteOutbox(o.id);
                 }} />
               </View>
               {o.error && (
-                <Banner kind="bad" text={t('refusedBy', { r: explain(refusalOf(o)) })} action={{ label: t('retry'), onPress: () => void retryOutbox(o.id) }} />
+                <Banner kind="bad" text={t('refusedBy', { r: withItem(explain(refusalOf(o)), refusalOf(o), o.summary.items) })} action={{ label: t('retry'), onPress: () => void retryOutbox(o.id) }} />
               )}
             </View>
           ))}
         </Group>
+      )}
+      {/* made while the phone was paired for another company or person: whose, and how many, never what */}
+      {others.length > 0 && (
+        <Section title={t('othersTitle')}>
+          <Card>
+            <Txt>{t('othersText', { n: others.length, w: [...new Set(others.map((o) => o.owner?.name).filter(Boolean))].join(lang === 'en' ? ', ' : '، ') })}</Txt>
+            <Button kind="danger" icon="trash" label={t('othersDelete')} onPress={async () => {
+              if (await confirm(t('othersDelete'), t('othersConfirm', { n: others.length }), t('othersDelete'), t('cancel'), 'danger')) await deleteOthers();
+            }} />
+          </Card>
+        </Section>
       )}
     </Screen>
   );
@@ -211,7 +224,7 @@ export function SecurityScreen({ required = false }: { required?: boolean } = {}
 // ——— about ———
 
 export function AboutScreen() {
-  const { t } = useLook();
+  const { t, lang } = useLook();
   const { nav, company, me } = useApp();
   const prefs = usePrefs();
   const who = actsAs(me);
@@ -226,7 +239,7 @@ export function AboutScreen() {
         <ListItem icon="user" title={t('actsAs')} subtitle={who ?? t('owner')} />
       </Group>
       <Txt v="caption" tone="ink2">{t('pairPrivacy')}</Txt>
-      <Button kind="secondary" icon="shield" label={t('privacy')} onPress={() => void Linking.openURL(PRIVACY_URL)} />
+      <Button kind="secondary" icon="shield" label={t('privacy')} onPress={() => void Linking.openURL(privacyUrl(lang))} />
       <Txt v="caption" tone="ink3">{t('credits')}</Txt>
     </Screen>
   );

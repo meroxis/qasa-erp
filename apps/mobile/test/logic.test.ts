@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { coreApi, OfficeError } from '../src/api';
-import { explainWith } from '../src/explain';
+import { explainWith, withItem } from '../src/explain';
 import { KEYS, qty, TEXT_PARTS, translate, type Key } from '../src/i18n';
 import { LinkError, type OfficeLink } from '../src/link';
 import { hashPin, lockoutMs, parseLockSettings, shouldLock, validPin, verifyPin, weakPin } from '../src/lock';
@@ -11,7 +11,7 @@ import { ownerApi } from '../src/owner/api';
 import { askMine } from '../src/owner/dayclose';
 import { readPairingCode, validAddress } from '../src/pairing';
 import { encodePairingCode, generateKeyPair, type PairingCode } from '../src/protocol';
-import { actsAs, ALL_FEATURES, BASE_FEATURES, featuresOf, FIGURES_ROLES, lockRequired, needsNewerOffice, OFFER_OF, offered, runsTheOffice, type Me } from '../src/roles';
+import { actsAs, anotherOwner, whoIs, ALL_FEATURES, BASE_FEATURES, featuresOf, FIGURES_ROLES, lockRequired, needsNewerOffice, OFFER_OF, offered, runsTheOffice, type Me } from '../src/roles';
 import { staffApi } from '../src/staff/api';
 import { UUID_V4, uuidV4 } from '../src/uuid';
 
@@ -233,6 +233,44 @@ describe('the office\'s refusals in words (explain.ts)', () => {
   });
 });
 
+describe('who the phone acts as, for what waits on it', () => {
+  const as = (id: string, companyTag?: string): Me => ({ signInRequired: true, user: { id, name: 'Las', roles: ['sales'], permissions: ['sales'] }, ...(companyTag ? { companyTag } : {}) });
+  const owner: Me = { signInRequired: false, user: null };
+
+  it('is the user\'s id, the owner without sign-in, and nobody until the office has said', () => {
+    expect([whoIs(null), whoIs(owner), whoIs(as('u-1'))]).toEqual([null, '', 'u-1']);
+  });
+
+  it('is another when the PC has another company open, or the phone another user; not when the office starts to use sign-in or is updated', () => {
+    expect(anotherOwner(as('u-1', 'a'), as('u-1', 'b'))).toBe(true);
+    expect(anotherOwner(as('u-1', 'a'), as('u-2', 'a'))).toBe(true);
+    expect(anotherOwner(as('u-1', 'a'), as('u-1', 'a'))).toBe(false);
+    expect(anotherOwner(as('u-1'), as('u-1', 'a'))).toBe(false);
+    expect(anotherOwner(owner, as('u-1'))).toBe(false);
+    expect(anotherOwner(null, as('u-1', 'a'))).toBe(false);
+  });
+});
+
+describe('a refusal about one line of what was sent', () => {
+  it('names its item, whatever is on the screen by then', () => {
+    const items = ['Charger', 'Cable'];
+    const refused = new OfficeError(400, 'validation', [{ code: 'item_invalid', line: 2 }]);
+    const text = (e: unknown) => explainWith((k, v) => translate('en', k, v), e, null);
+    expect(withItem(text(refused), refused, items)).toBe(`Cable\n${translate('en', 'errItemInvalid')}`);
+    // about none of them, or nothing kept of the names: as it is
+    const all = new OfficeError(409, 'period_locked', null);
+    expect(withItem(text(all), all, items)).toBe(text(all));
+    expect(withItem(text(refused), refused, undefined)).toBe(text(refused));
+  });
+
+  it('says it in the PC\'s words: outside the person\'s branches', () => {
+    for (const lang of ['ar', 'en', 'ku'] as const) {
+      const e = new OfficeError(403, 'branch_forbidden', null);
+      expect(explainWith((k, v) => translate(lang, k, v), e, null)).toBe(translate(lang, 'errBranchForbidden'));
+    }
+  });
+});
+
 describe('the app lock', () => {
   const quick = { N: 2 ** 4, r: 8, p: 1 };
 
@@ -281,6 +319,12 @@ describe('the app lock', () => {
 });
 
 describe('navigation', () => {
+  it('starts anew for whoever the phone is paired for next: every tab closed, not only the one on the screen', () => {
+    let nav: NavState = navigate(initialNav(), { type: 'open', tab: 'home', route: { name: 'outbox' } });
+    nav = navigate(nav, { type: 'reset' });
+    expect(nav).toEqual(initialNav());
+  });
+
   it('goes up a tab\'s stack, then to home, then leaves the app', () => {
     let s: NavState = initialNav();
     expect(canGoBack(s)).toBe(false);

@@ -27,6 +27,10 @@ describe('the print designer\'s sample paper', () => {
     expect(en({ businessTypes: ['electricalSolar'] })[0]).toBe('Solar panel, 550 W');
     expect(en({ businessTypes: ['market'] })[0]).toBe('Rice, 5 kg');
     expect(en({ businessTypes: ['trade'] })[0]).toBe('Extension cord, 5 m');
+    // 2.1: a medicine warehouse sells by the carton and the box, to a customer with a neutral name
+    expect(en({ businessTypes: ['medicineWarehouse'] })).toEqual(['Paracetamol 500 mg, carton of 100', 'Amoxicillin 500 mg, carton of 50', 'Vitamin C 1000 mg, 20 tablets']);
+    expect(sampleLines({ businessTypes: ['medicineWarehouse'] }).map((l) => l.unit)).toEqual(['carton', 'carton', 'box']);
+    expect(sampleModel('sale', 'en', { businessTypes: ['medicineWarehouse'] }).party!.name).toBe('Al-Jisr Store');
     // the car parts sample keeps its garage and parts supplier; the others a store and a supplies company
     expect(sampleModel('sale', 'en', { businessTypes: ['autoParts'] }).party!.name).toBe('Al-Jisr Garage');
     expect(sampleModel('purchase', 'en', { businessTypes: ['autoParts'] }).party!.name).toBe('Modern Spare Parts Co.');

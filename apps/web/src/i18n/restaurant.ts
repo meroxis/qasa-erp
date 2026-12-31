@@ -100,6 +100,7 @@ export const RESTAURANT_TEXT = {
 
   rs_restaurant: ['المطعم', 'Restaurant', 'چێشتخانە'],
   rs_free: ['متاحة', 'Free', 'بەتاڵ'],
+  rs_elsewhere: ['لفرع آخر', 'Another branch', 'هی لقێکی تر'],
   rs_guests: ['{n} أشخاص', '{n} guests', '{n} کەس'],
   rs_guests__one: ['شخص واحد', '1 guest', 'یەک کەس'],
   rs_minutes: ['{n} د', '{n} min', '{n} خولەک'],
@@ -147,7 +148,10 @@ export const RESTAURANT_TEXT = {
   rs_ticketN: ['بطاقة {n}', 'Ticket {n}', 'پسوولەی {n}'],
   rs_notSent: ['لم يُرسل', 'Not sent', 'نەنێردراوە'],
   rs_printBill: ['طباعة الحساب', 'Print the bill', 'چاپکردنی حیساب'],
+  rs_billLang: ['لغة الحساب', 'Bill language', 'زمانی حیساب'],
   rs_splitEvenly: ['يُقسم بالتساوي على', 'Shared evenly by', 'بەیەکسانی دابەش دەکرێت بەسەر'],
+  // on the narrow printed bill, before the amount
+  rs_eachOf: ['لكل شخص من {p}', 'Each of {p} pays', 'هەر کەسێک لە {p}'],
   rs_eachPays: ['يدفع كل شخص {a}', 'Each pays {a}', 'هەر کەسێک {a} دەدات'],
   rs_pay: ['دفع', 'Pay', 'پارەدان'],
   rs_payAll: ['دفع الكل', 'Pay all', 'پارەدانی هەمووی'],
@@ -194,7 +198,7 @@ export const RESTAURANT_TEXT = {
   rs_kitchenHint: [
     'تُطبع بطاقات المطبخ على الطابعة المختارة لها في الإعدادات ← الطابعات.',
     'Kitchen tickets print on the printer chosen for them in Settings → Printers.',
-    'پسوولەکانی مەتبەخ لەسەر ئەو پرینتەرە چاپ دەکرێن کە لە ڕێکخستنەکان ← پرینتەرەکان بۆیان هەڵبژێردراوە.'
+    'پسوولەکانی مەتبەخ لەسەر ئەو چاپکەرە چاپ دەکرێن کە لە ڕێکخستنەکان ← چاپکەرەکان بۆیان هەڵبژێردراوە.'
   ],
 
   // the audit log (Settings → Audit log)

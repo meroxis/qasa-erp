@@ -1,6 +1,7 @@
 import type { BusinessType, CurrencyCode, EntryType, InvoiceDocKind, Lang, Names, PrintDoc, UnitCode } from '@qasa/core';
 import type { EntryView, InvoiceView } from '../api.ts';
 import type { QuoteView } from './quotes-api.ts';
+import { invoiceRows } from './bonus-api.ts';
 
 /**
  * What a printed paper says, whatever it came from (an invoice, a quotation, a voucher, a POS sale). The print
@@ -16,9 +17,28 @@ export interface PrintItemLine {
   description: string;
   unit: UnitCode | null;
   qtyMilli: number;
+  /** 2.1: goods free with the line, in the same unit: the paper prints "10 + 2", at the line's one amount */
+  freeQtyMilli?: number;
+  /** 2.1: the batches the goods came from, the free ones with them, and how much of each in the item's own unit */
+  batches?: PrintBatch[];
+  batchUnit?: UnitCode;
   unitPrice: number;
   /** lines have no discount of their own: a discount is on the whole paper (PrintModel.discount) */
   amount: number;
+}
+
+export interface PrintBatch { number: string; expiry: string | null; qtyMilli: number }
+
+/** The batches of an invoice line and of the free line with it, each batch once. One with no number and no date says nothing. */
+export function lineBatches(lines: readonly { batches?: readonly PrintBatch[] | undefined }[]): PrintBatch[] {
+  const all = new Map<string, PrintBatch>();
+  for (const b of lines.flatMap((l) => l.batches ?? [])) {
+    if (!b.number && !b.expiry) continue;
+    const key = `${b.number}\n${b.expiry ?? ''}`;
+    const had = all.get(key);
+    all.set(key, had ? { ...had, qtyMilli: had.qtyMilli + b.qtyMilli } : b);
+  }
+  return [...all.values()];
 }
 
 export interface PrintAccountLine { accountCode: string; accountName: Names; description: string; debit: number; credit: number }
@@ -32,7 +52,11 @@ export interface PrintModel {
   validUntil: string | null;
   status: 'draft' | 'final' | 'cancelled';
   partyRole: 'customer' | 'supplier' | 'party';
-  party: { name: string; code: string | null; phone: string | null; address: string | null } | null;
+  party: {
+    name: string; code: string | null; phone: string | null; address: string | null;
+    /** 2.1: a customer's licence as their card has it: its number, and its last day (printed when filled) */
+    licenceNo?: string | null; licenceExpiry?: string | null;
+  } | null;
   currency: CurrencyCode;
   rateX100: number;
   lines: PrintItemLine[];
@@ -56,6 +80,14 @@ export interface PrintModel {
   preparedBy: string;
   /** a till's cash sale: the cash handed over and the change given back, printed under the total */
   tender?: { paid: number; change: number } | null;
+  /** 2.1: the moment of a till's sale (ISO), printed beside its date on a paper arranged by hand */
+  time?: string | null;
+  /** 2.1: the number is a temporary one, given while the till was offline (no barcode: the sale gets another number) */
+  temporaryNumber?: boolean;
+  /** 2.1: what a till's receipt says after its total (payments, rounding, what the customer owes, points), in the paper's words */
+  tillRows?: { label: string; value: string; strong?: boolean; debt?: boolean }[];
+  /** 2.1: the offers and the discount of a till's sale one by one, in place of the one discount line */
+  discountRows?: { label: string; value: string; manual?: boolean }[];
 }
 
 /**
@@ -113,6 +145,8 @@ export const POS_TITLE = 'pos_receipt';
 
 const docOfInvoice = (kind: InvoiceDocKind): PrintDoc => (kind === 'sale' ? 'sale' : kind === 'purchase' ? 'purchase' : 'return');
 
+const typedQty = (l: InvoiceView['lines'][number]): number => (l.lineUnit && l.unitQtyMilli !== null ? l.unitQtyMilli : l.qtyMilli);
+
 export function invoiceModel(v: InvoiceView, extra: { barcodes?: Map<string, string>; partyBalance?: number | null; pos?: boolean } = {}): PrintModel {
   const saleSide = v.kind === 'sale' || v.kind === 'sale_return';
   return {
@@ -124,13 +158,22 @@ export function invoiceModel(v: InvoiceView, extra: { barcodes?: Map<string, str
     validUntil: null,
     status: v.status === 'posted' ? 'final' : v.status === 'cancelled' ? 'cancelled' : 'draft',
     partyRole: saleSide ? 'customer' : 'supplier',
-    party: v.partyName ? { name: v.partyName, code: v.partyCode, phone: v.partyPhone, address: v.partyAddress } : null,
+    party: v.partyName ? {
+      name: v.partyName, code: v.partyCode, phone: v.partyPhone, address: v.partyAddress,
+      ...(saleSide ? { licenceNo: v.partyLicenceNo ?? null, licenceExpiry: v.partyLicenceExpiry ?? null } : {})
+    } : null,
     currency: v.currency,
     rateX100: v.rateX100,
-    lines: v.lines.map((l) => ({
-      itemId: l.itemId, code: l.itemCode, barcode: extra.barcodes?.get(l.itemId) ?? null, name: l.itemName, description: l.description,
-      unit: l.lineUnit ?? l.unit, qtyMilli: l.lineUnit && l.unitQtyMilli !== null ? l.unitQtyMilli : l.qtyMilli, unitPrice: l.unitPrice, amount: l.amount
-    })),
+    // 2.1: a paid line and the free one after it are one line on paper
+    lines: invoiceRows(v.lines).map(({ paid, free }) => {
+      const l = (paid ?? free)!;
+      const batches = lineBatches(paid && free ? [paid, free] : [l]);
+      return {
+        ...(batches.length ? { batches, batchUnit: l.unit } : {}),
+        itemId: l.itemId, code: l.itemCode, barcode: extra.barcodes?.get(l.itemId) ?? null, name: l.itemName, description: l.description,
+        unit: l.lineUnit ?? l.unit, qtyMilli: typedQty(l), ...(paid && free ? { freeQtyMilli: typedQty(free) } : {}), unitPrice: l.unitPrice, amount: l.amount
+      };
+    }),
     accountLines: [],
     subtotal: v.subtotal,
     discount: v.discount,
@@ -143,7 +186,9 @@ export function invoiceModel(v: InvoiceView, extra: { barcodes?: Map<string, str
     terms: '',
     verifyInvoiceId: v.kind === 'sale' && v.status === 'posted' ? v.id : null,
     preparedBy: v.createdBy,
-    tender: v.tender ?? null
+    tender: v.tender ?? null,
+    ...(extra.pos ? { time: v.postedAt ?? v.createdAt } : {}),
+    ...(v.offlineRef && v.number === v.offlineRef ? { temporaryNumber: true } : {})
   };
 }
 
@@ -306,6 +351,12 @@ const SAMPLE_LINES: Record<BusinessType, SampleLine[]> = {
     ['W-102', '6260000000109', 'معجون طماطم 12 علبة', 'Tomato paste, carton of 12', 'دۆشاوی تەماتە، کارتۆنی 12', 'carton', 5_000, 18_000],
     ['W-201', null, 'سكر 50 كغم', 'Sugar, 50 kg sack', 'شەکر، گۆنیەی 50 کیلۆ', 'bag', 2_000, 60_000]
   ],
+  // 2.1: medicines by the carton and the box, everyday ones by their generic names
+  medicineWarehouse: [
+    ['MW-101', '6260000000101', 'باراسيتامول 500 ملغم، 100 علبة', 'Paracetamol 500 mg, carton of 100', 'پاراسیتامۆڵ 500 ملگم، کارتۆنی 100', 'carton', 3_000, 60_000],
+    ['MW-102', '6260000000118', 'أموكسيسيلين 500 ملغم، 50 علبة', 'Amoxicillin 500 mg, carton of 50', 'ئەمۆکسیسیلین 500 ملگم، کارتۆنی 50', 'carton', 2_000, 85_000],
+    ['MW-201', '6260000000125', 'فيتامين C ‏1000 ملغم، 20 حبة', 'Vitamin C 1000 mg, 20 tablets', 'ڤیتامین C ‏1000 ملگم، 20 حەب', 'box', 10_000, 3_000]
+  ],
   clothingShop: [
     ['POLO-L-BLK', '0400000000077', 'قميص بولو · L · أسود', 'Polo shirt · L · Black', 'کراسی پۆلۆ · L · ڕەش', 'piece', 2000, 25_000],
     ['JEAN-32-BLU', '0400000000084', 'بنطلون جينز · 32 · أزرق', 'Jeans · 32 · Blue', 'پانتۆڵی جینز · 32 · شین', 'piece', 1000, 35_000],
@@ -370,7 +421,8 @@ export function sampleModel(doc: PrintDoc, lang: Lang = 'ar', source: SampleSour
       previousBalance: 1_645_000, partyBalance: 438_000
     };
   }
-  const lines = sampleLines(source);
+  // (the first line comes from a batch, so the designer's "Batch and expiry" switch shows on the paper)
+  const lines = sampleLines(source).map((l, i): PrintItemLine => (i === 0 ? { ...l, batches: [{ number: 'A-2041', expiry: '2028-03-31', qtyMilli: l.qtyMilli }] } : l));
   const subtotal = lines.reduce((sum, l) => sum + l.amount, 0);
   // a discount of about 3% in whole quarters of a thousand, so the designer's "Discount" switch shows on the paper
   const discount = subtotal >= 10_000 ? Math.max(250, Math.floor(subtotal / 30 / 250) * 250) : 0;
@@ -401,6 +453,7 @@ export function sampleModel(doc: PrintDoc, lang: Lang = 'ar', source: SampleSour
     notes: '',
     terms: '',
     verifyInvoiceId: doc === 'sale' || doc === 'pos' ? 'sample' : null,
-    preparedBy: 'Mer'
+    preparedBy: 'Mer',
+    ...(doc === 'pos' ? { time: '2026-11-07T15:32:00' } : {})
   };
 }

@@ -1,15 +1,17 @@
 import { useRef, useState } from 'react';
-import { Image, View } from 'react-native';
+import { Image, Keyboard, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { today, type Currency, type Settings } from '../../api';
 import { readAmount } from '../../documents';
 import { dateText, money, nameIn, qty } from '../../i18n';
+import { unlessChosen, useNextBegun } from '../../lists';
 import { recall, remember } from '../../office-cache';
 import { PHOTOS_MAX } from '../../outbox';
 import { radius, space } from '../../theme';
-import { Banner, Button, Chip, ErrorState, Field, IconButton, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook } from '../../ui';
+import { Banner, Button, Chip, ErrorState, Field, IconButton, Screen, Section, Segmented, Skeleton, Txt, useApp, useLook, useNotice, useShown } from '../../ui';
 import { useLoad } from '../../use-load';
+import { useSending } from '../../use-sending';
 import type { MoneyAccount } from '../../staff/api';
 import {
   CATEGORY_TEXT, DAYS_BACK, daysBefore, EXPENSE_CATEGORIES, expenseBody, expenseOutcome, NOTE_MAX, OUTCOME_TEXT, PHOTO_STEPS, photoFits, resizeFor,
@@ -54,9 +56,11 @@ export function ExpenseScreen() {
   const [note, setNote] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [shooting, setShooting] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn' | 'info'; text: string } | null>(null);
+  const { busy, sending } = useSending();
+  const [message, setMessage] = useNotice();
   const minor = readAmount(amount, currency);
+  const begun = useNextBegun(category, amount, note, currency, photo, cash, back);
+  const shown = useShown();
   const day = daysBefore(today(), back);
   const photos = outbox.filter((o) => o.blob).length;
   const close = () => nav({ type: 'back' });
@@ -83,29 +87,35 @@ export function ExpenseScreen() {
     }
   }
 
-  async function save(data: { accounts: MoneyAccount[]; cash: string | null }) {
+  const save = (data: { accounts: MoneyAccount[]; cash: string | null }) => sending(async () => {
     const from = cash ?? defaultCash(data);
     if (!category || minor === null || !from) return;
     if (photo && photos >= PHOTOS_MAX) { setMessage({ kind: 'warn', text: t('expTooManyPhotos', { n: photos }) }); return; }
-    setBusy(true);
     setMessage(null);
+    Keyboard.dismiss();
+    // (the next expense begun while this one was on its way stays, its kind too when it is the same one)
+    const cleared = () => {
+      if (!begun()) setCategory(unlessChosen(category, null));
+      setAmount(unlessChosen(amount, ''));
+      setNote(unlessChosen(note, ''));
+      setPhoto(unlessChosen(photo, null));
+    };
+    // refused after the next one was begun, or this page left: this one waits apart (with its photo), neither written over
+    // nor gone
+    let kept = false;
     try {
       const body = expenseBody({ category, amount: minor, currency, cashAccountCode: from, date: day, note, lang });
-      const { result, answer } = await queueFor('expense', body, { title: t(CATEGORY_TEXT[category]), amount: minor, currency }, undefined, photo ?? undefined);
+      const { result, answer } = await queueFor('expense', body, { title: t(CATEGORY_TEXT[category]), amount: minor, currency }, undefined, photo ?? undefined, () => (kept = !shown.current || begun()));
       const outcome = expenseOutcome(result, answer);
       const rate = (answer as { rateX100?: unknown } | null)?.rateX100;
       const usd = currency === 'USD' && typeof rate === 'number' ? ` ${t('expUsdRate', { r: qty(rate * 1000) })}` : '';
       setMessage({ kind: outcome === 'queued' ? 'info' : 'ok', text: outcome === 'queued' ? t('queuedOne') : t(OUTCOME_TEXT[outcome]) + usd });
-      setAmount('');
-      setNote('');
-      setPhoto(null);
-      setCategory(null);
+      cleared();
     } catch (e) {
-      setMessage({ kind: 'bad', text: e instanceof Error && e.message === 'outbox_photos_full' ? t('expTooManyPhotos', { n: photos }) : explain(e) });
-    } finally {
-      setBusy(false);
+      if (kept) cleared();
+      setMessage({ kind: 'bad', text: kept ? t('refusedApart', { w: `${t(CATEGORY_TEXT[category])} · ${money(minor, currency, lang)}`, r: explain(e) }) : e instanceof Error && e.message === 'outbox_photos_full' ? t('expTooManyPhotos', { n: photos }) : explain(e) });
     }
-  }
+  });
 
   if (shooting) {
     return (
@@ -123,15 +133,15 @@ export function ExpenseScreen() {
   const data = load.data;
   const from = cash ?? defaultCash(data);
   return (
-    <Screen title={t('expTitle')} onBack={close}
+    <Screen title={t('expTitle')} onBack={close} notice={message}
       footer={<Button icon="check" label={t('expSave')} onPress={() => void save(data)} busy={busy} disabled={!category || minor === null || !from} />}>
       <Section title={t('expWhatFor')}>
         <View accessibilityRole="radiogroup" accessibilityLabel={t('expWhatFor')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
-          {EXPENSE_CATEGORIES.map((c) => <Chip key={c} label={t(CATEGORY_TEXT[c])} on={category === c} onPress={() => setCategory(c)} />)}
+          {EXPENSE_CATEGORIES.map((c) => <Chip key={c} label={t(CATEGORY_TEXT[c])} on={category === c} onPress={() => { setCategory(c); setMessage(null); }} />)}
         </View>
       </Section>
       <Segmented<Currency> label={t('currency')} value={currency} onChange={setCurrency} options={[{ value: 'IQD', label: t('iqdShort') }, { value: 'USD', label: '$' }]} />
-      <Field label={t('amount')} value={amount} onChangeText={setAmount} keyboardType={currency === 'USD' ? 'decimal-pad' : 'number-pad'} numeric
+      <Field label={t('amount')} value={amount} onChangeText={(v) => { setAmount(v); setMessage(null); }} keyboardType={currency === 'USD' ? 'decimal-pad' : 'number-pad'} numeric
         error={amount && minor === null ? t('amountInvalid') : undefined} hint={minor ? money(minor, currency, lang) : undefined} />
       {currency === 'USD' && <Banner kind="info" text={t('expUsdOffice')} />}
       <Section title={t('expPaidFrom')}>
@@ -163,7 +173,6 @@ export function ExpenseScreen() {
         </View>
         <Txt v="caption" tone="ink3">{t('expPhotoHelp')}</Txt>
       </Section>
-      {message && <Banner kind={message.kind} text={message.text} />}
     </Screen>
   );
 }

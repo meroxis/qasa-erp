@@ -40,7 +40,7 @@ export function PriceCheckerScreen({ fetcher = fetch, hash }: { fetcher?: typeof
   const [result, setResult] = useState<PriceCheck | null>(null);
   const [slides, setSlides] = useState<SlideOffer[]>([]);
   const [slide, setSlide] = useState(0);
-  const [problem, setProblem] = useState<'token' | 'network' | null>(null);
+  const [problem, setProblem] = useState<'token' | 'network' | 'plan' | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const clear = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -58,7 +58,9 @@ export function PriceCheckerScreen({ fetcher = fetch, hash }: { fetcher?: typeof
 
   const failed = useCallback((e: unknown) => {
     const status = (e as { status?: number }).status;
-    if (status === 401) { store(TOKEN_KEY, null); setToken(null); setProblem('token'); } else setProblem('network');
+    if (status === 401) { store(TOKEN_KEY, null); setToken(null); setProblem('token'); }
+    // (409: the trial or the plan ended; the token is kept, so the screen goes on by itself after a renewal)
+    else setProblem(status === 409 ? 'plan' : 'network');
   }, []);
 
   // the offers on now, asked again every five minutes
@@ -146,6 +148,7 @@ export function PriceCheckerScreen({ fetcher = fetch, hash }: { fetcher?: typeof
           <p className="muted">{t('mx_pcIdle')}</p>
         )}
         {problem === 'network' && <p className="muted small">{t('mx_pcOffline')}</p>}
+        {problem === 'plan' && <p className="muted small">{t('mx_pcPlanEnded')}</p>}
       </section>
       {credited.length > 0 && <footer className="muted" style={{ fontSize: 12 }}>{t('plk_credit', { s: creditNames(credited) })}</footer>}
       {/* 2.0.3: one from a free picture library names its author and licence */}

@@ -206,16 +206,35 @@ export function resolvePlan(input: { license: LicenseInfo | null; trialStarted: 
 /**
  * What a company does. It decides which industry pages show in the menu (chosen at the start, changed in Settings);
  * the plan still decides which of them can be used. 'trade' is the general accounting, sales, purchases and stock;
- * 'market' (1.4) is a supermarket or mini-market: the same pages, started for selling at the till by barcode and weight.
+ * 'market' (1.4) is a supermarket or mini-market: the same pages, started for selling at the till by barcode and weight;
+ * 'medicineWarehouse' (2.1) sells medicines to pharmacies: the wholesale and the pharmacy pages (BUSINESS_BRINGS).
  */
-export const BUSINESS_TYPES = ['trade', 'market', 'realEstate', 'mobileShop', 'autoParts', 'engineeringWorks', 'electricalSolar', 'generators', 'pharmacy', 'petrolStation', 'goldShop', 'wholesale', 'clothingShop', 'restaurant'] as const;
+export const BUSINESS_TYPES = ['trade', 'market', 'realEstate', 'mobileShop', 'autoParts', 'engineeringWorks', 'electricalSolar', 'generators', 'pharmacy', 'petrolStation', 'goldShop', 'wholesale', 'medicineWarehouse', 'clothingShop', 'restaurant'] as const;
 export type BusinessType = (typeof BUSINESS_TYPES)[number];
 
-/** The plan feature each industry needs (general trade needs none). */
+/** The plan feature each industry needs (general trade needs none); every feature it uses: businessFeatures below. */
 export const BUSINESS_FEATURE: Record<BusinessType, Feature | null> = {
   trade: null, market: null, realEstate: 'realEstate', mobileShop: 'mobileShop', autoParts: 'autoParts', engineeringWorks: 'engineeringWorks', electricalSolar: 'electricalSolar', generators: 'generators',
-  pharmacy: 'pharmacy', petrolStation: 'petrolStation', goldShop: 'goldShop', wholesale: 'wholesale', clothingShop: 'clothingShop', restaurant: 'restaurant'
+  pharmacy: 'pharmacy', petrolStation: 'petrolStation', goldShop: 'goldShop', wholesale: 'wholesale', medicineWarehouse: 'wholesale', clothingShop: 'clothingShop', restaurant: 'restaurant'
 };
+
+/**
+ * The types whose pages a type shows beside its own (2.1). A company's settings keep only what it chose (never this
+ * list written out), so a medicine warehouse does not become a pharmacy with a counter: the till, offers and the other
+ * shop pages follow the choice itself, and its two "also does" stay free.
+ */
+export const BUSINESS_BRINGS: Partial<Record<BusinessType, readonly BusinessType[]>> = { medicineWarehouse: ['wholesale', 'pharmacy'] };
+
+/** The types whose pages a company sees: the ones it chose, then what those bring, each once. */
+export function businessPages(types: readonly BusinessType[] | null | undefined): BusinessType[] {
+  const chosen = types ?? [];
+  return [...new Set([...chosen, ...chosen.flatMap((t) => BUSINESS_BRINGS[t] ?? [])])];
+}
+
+/** Every plan feature a type uses: its own and those of what it brings, each once (none for general trade). */
+export function businessFeatures(type: BusinessType): Feature[] {
+  return [...new Set(businessPages([type]).flatMap((t) => BUSINESS_FEATURE[t] ?? []))];
+}
 
 export function isBusinessType(value: unknown): value is BusinessType {
   return typeof value === 'string' && (BUSINESS_TYPES as readonly string[]).includes(value);

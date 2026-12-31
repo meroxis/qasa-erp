@@ -4,17 +4,19 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { FONT_SOURCES } from '../fonts';
 import type { PdfFonts } from './pdf';
-import { shareExpired } from './share';
+import { inTime, PDF_LIMIT_MS, shareExpired } from './share';
 
 /**
- * The files the staff's 1.1 features leave on the phone, and where they go: a receipt's photo from the camera and its
- * smaller copy (deleted as soon as the photo is kept in the outbox, and swept at every start), and the last PDF shared
- * (kept in the app's own cache until the next share, the next start, or SHARE_KEEP_MS after the share, so the app it
- * was handed to can still read it when the user sends it). Nothing is written anywhere else; Android backup is off.
+ * The files the app leaves on the phone for a moment, and where they go: a receipt's photo from the camera, an item's
+ * picture from the camera or the gallery (the system's picker leaves this app a copy, which may still say where it was
+ * taken), and the smaller copies made of them, deleted as soon as the small one is read and swept at every start and
+ * when the phone is unpaired; and the last PDF shared (kept in the app's own cache until the next share, the next start,
+ * or SHARE_KEEP_MS after the share, so the app it was handed to can still read it when the user sends it). Nothing is
+ * written anywhere else; Android backup is off.
  */
 
-/** Where the camera and the image manipulator leave their pictures (this app's own cache). */
-const TEMP_DIRS = ['Camera', 'ImageManipulator'];
+/** Where the camera, the gallery's picker and the image manipulator leave their pictures, and the PDF maker a PDF the app was stopped over (this app's own cache). */
+const TEMP_DIRS = ['Camera', 'ImagePicker', 'ImageManipulator', 'Print'];
 const shareDir = () => new Directory(Paths.cache, 'share');
 
 let sharedAt: number | null = null;
@@ -36,7 +38,7 @@ function emptyShareFolder(): void {
   sharedAt = null;
 }
 
-/** At start: the camera's and the manipulator's leftovers, and the last PDF shared. */
+/** At start and when unpaired: the camera's, the picker's and the manipulator's leftovers, and the last PDF shared. */
 export function cleanTemporaryFiles(): void {
   for (const name of TEMP_DIRS) {
     try {
@@ -73,12 +75,13 @@ export function pdfFonts(): Promise<PdfFonts | null> {
 
 /**
  * Makes the PDF of `html` (A4) and hands it to Android's share sheet as `<ref>.pdf`. The previous PDF goes first; this
- * one stays until the next share, the next start, or SHARE_KEEP_MS after now.
+ * one stays until the next share, the next start, or SHARE_KEEP_MS after now. A PDF not made within PDF_LIMIT_MS is given
+ * up (PdfTooLate): one that comes later is deleted, never opened or shared.
  */
 export async function sharePdf(html: string, ref: string, dialogTitle: string): Promise<void> {
   emptyShareFolder();
   // A4 in points; the page's own print rules (pdf.ts) set its margins
-  const made = await Print.printToFileAsync({ html, width: 595, height: 842 });
+  const made = await inTime(Print.printToFileAsync({ html, width: 595, height: 842 }), PDF_LIMIT_MS, (late) => deleteTemporary(late.uri));
   const dir = shareDir();
   dir.create({ intermediates: true, idempotent: true });
   const target = new File(dir, `${ref}.pdf`);

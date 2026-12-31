@@ -1,12 +1,14 @@
-import { useState } from 'react';
 import { View } from 'react-native';
-import { today, type Settings } from '../api';
+import { today } from '../api';
 import { cartCurrency, lineAmount, linesIn, orderBody, paymentReady, saleBody, total, type Payment } from '../documents';
-import { money, nameIn } from '../i18n';
-import { useLists } from '../lists';
+import { withItem } from '../explain';
+import { money, nameIn, onePhone } from '../i18n';
+import { nextBegun, useLists } from '../lists';
+import { lastTerms, sellingTerms } from '../own-safe';
 import { space } from '../theme';
-import { Banner, Button, Card, Chip, EmptyState, Group, IconButton, ListItem, Screen, Section, Segmented, Stepper, Txt, useApp, useLook } from '../ui';
+import { Banner, Button, Card, Chip, EmptyState, Group, IconButton, ListItem, Screen, Section, Segmented, Stepper, Txt, useApp, useLook, useNotice, useShown } from '../ui';
 import { useLoad } from '../use-load';
+import { useSending } from '../use-sending';
 
 /**
  * The sale being made: its lines with their quantities, the customer (or a walk-in customer paying cash), the
@@ -16,13 +18,18 @@ import { useLoad } from '../use-load';
  */
 export function CartScreen() {
   const { t, lang } = useLook();
-  const { api, go, queue, explain, can } = useApp();
+  const { api, go, queue, explain, me, can } = useApp();
   const lists = useLists();
-  const settings = useLoad<Settings | null>(() => api.settings().catch(() => null), []);
-  const [mode, setMode] = useState<'sale' | 'order'>(can('sale') ? 'sale' : 'order');
-  const [payment, setPayment] = useState<Payment>('cash');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'warn'; text: string } | null>(null);
+  const limited = me?.user?.branchLimited === true;
+  const terms = useLoad(() => sellingTerms(api, limited, can('figures')), [limited]);
+  // kept with the cart, not here: choosing the customer or another item closes this screen
+  const mode = can(lists.saleAs.mode) ? lists.saleAs.mode : can('sale') ? 'sale' : 'order';
+  const { payment } = lists.saleAs;
+  const setMode = (m: 'sale' | 'order') => lists.setSaleAs({ ...lists.saleAs, mode: m });
+  const setPayment = (p: Payment) => lists.setSaleAs({ ...lists.saleAs, payment: p });
+  const { busy, sending } = useSending('cart');
+  const [message, setMessage] = useNotice();
+  const shown = useShown();
   const currency = cartCurrency(lists.cart);
   const lines = linesIn(lists.cart, currency);
   const others = lists.cart.length - lines.length;
@@ -30,38 +37,50 @@ export function CartScreen() {
   const customer = lists.customer;
   const names = (i: { name: { ar: string; en: string; ku: string } }) => nameIn(lang, i.name);
 
-  async function send() {
+  const send = () => sending(async () => {
     if (!lines.length) return;
     if (mode === 'order' && !customer) { setMessage({ kind: 'warn', text: t('orderNeedsCustomer') }); return; }
     if (mode === 'sale' && !lists.warehouseId) return;
     if (mode === 'sale' && !paymentReady(payment, customer)) { setMessage({ kind: 'warn', text: t('creditNeedsCustomer') }); return; }
-    setBusy(true);
     setMessage(null);
     const date = today();
     const notes = t('phoneNote');
-    const summary = { title: customer?.name ?? t('walkIn'), amount: sum, currency, lines: lines.length };
+    const items = lines.map((l) => names(l.item));
+    const { saleAs } = lists;
+    // refused after the next sale was begun: this one waits apart, with its customer, and never becomes one with that one
+    const sent = { cart: lists.cart, customer, saleAs };
+    let kept = false;
+    const apart = () => (kept = nextBegun(lists.now().sale, sent));
+    const summary = { title: customer?.name ?? t('walkIn'), amount: sum, currency, lines: lines.length, items };
     try {
+      const { cash, rateX100 } = terms.data ?? lastTerms();
       const result = mode === 'order'
-        ? await queue('order', orderBody({ lines, currency, date, customer: customer!, notes, names }), summary)
+        ? await queue('order', orderBody({ lines, currency, date, customer: customer!, notes, names }), summary, undefined, apart)
         : await queue('sale', saleBody({
           lines, currency, date, warehouseId: lists.warehouseId!, customer, payment, notes,
-          cashAccount: settings.data?.postingAccounts.cash ?? '1811', rateX100: settings.data?.defaultRateX100 ?? 142_000
-        }), summary);
-      lists.setCart(lists.cart.filter((l) => !lines.includes(l)));
-      lists.setCustomer(null);
-      setPayment('cash');
+          cashAccount: cash, rateX100
+        }), summary, undefined, apart);
+      lists.saleGone({ cart: lines, customer, saleAs }, sent.cart);
       setMessage({ kind: 'ok', text: result === 'queued' ? t('queuedOne') : mode === 'order' ? t('orderSent') : t('draftSent') });
     } catch (e) {
-      setMessage({ kind: 'bad', text: explain(e) });
-    } finally {
-      setBusy(false);
+      const why = withItem(explain(e), e, items);
+      if (kept) lists.saleGone({ cart: lines, customer, saleAs }, sent.cart);
+      // refused with this page closed: nothing of it went, and all of it waits with its customer. Whoever is choosing the
+      // next customer or item at that moment would give it to them
+      else if (!shown.current) lists.saleGone({ cart: [], customer, saleAs }, sent.cart);
+      setMessage({ kind: 'bad', text: kept ? t('refusedApart', { w: summary.title, r: why }) : why });
     }
-  }
+  });
 
+  // no line left is no sale: the next one doesn't begin on credit for this one's customer
+  const keepLines = (left: typeof lists.cart) => {
+    if (left.length) lists.setCart(left); else lists.saleEmptied();
+  };
   const modes = [...(can('sale') ? [{ value: 'sale' as const, label: t('modeSale') }] : []), ...(can('order') ? [{ value: 'order' as const, label: t('modeOrder') }] : [])];
+  const buyer = customer?.name ?? (mode === 'order' || payment === 'credit' ? t('chooseCustomer') : t('walkIn'));
   return (
-    <Screen title={t('cart')} large
-      right={lists.cart.length ? <IconButton icon="trash" label={t('emptyCart')} tone="bad" onPress={() => { lists.setCart([]); setMessage(null); }} /> : undefined}
+    <Screen title={t('cart')} large notice={message}
+      right={lists.cart.length && !busy ? <IconButton icon="trash" label={t('emptyCart')} tone="bad" onPress={() => { keepLines([]); setMessage(null); }} /> : undefined}
       footer={lines.length ? (
         <>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }} accessible accessibilityLabel={`${t('total')} ${money(sum, currency, lang)}`}>
@@ -71,11 +90,14 @@ export function CartScreen() {
           <Button icon="send" label={mode === 'order' ? t('sendOrder') : t('sendDraft')} onPress={() => void send()} busy={busy} disabled={mode === 'sale' && !lists.warehouseId} />
         </>
       ) : undefined}>
-      {message && <Banner kind={message.kind} text={message.text} />}
       <View style={{ flexDirection: 'row', gap: space.s }}>
         <Button icon="scan" label={t('scan')} onPress={() => go({ name: 'scan', purpose: 'cart' })} style={{ flex: 1 }} />
         <Button kind="secondary" icon="search" label={t('searchToAdd')} onPress={() => go({ name: 'items' })} style={{ flex: 1 }} />
       </View>
+      {(lists.rest ?? []).map((s, i) => (
+        <Banner key={i} kind="warn" action={busy ? undefined : { label: t('rsOpen'), onPress: () => { lists.takeUp(s); setMessage(null); } }}
+          text={t('saleWaits', { c: s.customer?.name ?? t('walkIn'), a: (['IQD', 'USD'] as const).filter((c) => linesIn(s.cart, c).length).map((c) => money(total(linesIn(s.cart, c)), c, lang)).join(' + ') })} />
+      ))}
       {!lists.cart.length ? <EmptyState icon="cart" title={t('cart')} text={t('cartEmpty')} /> : (
         <>
           {modes.length > 1 && <Segmented<'sale' | 'order'> label={t('cart')} options={modes} value={mode} onChange={setMode} />}
@@ -84,11 +106,11 @@ export function CartScreen() {
               options={[{ value: 'cash', label: t('payCash') }, { value: 'credit', label: t('payCredit') }]} />
           )}
           <Section title={t('customer')}>
-            <Card onPress={() => go({ name: 'customers', pick: 'sale' })} label={`${t('customer')}: ${customer?.name ?? t('walkIn')}`}>
+            <Card onPress={() => go({ name: 'customers', pick: 'sale' })} label={`${t('customer')}: ${buyer}`}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.m }}>
                 <View style={{ flex: 1 }}>
-                  <Txt v="bodyStrong">{customer?.name ?? (mode === 'order' || payment === 'credit' ? t('chooseCustomer') : t('walkIn'))}</Txt>
-                  {customer?.phone ? <Txt v="caption" tone="ink3">{customer.phone}</Txt> : null}
+                  <Txt v="bodyStrong">{buyer}</Txt>
+                  {customer?.phone ? <Txt v="caption" tone="ink3">{onePhone(customer.phone)}</Txt> : null}
                 </View>
                 <Txt v="label" tone="accentText">{t('change')}</Txt>
               </View>
@@ -113,7 +135,8 @@ export function CartScreen() {
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                     <Stepper label={nameIn(lang, l.item.name)} value={l.qty}
                       onChange={(v) => lists.setCart(lists.cart.map((x) => (x === l ? { ...x, qty: v } : x)))} />
-                    <IconButton icon="trash" tone="bad" label={`${t('remove')} ${nameIn(lang, l.item.name)}`} onPress={() => lists.setCart(lists.cart.filter((x) => x !== l))} />
+                    {/* not while it is on its way: the same item picked anew for the next sale would be taken off as the one sent */}
+                    {!busy && <IconButton icon="trash" tone="bad" label={`${t('remove')} ${nameIn(lang, l.item.name)}`} onPress={() => keepLines(lists.cart.filter((x) => x !== l))} />}
                   </View>
                   <Txt v="caption" tone="ink3">{`${money(l.item.salePrice, l.item.saleCurrency, lang)} × ${l.qty}`}</Txt>
                 </View>

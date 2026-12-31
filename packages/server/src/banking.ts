@@ -8,7 +8,7 @@ import { AppError, conflict, invalid, notFound } from './errors.ts';
 import { createAccount, loadAccounts } from './accounts.ts';
 import { createJournalEntry, createVoucher, deleteEntry, getEntry, notRejectedDocumentReceiptSql, reverseEntryInternal, type EntryView } from './journal.ts';
 import { planStatus } from './license.ts';
-import { userBranchLists } from './branches.ts';
+import { inWarehousesSql, userBranchLists } from './branches.ts';
 import { readSetting, writeSetting } from './settings.ts';
 import type { Actor } from './auth.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
@@ -292,6 +292,8 @@ export interface ChequeFilters {
   due?: 'today' | 'week' | 'overdue' | undefined;
   partyId?: string | undefined;
   q?: string | undefined;
+  /** a user limited to branches: the cheques on their banks, and those on no bank yet (null: every cheque) */
+  banks?: readonly string[] | null | undefined;
 }
 
 const OPEN_STATUSES = ['in_hand', 'deposited', 'pending'];
@@ -312,6 +314,7 @@ export function listCheques(db: Db, f: ChequeFilters = {}): ChequeView[] {
     const like = likeFolded(f.q);
     params.push(like, like, like);
   }
+  if (f.banks) { where.push(`(c.bank_account IS NULL OR ${inWarehousesSql('c.bank_account', f.banks)})`); params.push(...f.banks); }
   const rows = db.prepare(`SELECT c.* FROM cheques c JOIN parties p ON p.id = c.party_id
                            ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
                            ORDER BY c.due_date, c.created_at LIMIT 1000`).all(...params) as unknown as ChequeRow[];
@@ -1043,7 +1046,7 @@ export const bankingApi: ApiExtension = {
             status: z.enum(['in_hand', 'deposited', 'cleared', 'bounced', 'cancelled', 'pending', 'open']).optional(),
             due: z.enum(['today', 'week', 'overdue']).optional(), partyId: id.optional(), q: z.string().max(100).optional()
           }), req.query);
-          return listCheques(db, { ...f, q: f.q?.trim() || undefined });
+          return listCheques(db, { ...f, q: f.q?.trim() || undefined, banks: userBranchLists(db, actorOf(req))?.accounts });
         }
       },
       { method: 'GET', path: '/api/banking/cheques/:id', handler: async (req) => getCheque(db, parse(idParam, req.params).id) },

@@ -5,7 +5,7 @@ import { DataContext } from '../components.tsx';
 import { I18nContext, makeI18n } from '../i18n.ts';
 import type { EntryView, InvoiceView } from '../api.ts';
 import { balancesAround, entryModel, entryParty, invoiceModel, sampleModel, type PrintModel } from './print-model.ts';
-import { DesignedPrint, PrintDocument } from './PrintDocument.tsx';
+import { balanceToAsk, DesignedPrint, PrintDocument } from './PrintDocument.tsx';
 
 vi.mock('../api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api.ts')>()),
@@ -29,6 +29,9 @@ const wrap = (node: React.ReactNode) => renderToStaticMarkup(
 const modern: PrintDesign = { ...DEFAULT_PRINT_DESIGN, layout: 'modern', accent: '#aa0000' };
 const compact: PrintDesign = { ...DEFAULT_PRINT_DESIGN, layout: 'compact' };
 const saved: PrintDesigns = { sale: modern, quote: compact };
+
+/** The designs whose parts are switched on and off; the shop receipt is made of parts (PrintRows.test.tsx). */
+const SWITCHED = PRINT_GALLERY.filter((g) => g.id !== 'shopReceipt');
 
 describe('the printed paper', () => {
   it('prints each kind with its own design, else the sale invoice’s, and the POS receipt on the receipt design', () => {
@@ -127,6 +130,15 @@ describe('the balance before and after a paper', () => {
     expect(balancesAround(statement, { invoiceId: 'i-1', entryIds: ['e-inv', 'e-rv'] })).toEqual({ previous: 500_000, after: 550_000 });
   });
 
+  it('asks for no balance for someone limited to some branches: their part of the account is not what the customer owes', () => {
+    const of = { partyId: 'p-1', date: '2026-12-31' };
+    const both = { ...DEFAULT_PRINT_DESIGN.show, partyBalance: true, previousBalance: false };
+    expect(balanceToAsk({ balanceOf: of, partyBalance: null }, both, false)).toBe(of);
+    expect(balanceToAsk({ balanceOf: of, partyBalance: null }, both, true)).toBeNull();
+    expect(balanceToAsk({ balanceOf: of, partyBalance: 500 }, both, false)).toBeNull();
+    expect(balanceToAsk({ balanceOf: of, partyBalance: null }, { ...both, partyBalance: false }, false)).toBeNull();
+  });
+
   it('works out a paper not posted yet from what it will change, and a supplier in the direction of what is owed to them', () => {
     // a receipt of 150,000 from a customer credits them: they owe that much less
     expect(balancesAround(statement, { entryIds: ['draft'], rawEffect: -150_000 })).toEqual({ previous: 650_000, after: 500_000 });
@@ -171,7 +183,7 @@ describe('the balance before and after a paper', () => {
   it('prints a real voucher\'s note and, for dollars, its rate when the design shows them, and neither when it does not', () => {
     // the same voucher taken in dollars at 1,450, with what its preparer wrote
     const model = entryModel({ ...voucher, currency: 'USD', rateX100: 145_000, description: 'First part of the November invoice' } as EntryView);
-    for (const g of PRINT_GALLERY) {
+    for (const g of SWITCHED) {
       const base = withGalleryDesign(DEFAULT_PRINT_DESIGN, g.id);
       const on = paper(model, showing({ notes: true, exchangeRate: true }, base));
       expect(on, g.id).toContain('First part of the November invoice');
@@ -207,7 +219,7 @@ describe('the balance before and after a paper', () => {
   });
 
   it('prints both balances on an invoice under the total, in every layout', () => {
-    for (const g of PRINT_GALLERY) {
+    for (const g of SWITCHED) {
       const html = paper(sampleModel('sale'), showing({ partyBalance: true, previousBalance: true }, withGalleryDesign(DEFAULT_PRINT_DESIGN, g.id)));
       expect(html, g.id).toContain('Previous balance');
       expect(html, g.id).toContain('250,000');
@@ -285,7 +297,7 @@ describe('the sample voucher of the designer', () => {
     expect(voucher.partyBalance).toBe(voucher.previousBalance! - voucher.baseTotal);
     expect(voucher.accountLines.reduce((s, l) => s + l.debit - l.credit, 0)).toBe(0);
     for (const lang of ['ar', 'en', 'ku'] as const) expect(sampleModel('voucher', lang).notes, lang).not.toBe('');
-    for (const g of PRINT_GALLERY) {
+    for (const g of SWITCHED) {
       const base = withGalleryDesign(DEFAULT_PRINT_DESIGN, g.id);
       for (const [field, text] of [['notes', 'Payment for invoice INV-2026-0128'], ['exchangeRate', 'Exchange rate'], ['usdEquivalent', '1,207,000']] as [PrintField, string][]) {
         expect(paper(voucher, showing({ [field]: true, previousBalance: false, partyBalance: false }, base), 'en'), `${g.id}: ${field} on`).toContain(text);
@@ -308,7 +320,7 @@ describe('what the paper shows', () => {
       ['notes', 'Deliver before noon'], ['amountWords', 'qd-words-label'], ['exchangeRate', 'Exchange rate'], ['signatures', 'Received by'], ['stamp', 'qd-stamp'],
       ['qr', 'qd-qr'], ['usdEquivalent', 'Equivalent']
     ];
-    for (const g of PRINT_GALLERY) {
+    for (const g of SWITCHED) {
       const base = withGalleryDesign(DEFAULT_PRINT_DESIGN, g.id);
       for (const [field, text] of cases) {
         expect(all(sale, { [field]: true }, base), g.id + ': ' + field + ' on').toContain(text);

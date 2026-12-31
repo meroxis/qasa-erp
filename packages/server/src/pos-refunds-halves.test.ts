@@ -97,6 +97,122 @@ describe('the cash a shift paid back', () => {
   });
 });
 
+// The other documents on a shift's safe are asked for in two halves too (pos.ts cashMovesOf): those with their time of
+// approval, found through an index, and any old one without it. Every document must be named as the one question named
+// it: the same ones, in the same order, with the same money.
+describe('the other documents that moved a shift\'s cash', () => {
+  const ok = async (res: ReturnType<typeof post>) => { const r = await res; expect(r.statusCode, r.body).toBeLessThan(300); return r.json(); };
+  const approve = async (id: string) => { await ok(post(`/api/entries/${id}/check`)); await ok(post(`/api/entries/${id}/approve`)); };
+  const voucher = async (date: string, kind: 'receipt' | 'payment', amount: number, more: object = {}) => (await ok(post('/api/vouchers', {
+    kind, date, cashAccountCode: '1811', description: kind === 'payment' ? 'Shop rent' : 'Debt collected', currency: 'IQD', rateX100: 100,
+    items: [{ accountCode: kind === 'payment' ? '33' : '42', amount }], ...more
+  }))).id as string;
+  /** left by an old version (or a program outside the app) approved, with no time of approval */
+  const approvedWithoutTime = (id: string, preparedAt: string) =>
+    db.prepare("UPDATE entries SET status = 'approved', approved_at = NULL, approved_by = 'Mer', prepared_at = ? WHERE id = ?").run(preparedAt, id);
+
+  /** The documents asked for the way they were before, in one question by the first of the two times that is there. */
+  function documentsOnce(shiftId: string): { id: string; at: string; currency: string; amount: number }[] {
+    const s = db.prepare('SELECT cash_account, opened_at, closed_at FROM pos_shifts WHERE id = ?').get(shiftId) as { cash_account: string; opened_at: string; closed_at: string | null };
+    const rows = db.prepare(`SELECT e.id, e.approved_at, e.prepared_at, e.currency, SUM(l.debit - l.credit) AS amount
+                             FROM entries e JOIN entry_lines l ON l.entry_id = e.id AND l.account_code = ?
+                             WHERE e.status = 'approved' AND e.type NOT IN ('sale', 'sale_return')
+                               AND NOT EXISTS (SELECT 1 FROM entries o WHERE o.id = e.reverses_id AND o.type IN ('sale', 'sale_return'))
+                               AND COALESCE(e.approved_at, e.prepared_at) >= ? AND COALESCE(e.approved_at, e.prepared_at) <= ?
+                             GROUP BY e.id, e.approved_at, e.prepared_at, e.currency
+                             ORDER BY COALESCE(e.approved_at, e.prepared_at), e.id`)
+      .all(s.cash_account, s.opened_at, s.closed_at ?? '9999') as { id: string; approved_at: string | null; prepared_at: string; currency: string; amount: number }[];
+    return rows.map((r) => ({ id: r.id, at: r.approved_at ?? r.prepared_at, currency: r.currency, amount: Number(r.amount) }));
+  }
+  const named = (shiftId: string) => getShift(db, shiftId).cashMoves.lines.map((l) => ({ id: l.entryId, at: l.at, currency: l.currency, amount: l.amount }));
+
+  it('are the same ones, in the same order and with the same money, as when they were asked for in one question', async () => {
+    const shift = (await open('Counter 1')).json();
+    const sold = await sell(shift.id, 6);
+    await giveBack(sold, 1);
+    const openedAt = (db.prepare('SELECT opened_at FROM pos_shifts WHERE id = ?').get(shift.id) as { opened_at: string }).opened_at;
+    const before = (minutes: number) => new Date(Date.parse(openedAt) - minutes * 60_000).toISOString();
+
+    const rent = await voucher(sold.date, 'payment', 5_000);
+    await approve(rent);
+    // a journal entry on the safe, and one that never touches it
+    const journal = async (debit: string, credit: string, amount: number) => {
+      const id = (await ok(post('/api/entries', {
+        date: sold.date, description: 'Cash from the owner', currency: 'IQD', rateX100: 100,
+        lines: [{ accountCode: debit, debit: amount, credit: 0 }, { accountCode: credit, debit: 0, credit: amount }]
+      }))).id as string;
+      await approve(id);
+      return id;
+    };
+    const owner = await journal('1811', '21', 40_000);
+    const elsewhere = await journal('33', '21', 7_000);
+    // a payment reversed: its money comes back
+    const back = (await ok(post(`/api/entries/${rent}/reverse`))).id as string;
+    const dollars = await voucher(sold.date, 'payment', 2_000, { currency: 'USD', rateX100: 142_000 });
+    await approve(dollars);
+    // approved with no time of approval: one written while the shift was open, one before it
+    const old = await voucher(sold.date, 'receipt', 9_000);
+    approvedWithoutTime(old, openedAt);
+    const older = await voucher(sold.date, 'receipt', 800);
+    approvedWithoutTime(older, before(5));
+    // written before the shift was opened and approved in it: on it. Still a draft: no money yet
+    const waited = await voucher(sold.date, 'payment', 1_250);
+    db.prepare('UPDATE entries SET prepared_at = ? WHERE id = ?').run(before(60), waited);
+    await approve(waited);
+    const late = await voucher(sold.date, 'payment', 3_000);
+
+    const moves = getShift(db, shift.id).cashMoves;
+    expect(named(shift.id)).toEqual(documentsOnce(shift.id));
+    expect(moves.lines.map((l) => l.entryId).sort()).toEqual([rent, owner, back, dollars, old, waited].sort());
+    expect(moves.lines.find((l) => l.entryId === old)!.at).toBe(openedAt);
+    expect(moves.lines.map((l) => l.entryId)).not.toContain(elsewhere);
+    expect([moves.in, moves.out, moves.count]).toEqual([{ IQD: 40_000 + 5_000 + 9_000, USD: 0 }, { IQD: 5_000 + 1_250, USD: 2_000 }, 6]);
+
+    // closed: the same documents, and one approved after it is on the next shift only
+    expect((await post(`/api/pos/shifts/${shift.id}/close`, { countedCash: 0 })).statusCode).toBe(200);
+    await new Promise((done) => setTimeout(done, 5));
+    const next = (await open('Counter 1')).json();
+    await approve(late);
+    expect(getShift(db, shift.id).cashMoves).toEqual(moves);
+    expect(named(shift.id)).toEqual(documentsOnce(shift.id));
+    expect(named(next.id)).toEqual(documentsOnce(next.id));
+    expect(getShift(db, next.id).cashMoves).toMatchObject({ in: { IQD: 0, USD: 0 }, out: { IQD: 3_000, USD: 0 }, count: 1 });
+  });
+
+  it('are found through the index on when they were approved, never by reading every approved document', async (ctx) => {
+    if (onServer) return ctx.skip('SQLite\'s own way of reading');
+    // (company file version 24 brings both indexes: a file without them fails here, it is not passed over)
+    const indexes = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as { name: string }[]).map((r) => r.name);
+    expect(indexes).toEqual(expect.arrayContaining(['entries_status_approved', 'pos_shifts_cash_opened']));
+    const shift = (await open('Counter 1')).json();
+    const asked: string[] = [];
+    const watched: Db = { exec: (sql) => db.exec(sql), prepare: (sql) => { asked.push(sql); return db.prepare(sql); }, close: () => undefined };
+    const planOf = (sql: string) => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array.from({ length: (sql.match(/\?/g) ?? []).length }, () => 'x')) as { detail: string }[]).map((r) => r.detail);
+    const plans = () => {
+      asked.length = 0;
+      getShift(watched, shift.id);
+      const onEntries = asked.filter((sql) => /\bFROM entries e\b/.test(sql));
+      expect(onEntries).toHaveLength(2);
+      // whether a newer shift was on the same safe is asked again for every invoice of the shift's time
+      const onShifts = asked.filter((sql) => /\bFROM pos_shifts o\b/.test(sql));
+      expect(onShifts.length).toBeGreaterThan(0);
+      for (const sql of onShifts) {
+        const steps = planOf(sql).filter((step) => /^(SEARCH|SCAN) o\b/.test(step));
+        expect(steps.length, sql).toBeGreaterThan(0);
+        for (const step of steps) expect(step).toContain('INDEX pos_shifts_cash_opened (cash_account=?');
+      }
+      return onEntries.map(planOf);
+    };
+    // an open shift has no upper limit of time, a closed one has
+    const seen = plans();
+    expect((await post(`/api/pos/shifts/${shift.id}/close`, { countedCash: 0 })).statusCode).toBe(200);
+    for (const plan of [...seen, ...plans()]) {
+      expect(plan.filter((step) => /INDEX entries_status_approved \(status=\? AND approved_at/.test(step)), plan.join(' | ')).toHaveLength(1);
+      expect(plan.filter((step) => /INDEX (entries_status|entries_status_date) |SCAN e\b/.test(step)), plan.join(' | ')).toEqual([]);
+    }
+  });
+});
+
 describe('what a shift expects, on a big company', () => {
   it('reads the lines of the few documents it names, never every line its safe ever had', async () => {
     const shift = (await open('Counter 1')).json();

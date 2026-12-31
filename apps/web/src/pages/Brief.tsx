@@ -6,7 +6,7 @@ import { ErrorBox, Icon, Modal, useLoad, useMay, usePageNav, useToast } from '..
 import type { Tone } from '../tones.ts';
 import { useI18n, type I18n } from '../i18n.ts';
 import { href } from '../router.ts';
-import { copyText, openWhatsApp, whatsappNumber, whatsappUrl } from '../share.ts';
+import { copyText, displayPhone, openWhatsApp, whatsappNumber, whatsappUrl } from '../share.ts';
 import { chequeBriefLines, ChequesBriefSection } from '../industry/ChequesAhead.tsx';
 import { printDocument } from '../industry/printing.ts';
 import { CompanyPrintFooter, PaperLetterhead, useLetterhead } from '../industry/PrintDocument.tsx';
@@ -52,11 +52,12 @@ export function briefText(i18n: I18n, b: BriefView, text: AmountText = amountTex
     `*${t('br_title')}${company ? ` — ${company}` : ''}*`,
     i18n.date(b.date),
     '',
-    `💰 ${t('br_salesToday')}: ${text(b.sales.today, on)}${pct !== null ? ` (${i18n.ltr(`${pct >= 0 ? '+' : '-'}${i18n.int(Math.abs(pct))}%`)} ${t('br_vsLastWeek')})` : ''}`,
+    // (someone who closes blind gets no sales figures: said so, never sent as zero)
+    b.blind ? `💰 ${t('br_salesToday')}: — (${t('dc_blindSales')})` : `💰 ${t('br_salesToday')}: ${text(b.sales.today, on)}${pct !== null ? ` (${i18n.ltr(`${pct >= 0 ? '+' : '-'}${i18n.int(Math.abs(pct))}%`)} ${t('br_vsLastWeek')})` : ''}`,
     // the company's money: not sent to someone who may not read the books
     ...(b.cash ? [`🏦 ${t('br_cashNow')}: ${text(b.cash.total, on)}`] : []),
     ...(b.flow ? [`⬇️ ${t('br_moneyIn')}: ${text(b.flow.in, on)}   ⬆️ ${t('br_moneyOut')}: ${text(b.flow.out, on)}`] : []),
-    `📅 ${t('br_salesMonth')}: ${text(b.sales.month, on)}`
+    `📅 ${t('br_salesMonth')}: ${b.blind ? '—' : text(b.sales.month, on)}`
   ];
   if (b.topItems.length) {
     lines.push('', `⭐ ${t('br_topItems')}:`);
@@ -86,7 +87,8 @@ export function Stat({ label, value, sub, color, icon, tone }: { label: string; 
   );
 }
 
-export function Section({ title, icon, tone, children, empty, action }: { title: string; icon: string; tone?: Tone; children: ReactNode; empty?: boolean; action?: ReactNode }) {
+/** `emptyText`: what an empty section says when there is more to it than "all clear" (figures left out). */
+export function Section({ title, icon, tone, children, empty, emptyText, action }: { title: string; icon: string; tone?: Tone; children: ReactNode; empty?: boolean; emptyText?: string | undefined; action?: ReactNode }) {
   const { t } = useI18n();
   return (
     <section className="card" style={{ breakInside: 'avoid' }}>
@@ -95,7 +97,7 @@ export function Section({ title, icon, tone, children, empty, action }: { title:
         <span className="spacer" />
         {action}
       </div>
-      {empty ? <p className="muted" style={{ padding: '0 16px 16px', margin: 0 }}>{t('br_allClear')}</p> : children}
+      {empty ? <p className="muted" style={{ padding: '0 16px 16px', margin: 0 }}>{emptyText ?? t('br_allClear')}</p> : children}
     </section>
   );
 }
@@ -159,15 +161,15 @@ export function Brief() {
           </header>
 
           <div className="grid-4">
-            <Stat icon="trend" label={t('br_salesToday')} value={<Amount value={b.sales.today} date={b.date} />}
+            <Stat icon="trend" label={t('br_salesToday')} value={b.blind ? '—' : <Amount value={b.sales.today} date={b.date} />}
               color={accent}
-              sub={<>
+              sub={b.blind ? t('dc_blindSales') : <>
                 {t('br_invoicesCount', { n: i18n.int(b.sales.invoices) })}
                 {pct !== null && <> · <span style={{ color: pct >= 0 ? good : bad, fontWeight: 600 }}>{pct >= 0 ? '▲' : '▼'} {i18n.int(Math.abs(pct))}%</span> {t('br_vsLastWeek')}</>}
               </>} />
             {b.cash && <Stat icon="wallet" tone="violet" label={t('br_cashNow')} value={<Amount value={b.cash.total} date={b.date} />} sub={t('br_cashAccounts', { n: i18n.int(b.cash.accounts.length) })} />}
             {b.flow && <Stat icon="plus" label={t('br_moneyIn')} value={<Amount value={b.flow.in} date={b.date} />} color={good} sub={<>{t('br_moneyOut')}: <Amount value={b.flow.out} date={b.date} inline /></>} />}
-            <Stat icon="chart" tone="green" label={t('br_salesMonth')} value={<Amount value={b.sales.month} date={b.date} />} sub={<>{t('br_receivables')}: <OwedTotal owed={b.receivablesOwed} book={b.receivables} date={b.date} inline /></>} />
+            <Stat icon="chart" tone="green" label={t('br_salesMonth')} value={b.blind ? '—' : <Amount value={b.sales.month} date={b.date} />} sub={<>{t('br_receivables')}: <OwedTotal owed={b.receivablesOwed} book={b.receivables} date={b.date} inline /></>} />
           </div>
           <DualRateHint date={b.date} />
 
@@ -186,7 +188,7 @@ export function Brief() {
               </Section>
             )}
 
-            <Section title={t('br_topItems')} icon="star" empty={!b.topItems.length}>
+            <Section title={t('br_topItems')} icon="star" empty={!b.topItems.length} emptyText={b.blind ? t('dc_blindSales') : undefined}>
               <ul style={listStyle}>
                 {b.topItems.map((it, n) => (
                   <li key={it.itemId} style={itemStyle}>
@@ -301,7 +303,7 @@ export function Brief() {
   );
 }
 
-function OwnerPhoneModal({ current, onClose, onSaved }: { current: string; onClose(): void; onSaved(phone: string): void }) {
+export function OwnerPhoneModal({ current, onClose, onSaved }: { current: string; onClose(): void; onSaved(phone: string): void }) {
   const { t } = useI18n();
   const [phone, setPhone] = useState(current);
   const [error, setError] = useState<unknown>(null);
@@ -312,7 +314,8 @@ function OwnerPhoneModal({ current, onClose, onSaved }: { current: string; onClo
     setBusy(true);
     setError(null);
     try {
-      const s = await briefApi.saveSettings({ ownerPhone: phone.trim() });
+      // (the number as it will be dialled: Kurdish and Arabic digits, dots and hidden marks are not the server's to read)
+      const s = await briefApi.saveSettings({ ownerPhone: displayPhone(phone) ?? '' });
       onSaved(s.ownerPhone);
     } catch (e) {
       setError(e);

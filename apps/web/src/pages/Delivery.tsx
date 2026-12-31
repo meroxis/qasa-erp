@@ -1,13 +1,17 @@
 import { useState } from 'react';
 import { todayIso } from '@qasa/core';
+import { api, type ControlledAtPost } from '../api.ts';
 import { AccountCombo, AmountInput, EmptyState, ErrorBox, Icon, Modal, useData, useLoad, usePageNav, useToast } from '../components.tsx';
 import { makeI18n, useI18n, type Key } from '../i18n.ts';
 import { go, href } from '../router.ts';
 import { whatsappUrl } from '../share.ts';
+import { askForLines } from '../industry/controlled-ask.ts';
 import { DeliveryOrderForm, draftOf, emptyDraft } from '../industry/DeliveryOrderForm.tsx';
 import { deliveryMessage } from '../industry/market-messages.ts';
+import { ownSafe } from '../industry/quick-voucher.ts';
 import { deliveryApi, type DeliveryOrderSummary, type DeliveryStatus, type Driver, type DriverInput } from '../industry/market-extras-api.ts';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
+import { useControlledBefore, usePharmacyOn } from '../industry/PharmacyPrompts.tsx';
 import { Paper, PrintPart, PrintPartButton } from '../industry/PrintPart.tsx';
 import { PlanNote } from '../plan-note.tsx';
 
@@ -66,7 +70,8 @@ function Board({ available, sales }: { available: boolean; sales: boolean }) {
   const { settings } = useData();
   const open = useLoad(() => deliveryApi.orders({ status: 'open' }), []);
   const today = todayIso();
-  const done = useLoad(() => deliveryApi.orders({ from: today, to: today }), []);
+  // what finished today, also an order taken before midnight
+  const done = useLoad(() => deliveryApi.orders({ finishedOn: today }), [today]);
   const drivers = useLoad(() => deliveryApi.drivers(), []);
   const [editing, setEditing] = useState<{ id: string | null } | null>(null);
   const [draftFor, setDraftFor] = useState<ReturnType<typeof emptyDraft> | null>(null);
@@ -203,17 +208,30 @@ function MoveDialog({ order, to, drivers, onClose, onMoved }: {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // 2.1: a pharmacy's delivery is a sale, so who its controlled medicines went to is asked before it is made
+  const pharmacy = usePharmacyOn();
+  const before = useControlledBefore(to === 'delivered');
   async function run() {
     setBusy(true);
     setError(null);
     try {
-      onMoved(await deliveryApi.status(order.id, { status: to, ...(to === 'out' ? { driverId: driverId || null } : {}), ...(to === 'cancelled' ? { reason } : {}) }));
+      let controlled: readonly ControlledAtPost[] = [];
+      if (to === 'delivered' && pharmacy) {
+        const [full, buyer] = await Promise.all([deliveryApi.order(order.id), order.partyId ? api.party(order.partyId) : null]);
+        const answers = await askForLines({ lines: full.lines, partyLicenceNo: buyer?.licenceNo ?? null, buyer: order.partyId }, before.ask);
+        if (!answers) return;
+        controlled = answers;
+      }
+      onMoved(await deliveryApi.status(order.id, { status: to, ...(to === 'out' ? { driverId: driverId || null } : {}), ...(to === 'cancelled' ? { reason } : {}), ...(controlled.length ? { controlled } : {}) }));
     } catch (e) {
       setError(e);
+      before.refused();
+      before.refresh();
     } finally {
       setBusy(false);
     }
   }
+  if (before.dialog) return before.dialog;
   return (
     <Modal title={`${t(`mx_to_${to}` as Key)} · ${order.number}`} onClose={onClose}>
       <div className="stack">
@@ -312,9 +330,10 @@ function Drivers({ admin }: { admin: boolean }) {
   );
 }
 
-function Handovers({ available }: { available: boolean }) {
+export function Handovers({ available }: { available: boolean }) {
   const i18n = useI18n();
   const { t } = i18n;
+  const { accounts } = useData();
   const toast = useToast();
   const drivers = useLoad(() => deliveryApi.drivers(), []);
   const list = useLoad(() => deliveryApi.handovers(), []);
@@ -350,7 +369,7 @@ function Handovers({ available }: { available: boolean }) {
               <tr key={d.id}>
                 <td>{d.name}</td><td className="num"><strong>{i18n.money(d.holding, 'IQD')}</strong></td>
                 <td className="no-print">
-                  {available && d.holding > 0 && <button type="button" className="btn small primary" onClick={() => setForm({ driver: d, amount: d.holding, account: '1811' })}>{t('mx_handover')}</button>}
+                  {available && d.holding > 0 && <button type="button" className="btn small primary" onClick={() => setForm({ driver: d, amount: d.holding, account: ownSafe(accounts.filter((a) => a.code !== d.cashAccount), '1811') })}>{t('mx_handover')}</button>}
                 </td>
               </tr>
             ))}

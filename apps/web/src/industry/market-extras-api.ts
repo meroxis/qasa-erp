@@ -1,5 +1,5 @@
 import type { CurrencyCode, Lang, Names, OfferKind, ProductSource, UnitCode } from '@qasa/core';
-import { qs, request } from '../api.ts';
+import { qs, request, type ControlledAtPost } from '../api.ts';
 import { sendOnce } from './send-once.ts';
 
 /**
@@ -32,7 +32,8 @@ export interface DriverInput { name: string; phone?: string; userId?: string | n
 export interface Handover { id: string; driverId: string; driverName: string; amount: number; entryId: string; entryNumber: string; entryStatus: string; createdBy: string; createdAt: string }
 
 export const deliveryApi = {
-  orders: (f: { status?: DeliveryStatus | 'open'; from?: string; to?: string; driverId?: string } = {}) =>
+  /** from, to: when they were taken; finishedOn (2.1): the day they were delivered or cancelled */
+  orders: (f: { status?: DeliveryStatus | 'open'; from?: string; to?: string; finishedOn?: string; driverId?: string } = {}) =>
     request<{ available: boolean; orders: DeliveryOrderSummary[] }>('GET', '/api/delivery/orders' + qs(f)),
   order: (id: string) => request<DeliveryOrder>('GET', `/api/delivery/orders/${id}`),
   // what books money or stock goes with a key held until the server answers (send-once.ts): a second tap, or a retry
@@ -40,7 +41,7 @@ export const deliveryApi = {
   create: (input: DeliveryOrderInput) => sendOnce<DeliveryOrder>('POST', '/api/delivery/orders', input),
   update: (id: string, input: DeliveryOrderInput) => request<DeliveryOrder>('PUT', `/api/delivery/orders/${id}`, input),
   remove: (id: string) => request<void>('DELETE', `/api/delivery/orders/${id}`),
-  status: (id: string, body: { status: DeliveryStatus; driverId?: string | null; reason?: string }) => request<DeliveryOrder>('POST', `/api/delivery/orders/${id}/status`, body),
+  status: (id: string, body: { status: DeliveryStatus; driverId?: string | null; reason?: string; controlled?: readonly ControlledAtPost[] }) => request<DeliveryOrder>('POST', `/api/delivery/orders/${id}/status`, body),
   preview: (body: { warehouseId: string; fee: number; lines: DeliveryLineInput[] }) => request<DeliveryPreview>('POST', '/api/delivery/preview', body),
   drivers: (all = false) => request<Driver[]>('GET', '/api/delivery/drivers' + qs({ all: all ? '1' : undefined })),
   addDriver: (input: DriverInput) => request<Driver>('POST', '/api/delivery/drivers', input),

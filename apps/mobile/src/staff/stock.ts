@@ -26,6 +26,12 @@ export function addStockLine(lines: StockLine[], item: StockLine['item'], qtyMil
   return [{ item, qtyMilli: Math.min(MAX_LINE_QTY_MILLI, qtyMilli) }, ...lines];
 }
 
+/** What the list still holds once `sent` has gone: what was added while it was on its way stays. */
+export const stockLeftAfter = (now: StockLine[], sent: readonly StockLine[]): StockLine[] => now.flatMap((l) => {
+  const more = l.qtyMilli - (sent.find((s) => s.item.id === l.item.id)?.qtyMilli ?? 0);
+  return more > 0 ? [{ ...l, qtyMilli: more }] : [];
+});
+
 /** A line's quantity set again (a stepper, a typed number): the line goes when it comes to nothing. */
 export function setStockLine(lines: StockLine[], itemId: string, qtyMilli: number): StockLine[] {
   if (!Number.isSafeInteger(qtyMilli) || qtyMilli <= 0) return lines.filter((l) => l.item.id !== itemId);

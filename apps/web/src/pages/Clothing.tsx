@@ -102,18 +102,20 @@ function ModelsTab({ canEdit }: { canEdit: boolean }) {
 }
 
 /** A purchase's goods sent to the Labels page, one label per piece bought. */
-function PurchaseLabels() {
+export function PurchaseLabels() {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [number, setNumber] = useState('');
   const [error, setError] = useState<unknown>(null);
+  // the window's own words (ErrorBox has words for the server's answers only)
+  const [notice, setNotice] = useState('');
   const run = async () => {
-    setError(null);
+    setError(null); setNotice('');
     try {
       const found = (await api.invoices({ kind: 'purchase', status: 'posted', q: number.trim() })).find((x) => (x.number ?? '').toLowerCase() === number.trim().toLowerCase());
-      if (!found) { setError(new Error(t('cw_purchaseNotFound'))); return; }
+      if (!found) { setNotice(t('cw_purchaseNotFound')); return; }
       const r = await clothingApi.invoiceVariants(found.id);
-      if (!r.lines.length) { setError(new Error(t('cw_purchaseNoVariants'))); return; }
+      if (!r.lines.length) { setNotice(t('cw_purchaseNoVariants')); return; }
       queueLabels(r.lines.map((l) => ({ itemId: l.itemId, copies: Math.max(1, Math.round(l.qtyMilli / 1000)) })));
       go('labels');
     } catch (e) { setError(e); }
@@ -126,6 +128,7 @@ function PurchaseLabels() {
           <div className="stack">
             <p className="muted" style={{ margin: 0 }}>{t('cw_labelsFromPurchaseHelp')}</p>
             <input className="input" value={number} onChange={(e) => setNumber(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void run(); }} placeholder={t('cw_purchaseNumber')} aria-label={t('cw_purchaseNumber')} />
+            {notice && <div className="alert bad" role="alert">{notice}</div>}
             <ErrorBox error={error} />
             <div className="row"><span className="spacer" /><button type="button" className="btn primary" disabled={!number.trim()} onClick={() => void run()}><Icon name="printer" size={16} />{t('cw_toLabels')}</button></div>
           </div>
@@ -504,7 +507,9 @@ function ReportsTab() {
       </div>
       <p className="muted small" style={{ margin: 0 }}>{t('cw_sellThroughHelp')}</p>
       <ErrorBox error={error} />
-      {data && (
+      {/* someone who closes blind is sent none of it: said so, not shown as a month without sales */}
+      {data?.blind && <div className="alert info small">{t('dc_blindSales')}</div>}
+      {data && !data.blind && (
         <>
           <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
             <div className="card" style={{ padding: '10px 14px', flex: 1, minWidth: 220 }}>

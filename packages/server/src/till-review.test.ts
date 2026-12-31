@@ -106,7 +106,7 @@ describe('1 · a sale on account partly paid by a gift voucher', () => {
 describe('2 · the price rule across currencies', () => {
   it('compares a line with the list price turned at the company\'s rate, and holds a dollar sale\'s rate to the company\'s', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     expect((await put('/api/pos/rules', { supervisor: { ...RULES, price: true } }, who.admin!)).statusCode).toBe(200);
     const rate = Number(readSetting(db, 'default_rate_x100') ?? '142000');
     // a phone listed at 100 dollars
@@ -128,7 +128,7 @@ describe('2 · the price rule across currencies', () => {
 describe('4 · cash that is not a till sale, in a safe a shift is open on', () => {
   it('asks a supervisor before cash goes back out of the drawer, and expects an invoice-screen cash sale in it', async () => {
     const who = await signIn({ las: ['pos', 'sales'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     expect((await put('/api/pos/rules', { supervisor: { ...RULES, refund: true } }, who.admin!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     // a cash sale made on the invoice screen into the shift's safe
@@ -183,7 +183,8 @@ describe('6 · a blind close', () => {
     expect(report.invoices.map((i: { total: number }) => i.total)).toEqual([0]);
     expect(report.items.map((i: { amount: { IQD: number } }) => i.amount.IQD)).toEqual([0]);
     const summary = (await get('/api/pos/tills/summary', who.las!)).json();
-    expect(summary.rows[0]).toMatchObject({ sales: { IQD: 0 }, methods: {} });
+    // (marked, so the page says they are hidden instead of a day without sales)
+    expect(summary.rows[0]).toMatchObject({ sales: { IQD: 0 }, methods: {}, blind: true });
     const brief = (await get('/api/brief', who.las!)).json();
     expect(brief).toMatchObject({ blind: true, sales: { today: 0, month: 0 }, topItems: [] });
     expect((await get('/api/brief/dashboard', who.las!)).json()).toMatchObject({ blind: true, salesMonth: 0 });
@@ -201,7 +202,7 @@ describe('6 · a blind close', () => {
 describe('7 · what an approval is for', () => {
   it('holds an approval to its cashier, its invoice and lines, its item and price, its discount, its customer and amount', async () => {
     const who = await signIn({ las: ['pos', 'sales'], kay: ['pos', 'sales'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     expect((await put('/api/pos/rules', { supervisor: { ...RULES, price: true, discountPct: 10, refund: true, creditOver: true } }, who.admin!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     const kayShift = await openShift(who.kay!, 'K1', '1812');
@@ -335,7 +336,7 @@ describe('11 · a refund onto a voucher past its date', () => {
 describe('12 · the smaller ones', () => {
   it('keeps the count of wrong PINs in the database: a restart of the server does not start it again', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     for (let i = 0; i < 5; i++) expect((await post('/api/pos/approve', { shiftId: shift.id, action: 'void', pin: `90000${i}` }, who.las!)).json()).toMatchObject({ details: [{ code: 'pin_wrong' }] });
     expect(db.prepare("SELECT n FROM pos_pin_tries WHERE k <> 'all'").get()).toMatchObject({ n: 5 });
@@ -349,7 +350,7 @@ describe('12 · the smaller ones', () => {
 
   it('locks a cashier for the day after fifteen wrong PINs, however slowly they come, and tells an admin', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     const wrong = (i: number) => post('/api/pos/approve', { shiftId: shift.id, action: 'void', pin: `9000${10 + i}` }, who.las!);
     // four tries, then a wait past the short lock, again and again: the short lock never comes
@@ -395,7 +396,7 @@ describe('the till\'s current shift (third review)', () => {
 describe('a kept sale the server refuses for want of a supervisor (third review)', () => {
   it('is taken once a supervisor approves that very receipt, with both names in the audit log; never a smaller sale under the same reference', async () => {
     const who = await signIn({ las: ['pos'], raz: ['supervisor'] });
-    expect((await put('/api/pos/pin', { pin: PIN }, who.raz!)).statusCode).toBe(200);
+    expect((await put('/api/pos/pin', { pin: PIN, password: 'raz-pass-123' }, who.raz!)).statusCode).toBe(200);
     expect((await put('/api/pos/rules', { supervisor: { ...RULES, price: true } }, who.admin!)).statusCode).toBe(200);
     const shift = await openShift(who.las!);
     const soldAt = new Date().toISOString();

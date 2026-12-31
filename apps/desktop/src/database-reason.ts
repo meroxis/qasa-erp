@@ -7,6 +7,7 @@ import { text, type Lang } from './texts.ts';
 export function databaseReason(lang: Lang, code: string): string {
   if (code === 'database_updating') return text(lang, 'dbWhyUpdating');
   if (code === 'database_locked') return text(lang, 'dbWhyLocked');
+  if (code === 'database_foreign_key') return text(lang, 'dbWhyForeignKey');
   // before the patterns below: after the colon comes any of the server's codes
   if (code.startsWith('update_failed')) return text(lang, 'dbWhyUpdateFailed', { code: code.slice('update_failed:'.length) || 'other' });
   if (/^(ECONN|ETIMEDOUT|EHOST|ENET|ENOTFOUND|EAI_AGAIN|EPIPE|PROTOCOL_|database_timeout|database_worker_failed|database_connection_lost|ER_SERVER_SHUTDOWN|ER_CON_COUNT|ER_TOO_MANY|ER_NET_)/.test(code)) return text(lang, 'dbWhyUnavailable');

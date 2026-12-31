@@ -3,10 +3,10 @@ import { LoyaltyUse, loyaltyLines } from '../industry/Loyalty.tsx';
 import { categoriesApi, inCategory } from '../industry/categories-api.ts';
 import { CategoryOptions } from '../industry/CatalogPickers.tsx';
 import {
-  amountInWords, fromBaseQty, invoiceTotals, remainingShare, rateFromX100, roundHalfUp, toBase, toBaseQty, todayIso, toWesternDigits,
+  amountInWords, bonusQtyText, fromBaseQty, invoiceTotals, isExpired, isFreeLine, pairBonus, remainingShare, rateFromX100, roundHalfUp, toBase, toBaseQty, todayIso, toWesternDigits,
   type CurrencyCode, type InvoiceDocKind, type InvoiceInput, type InvoiceKind, type InvoiceStatus, type PaymentMode
 } from '@qasa/core';
-import { api, ApiError, pendingRequests, type InvoiceView, type ItemView } from '../api.ts';
+import { api, ApiError, pendingRequests, type ControlledAtPost, type InvoiceView, type ItemView, type LicencePolicy } from '../api.ts';
 import {
   AccountCombo, AmountInput, EmptyState, ErrorBox, Icon, InvoiceStatusChip, Modal, QtyInput, SplitButton, useData, useLandHome, useLoad, useMay, usePageNav, useToast,
   type PageNav, type PickOption, type SplitChoice
@@ -19,7 +19,7 @@ import { InvoiceQr } from '../industry/InvoiceQr.tsx';
 import { pricesApi } from '../industry/prices-api.ts';
 import { offersApi } from '../industry/offers-api.ts';
 import { DesignedPrint } from '../industry/PrintDocument.tsx';
-import { invoiceModel } from '../industry/print-model.ts';
+import { invoiceModel, lineBatches } from '../industry/print-model.ts';
 import { useRatePrefill } from '../industry/fx-prefill.ts';
 import { InvoiceWhatsApp, sendOnWhatsAppOnOpen } from '../industry/WhatsAppShare.tsx';
 import { reverseDefaultDate } from '../industry/ReverseModal.tsx';
@@ -30,9 +30,11 @@ import { mayPostInvoice, printedOk, rememberChoice, rememberedChoice, runSaveFlo
 import { creditPartyNote, partyAskedAfter } from './pos-logic.ts';
 import { baseQty, factorOf, holdsText, salePriceFor, unitChoices, unitLabel, type LineUnit } from '../industry/units.ts';
 import { BatchInFields, BatchPick, useExpiredConfirm } from '../industry/BatchFields.tsx';
-import { askControlledOnOpen, RxTick, useControlledPrompt, usePharmacyOn, useRxItems } from '../industry/PharmacyPrompts.tsx';
+import { askForLines } from '../industry/controlled-ask.ts';
+import { askControlledOnOpen, RxTick, useControlledBefore, useControlledPrompt, usePharmacyOn, useRxItems } from '../industry/PharmacyPrompts.tsx';
+import { invoiceRows } from '../industry/bonus-api.ts';
 import { QuickVoucherButton } from '../industry/QuickVoucher.tsx';
-import { invoiceOpen } from '../industry/quick-voucher.ts';
+import { invoiceOpen, ownSafe } from '../industry/quick-voucher.ts';
 import { DocAmount } from '../Amount.tsx';
 import { ClothingGridButton, linesIn } from '../industry/ClothingTools.tsx';
 import { sendReturn } from '../industry/returns-api.ts';
@@ -81,14 +83,80 @@ export function Invoices({ kind }: { kind: InvoiceDocKind }) {
 /** qtyMilli: as typed in the line's unit (null: the item's base unit); unitPrice: per that unit. */
 interface Row {
   key: number; itemId: string; qtyMilli: number | null; unitPrice: number | null; description: string; unit: LineUnit;
+  /** 2.1: goods given or received free with it ("10 + 2"), in the same unit; saved as a line of its own at price 0 */
+  freeMilli?: number | null;
   /** batches: what a purchase line brings in; the batch a sale line is pinned to ('' automatic) */
   batchNo?: string; expiry?: string; batchId?: string;
-  /** a pharmacy's sale line of a prescription-only medicine: the "prescription seen" tick (a reminder, not sent) */
+  /** a pharmacy's sale line of a prescription-only medicine: the "prescription seen" tick (a reminder; 2.1: a controlled one's record starts with it) */
   rxSeen?: boolean;
 }
 
 let rowKey = 1;
 const emptyRow = (): Row => ({ key: rowKey++, itemId: '', qtyMilli: 1000, unitPrice: null, description: '', unit: null });
+
+type InvoiceLine = InvoiceView['lines'][number];
+/** A line's quantity as it was typed: in the line's unit, else in the item's own. */
+const typedQty = (l: InvoiceLine): number => (l.lineUnit && l.unitQtyMilli !== null ? l.unitQtyMilli : l.qtyMilli);
+const hasFree = (r: Row): boolean => (r.freeMilli ?? 0) > 0;
+
+/**
+ * A saved invoice's lines as the editor's rows. A free line goes back into the bonus box of the paid line before it only
+ * when saving writes the same two lines again: one with another batch, or a note of its own, stays a row of its own.
+ */
+function rowsOfLines(lines: readonly InvoiceLine[]): Row[] {
+  const row = (l: InvoiceLine, freeMilli: number | null = null): Row => ({
+    key: rowKey++, itemId: l.itemId, qtyMilli: typedQty(l), unitPrice: l.unitPrice, freeMilli,
+    description: l.description, unit: l.lineUnit, batchNo: l.batchNo ?? '', expiry: l.expiry ?? '', batchId: l.batchId ?? ''
+  });
+  const batchOf = (l: InvoiceLine) => [l.batchNo ?? '', l.expiry ?? '', l.batchId ?? ''].join('\n');
+  return invoiceRows(lines).flatMap(({ paid, free }) => {
+    if (!paid || !free) return [row((paid ?? free)!)];
+    return batchOf(paid) === batchOf(free) ? [row(paid, typedQty(free))] : [row(paid), row(free)];
+  });
+}
+
+/**
+ * The server names a line by its place in the invoice, the page by the row it shows (a row with a bonus is two lines):
+ * a refusal's line numbers as the page has them. `rowOfLine`: the row (1 on) of each line, in the lines' order.
+ */
+function atRows(error: unknown, rowOfLine: readonly number[]): unknown {
+  if (!(error instanceof ApiError) || !Array.isArray(error.details)) return error;
+  return new ApiError(error.status, error.code, (error.details as { line?: unknown }[]).map((d) => {
+    const row = typeof d?.line === 'number' ? rowOfLine[d.line - 1] : undefined;
+    return row ? { ...d, line: row } : d;
+  }));
+}
+
+// a sale whose question about its controlled medicines was closed: not posted, and no error either
+const NOT_POSTED = new Error('not posted');
+
+/** The question about a sale's controlled medicines (controlled-ask.ts), from the lines of the sale as saved: their numbers are the ones the server keeps the answers under. */
+const askControlled = (v: Pick<InvoiceView, 'lines' | 'partyId' | 'partyLicenceNo'>, ask: ReturnType<typeof useControlledBefore>['ask'], rxSeen?: ReadonlySet<number>): Promise<ControlledAtPost[] | null> => askForLines({
+  lines: v.lines.map((l) => ({ lineNo: l.lineNo, itemId: l.itemId, itemName: l.itemName, unitPrice: l.unitPrice, qtyMilli: l.qtyMilli, unit: l.lineUnit })), partyLicenceNo: v.partyLicenceNo ?? null, buyer: v.partyId
+}, ask, rxSeen);
+
+/** What the company's rule finds wrong with a customer's licence on a day (it counts through its last day), as their card has it. */
+export function licenceNote(policy: LicencePolicy, card: { licenceNo?: string | null | undefined; licenceExpiry?: string | null | undefined }, date: string): 'missing' | 'ended' | null {
+  // (an office server from before 2.1 sends no licence at all: nothing is known, so nothing is said)
+  if (policy === 'off' || card.licenceNo === undefined) return null;
+  return !card.licenceNo?.trim() ? 'missing' : isExpired(card.licenceExpiry || null, date) ? 'ended' : null;
+}
+
+/** Under the customer of a sale: their licence number is missing or its date has passed, when the company looks at licences at all. */
+export function LicenceChip({ licenceNo, licenceExpiry, date }: { licenceNo: string | null | undefined; licenceExpiry: string | null | undefined; date: string }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  // (an older office server has no such setting: no rule, no chip)
+  const policy = useLoad(() => api.medicineSettings(), []).data?.licencePolicy ?? 'off';
+  const note = licenceNote(policy, { licenceNo, licenceExpiry }, date);
+  if (!note) return null;
+  return (
+    <div role="status">
+      <span className={'chip ' + (policy === 'block' ? 'bad' : 'warn')}>{note === 'missing' ? t('bns_licenceMissing') : t('bns_licenceEnded', { d: i18n.date(licenceExpiry!) })}</span>
+      {policy === 'block' && <div className="muted small" style={{ marginTop: 3 }}>{t('bns_licenceBlock')}</div>}
+    </div>
+  );
+}
 
 function parseRate(text: string): number | null {
   const s = toWesternDigits(text).replace(/[,٬\s]/g, '').replace('٫', '.');
@@ -124,7 +192,7 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
-  const { settings, reloadAccounts, permissions, userKey } = useData();
+  const { accounts, settings, reloadAccounts, permissions, userKey } = useData();
   const [kind, setKind] = useState<InvoiceKind>(initialKind ?? 'sale');
   const [savedId, setSavedId] = useState<string | undefined>(id);
   const [ready, setReady] = useState(!id);
@@ -157,6 +225,8 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
   // a sale posted with "… and next" stays on this page: its controlled medicines are asked for here, as are those of
   // the sale handed over
   const controlled = useControlledPrompt(handedSale);
+  // 2.1: the same, asked before the sale is posted; what is still missing after it is asked for as before
+  const before = useControlledBefore();
   const [printing, setPrinting] = useState(false);
   // the way of saving picked in this visit; before that, the one this person used last
   const [way, setWay] = useState<SaveChoice | null>(null);
@@ -175,10 +245,10 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
   const [lineCategory, setLineCategory] = useState('');
 
   useEffect(() => {
-    if (id) return;
-    if (!rateText && settings) setRateText(String(rateFromX100(settings.defaultRateX100)));
-    if (!cashAccount && settings) setCashAccount(settings.postingAccounts.cash);
-  }, [id, settings, rateText, cashAccount]);
+    if (!id && !rateText && settings) setRateText(String(rateFromX100(settings.defaultRateX100)));
+    // (a draft opened again keeps its own safe; one on credit has none)
+    if (ready && !cashAccount && settings && accounts.length) setCashAccount(ownSafe(accounts, settings.postingAccounts.cash));
+  }, [id, ready, settings, accounts, rateText, cashAccount]);
 
   useEffect(() => {
     if (!warehouseId && warehouses.data?.[0]) setWarehouseId(warehouses.data.find((w) => w.active)?.id ?? warehouses.data[0].id);
@@ -195,14 +265,11 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
       setCurrency(v.currency);
       setRateText(String(rateFromX100(v.currency === 'USD' ? v.rateX100 : settings?.defaultRateX100 ?? 142000)));
       setPayment(v.payment);
-      setCashAccount(v.cashAccountCode ?? settings?.postingAccounts.cash ?? '');
+      setCashAccount(v.cashAccountCode ?? '');
       // what was typed: the offers' part is worked out again (1.7)
       setDiscount((v.discount - (v.offerDiscount ?? 0)) || null);
       setNotes(v.notes);
-      setRows(v.lines.map((l) => ({
-        key: rowKey++, itemId: l.itemId, qtyMilli: l.lineUnit && l.unitQtyMilli !== null ? l.unitQtyMilli : l.qtyMilli, unitPrice: l.unitPrice,
-        description: l.description, unit: l.lineUnit, batchNo: l.batchNo ?? '', expiry: l.expiry ?? '', batchId: l.batchId ?? ''
-      })));
+      setRows(rowsOfLines(v.lines));
       setReady(true);
     }, setLoadError);
     // settings only fills blanks; loading once is enough
@@ -217,10 +284,15 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
   const allItems = useMemo(() => withAdded(items.data, addedItems), [items.data, addedItems]);
   const itemById = useMemo(() => new Map(allItems.map((it) => [it.id, it])), [allItems]);
   const lines = rows.filter((r) => r.itemId || r.unitPrice);
+  // the lines as the invoice has them: a row's bonus is a line of its own right after it, the same goods at price 0
+  // (from, or into, the same batch); the note stays on the paid line. And the page's row each of them comes from
+  const bookLines = lines.flatMap((r) => (hasFree(r) ? [r, { ...r, qtyMilli: r.freeMilli!, unitPrice: 0, description: '' }] : [r]));
+  const rowOfLine = bookLines.map((l) => rows.findIndex((r) => r.key === l.key) + 1);
   const totals = invoiceTotals(lines.map((r) => ({ qtyMilli: r.qtyMilli ?? 0, unitPrice: r.unitPrice ?? 0 })), discount ?? 0);
-  // 1.7: the offers a sale gets, as the server works them out (shown before saving; worked out again when saved)
+  // 1.7: the offers a sale gets, as the server works them out (shown before saving; worked out again when saved); a
+  // row's bonus goes along at nothing, as the server will have it, so the total shown here is the one it saves
   const [offerPreview, setOfferPreview] = useState(0);
-  const offerLines = kind === 'sale' && warehouseId ? lines.filter((r) => r.itemId && (r.qtyMilli ?? 0) > 0).map((r) => ({
+  const offerLines = kind === 'sale' && warehouseId ? bookLines.filter((r) => r.itemId && (r.qtyMilli ?? 0) > 0).map((r) => ({
     itemId: r.itemId, qtyMilli: baseQty(itemById.get(r.itemId), r.unit, r.qtyMilli ?? 0) ?? 0,
     amount: invoiceTotals([{ qtyMilli: r.qtyMilli ?? 0, unitPrice: r.unitPrice ?? 0 }], 0).subtotal
   })) : [];
@@ -300,7 +372,12 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
     const price = catalogPrice(it, unit);
     const filled = price ?? rows.find((r) => r.key === key)?.unitPrice ?? null;
     setRows((rs) => {
-      const next = rs.map((r) => (r.key === key ? { ...r, itemId, unitPrice: filled, unit, ...(typeof weighed === 'number' ? { qtyMilli: weighed } : {}) } : r));
+      // (another item: the batch chosen and the prescription seen were for the one before it; a batch number typed on a
+      // purchase stays where the box for it stays)
+      const next = rs.map((r) => (r.key === key ? {
+        ...r, itemId, unitPrice: filled, unit, ...(typeof weighed === 'number' ? { qtyMilli: weighed } : {}),
+        ...(r.itemId !== itemId ? { batchId: '', rxSeen: false, ...(it?.trackBatches ? {} : { batchNo: '', expiry: '' }) } : {})
+      } : r));
       return next[next.length - 1]?.itemId ? [...next, emptyRow()] : next;
     });
     askPrice(key, itemId, filled, it);
@@ -334,7 +411,7 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
       ...(partyId ? { partyId } : {}),
       ...(payment === 'cash' ? { cashAccountCode: cashAccount } : {}),
       // a line in another unit sends the unit and the quantity typed in it: the server works the base quantity out
-      lines: lines.map((r) => ({
+      lines: bookLines.map((r) => ({
         itemId: r.itemId, qtyMilli: (r.unit ? baseQty(itemById.get(r.itemId), r.unit, r.qtyMilli ?? 0) : r.qtyMilli) ?? 0, unitPrice: r.unitPrice ?? 0,
         ...(r.unit ? { unit: r.unit, unitQtyMilli: r.qtyMilli ?? 0 } : {}),
         ...(kind === 'purchase' && r.batchNo?.trim() ? { batchNo: r.batchNo.trim() } : {}),
@@ -345,6 +422,7 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
     };
   }
 
+  const customer = (parties.data ?? []).find((p) => p.id === partyId);
   const partyNote = creditPartyNote(kind, payment, partyId, partyAsked);
   const canPost = mayPostInvoice(permissions, kind);
   const offered = saveChoices(kind, canPost);
@@ -419,12 +497,17 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
         saveDraft: () => (savedId ? api.updateInvoice(savedId, body) : api.createInvoice(body)),
         onDraft: (saved) => setSavedId(saved.id),
         post: async (saved) => {
+          // controlled medicines: who they go to is asked first; with the question closed the sale stays a draft
+          const seen = new Set(bookLines.flatMap((l, i) => (l.rxSeen ? [i + 1] : [])));
+          const records = kind === 'sale' ? await askControlled(saved, before.ask, seen) : [];
+          if (!records) throw NOT_POSTED;
+          const sent = records.length ? { controlled: records } : {};
           try {
-            return await api.postInvoice(saved.id);
+            return await api.postInvoice(saved.id, sent);
           } catch (e) {
             // stock past its expiry date: the company may allow it after the user confirms (written to the audit log)
             if (!(await expired.ask(e))) throw e;
-            return api.postInvoice(saved.id, { allowExpired: true });
+            return api.postInvoice(saved.id, { ...sent, allowExpired: true });
           }
         },
         afterPost: () => reloadAccounts(),
@@ -456,7 +539,12 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
       if (done.whatsapp) sendOnWhatsAppOnOpen(saved.id);
       go(`invoice/${saved.id}`);
     } catch (e) {
-      setError(e);
+      if (e === NOT_POSTED) toast(t('bns_notPosted'));
+      else {
+        // the invoice stays open: what was typed about the patient is not typed again
+        before.refused();
+        setError(atRows(e, rowOfLine));
+      }
     } finally {
       running.current = false;
       setBusy(false);
@@ -505,6 +593,7 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
     // with a saved invoice's paper on the page, printing prints that paper and nothing of the form
     <div className={'stack' + (paper ? ' no-print-content' : '')} style={{ maxWidth: 1180 }}>
       {expired.dialog}
+      {before.dialog}
       {controlled.dialog}
       {/* printed with the company's print design, like the invoice's own page */}
       {paper && <DesignedPrint model={invoiceModel(paper.view)} customerLang={paper.view.partyLang} balanceOf={paper.view.partyId && paper.view.status === 'posted' ? { partyId: paper.view.partyId, date: paper.view.date } : null} />}
@@ -532,11 +621,16 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
             <PartyPicker type={partyType} value={partyId} options={partyOptions} inputRef={partyBox}
               onChange={(v) => { setPartyId(v); if (!v) setPayment('cash'); }} onCreated={() => parties.reload()}
               placeholder={kind === 'sale' ? t('chooseCustomer') : t('chooseSupplier')} {...(kind === 'sale' && payment !== 'credit' ? { emptyLabel: t('walkIn') } : {})} />
+            {kind === 'sale' && customer && <LicenceChip licenceNo={customer.licenceNo} licenceExpiry={customer.licenceExpiry} date={date} />}
           </div>
           <label className="field"><span>{t('date')}</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
           <label className="field">
             <span>{t('warehouse')}</span>
-            <select className="input" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
+            <select className="input" value={warehouseId} onChange={(e) => {
+              setWarehouseId(e.target.value);
+              // a batch chosen for a line is one of the other warehouse's: the lines go back to "Automatic"
+              setRows((rs) => rs.map((r) => (r.batchId ? { ...r, batchId: '' } : r)));
+            }}>
               {(warehouses.data ?? []).filter((w) => w.active || w.id === warehouseId).map((w) => <option key={w.id} value={w.id}>{i18n.name(w.name)}</option>)}
             </select>
           </label>
@@ -590,7 +684,7 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
             <tr>
               <th style={{ width: 36 }}>#</th>
               <th style={{ width: '36%' }}>{t('item')}</th>
-              <th className="amount" style={{ width: 120 }}>{t('qty')}</th>
+              <th className="amount" style={{ width: 186 }}>{t('qty')} <span className="muted">{t('bns_plus')}</span></th>
               <th className="amount" style={{ width: 170 }}>{t('unitPrice')}</th>
               <th className="amount">{t('amount')}</th>
               <th>{t('lineNote')}</th>
@@ -600,7 +694,7 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
           <tbody>
             {rows.map((r, i) => {
               const it = itemById.get(r.itemId);
-              const short = kind === 'sale' && it?.trackStock && (baseQty(it, r.unit, r.qtyMilli ?? 0) ?? 0) > it.qtyMilli;
+              const short = kind === 'sale' && it?.trackStock && (baseQty(it, r.unit, (r.qtyMilli ?? 0) + (r.freeMilli ?? 0)) ?? 0) > it.qtyMilli;
               const choices = unitChoices(it);
               return (
                 <tr key={r.key} data-line={r.key}>
@@ -612,11 +706,17 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
                     {short && <div className="small" style={{ color: 'var(--bad)', marginTop: 3 }}>{t('available')}: {qtyText(i18n, it.qtyMilli)}</div>}
                     {kind === 'purchase'
                       ? <BatchInFields item={it} batchNo={r.batchNo ?? ''} expiry={r.expiry ?? ''} date={date} onChange={(v) => update(r.key, v)} />
-                      : <BatchPick item={it} warehouseId={warehouseId} value={r.batchId ?? ''} onChange={(batchId) => update(r.key, { batchId })} />}
+                      : <BatchPick item={it} warehouseId={warehouseId} value={r.batchId ?? ''} heldUsable={false} onChange={(batchId) => update(r.key, { batchId })} />}
                     {kind === 'sale' && it && rxItems.has(it.id) && <RxTick seen={!!r.rxSeen} onChange={(rxSeen) => update(r.key, { rxSeen })} />}
                   </td>
                   <td>
-                    <QtyInput value={r.qtyMilli} onChange={(v) => update(r.key, { qtyMilli: v })} ariaLabel={t('qty')} />
+                    <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
+                      <div style={{ flex: 1, minWidth: 0 }}><QtyInput value={r.qtyMilli} onChange={(v) => update(r.key, { qtyMilli: v })} ariaLabel={t('qty')} /></div>
+                      <span className="muted" aria-hidden="true">+</span>
+                      <div style={{ width: 62, flexShrink: 0 }} title={t(kind === 'sale' ? 'bns_freeSale' : 'bns_freePurchase')}>
+                        <QtyInput value={r.freeMilli ?? null} onChange={(v) => update(r.key, { freeMilli: v })} ariaLabel={t('bns_freeQty')} />
+                      </div>
+                    </div>
                     {it && choices.length > 1 ? (
                       <select className="input small" style={{ marginTop: 2 }} value={r.unit ?? ''} aria-label={t('unit')} onChange={(e) => pickUnit(r.key, (e.target.value || null) as LineUnit)}>
                         {choices.map((c) => <option key={c.code} value={c.unit ?? ''}>{unitLabel(i18n, c.code)}{c.unit ? ` (${holdsText(i18n, it, c.factorMilli)})` : ''}</option>)}
@@ -667,6 +767,8 @@ export function InvoiceEditor({ kind: initialKind, id, partyId: initialParty }: 
           busyLabel={printing ? t('sv_printing') : t('saving')} menuLabel={t('sv_more')} shortcut="F9" note={t('sv_remembered')} />
         <button type="button" className="btn" onClick={() => history.back()}>{t('cancel')}</button>
         {!canPost && <span className="muted small">{t('sv_onlyDraft')}</span>}
+        {/* 2.1: the total again, in the bar that lies over it until a long invoice is scrolled to its end */}
+        <span className="editor-total"><span className="muted">{t('totalDue')}</span><strong className="num"><DocAmount value={dueTotal} currency={currency} date={date} inline /></strong></span>
       </div>
     </div>
   );
@@ -712,7 +814,8 @@ function SettlementLines({ settlement: s, saleSide }: { settlement: NonNullable<
   );
 }
 
-export function InvoiceDetail({ id }: { id: string }) {
+/** `openReturn` (2.1): the address asked for the return window at once (invoice/<id>/return). */
+export function InvoiceDetail({ id, openReturn = false }: { id: string; openReturn?: boolean }) {
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
@@ -723,13 +826,15 @@ export function InvoiceDetail({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const [cancelling, setCancelling] = useState(false);
-  const [returning, setReturning] = useState(false);
+  const [returning, setReturning] = useState(openReturn);
   const [cancelDate, setCancelDate] = useState(todayIso());
   // 1.2 (Pro): loyalty points the customer uses when this draft sale is posted
   const [points, setPoints] = useState({ points: 0, value: 0 });
   const expired = useExpiredConfirm();
   // a pharmacy's sale with controlled medicines: the patient and the prescription, asked once it is posted
   const controlled = useControlledPrompt(id);
+  // 2.1: asked before it is posted; what is still missing after it is asked for as before
+  const before = useControlledBefore();
   // a refund out of a till's safe may need a supervisor: their PIN is typed here (pos/Supervisor.tsx)
   const refundPin = useRefundPin();
 
@@ -738,14 +843,17 @@ export function InvoiceDetail({ id }: { id: string }) {
   if (!data) return null;
   const v = data;
   /** Posting a draft: stock past its expiry date asks first, when the company allows it at all. */
-  const postIt = async () => {
-    const loyalty = points.points ? { loyaltyPoints: points.points } : {};
+  const postIt = async (records: ControlledAtPost[]) => {
+    const sent = { ...(points.points ? { loyaltyPoints: points.points } : {}), ...(records.length ? { controlled: records } : {}) };
     try {
-      await api.postInvoice(id, loyalty);
+      await api.postInvoice(id, sent);
     } catch (e) {
+      // (refused: what was typed about the patient is in the next question)
+      before.refused();
       if (!(await expired.ask(e))) throw e;
-      await api.postInvoice(id, { allowExpired: true, ...loyalty });
+      await api.postInvoice(id, { allowExpired: true, ...sent });
     }
+    before.forget();
     setPoints({ points: 0, value: 0 });
     if (data.kind === 'sale') controlled.check(id);
   };
@@ -755,6 +863,27 @@ export function InvoiceDetail({ id }: { id: string }) {
   const priced = v.total !== undefined;
   const isRet = isReturnKind(v.kind);
   const saleSide = v.kind === 'sale' || v.kind === 'sale_return';
+  // 2.1: a paid line and the free one after it are one row ("10 + 2")
+  const rows = invoiceRows(v.lines);
+  const rowOfLine = rows.flatMap((r, i) => Array<number>(r.paid && r.free ? 2 : 1).fill(i + 1));
+
+  /** The Post button: who the controlled medicines go to is asked first; with that question closed nothing is posted. */
+  async function startPost() {
+    let records: ControlledAtPost[] | null = [];
+    if (v.kind === 'sale') {
+      setBusy(true);
+      try {
+        records = await askControlled(v, before.ask);
+      } catch (e) {
+        setActionError(e);
+        records = null;
+      } finally {
+        setBusy(false);
+      }
+    }
+    const answered = records;
+    if (answered) await act(() => postIt(answered), t('a_post'));
+  }
 
   async function act(fn: () => Promise<unknown>, message: string) {
     setBusy(true);
@@ -766,7 +895,7 @@ export function InvoiceDetail({ id }: { id: string }) {
       setCancelling(false);
       reload();
     } catch (e) {
-      setActionError(e);
+      setActionError(atRows(e, rowOfLine));
     } finally {
       setBusy(false);
     }
@@ -793,7 +922,7 @@ export function InvoiceDetail({ id }: { id: string }) {
         {v.actions.includes('edit') && <a className="btn" href={href(`edit-invoice/${v.id}`)}>{t('actEdit')}</a>}
         {v.actions.includes('delete') && <button type="button" className="btn danger" disabled={busy} onClick={remove}>{t('actDelete')}</button>}
         {v.actions.includes('post') && (
-          <button type="button" className="btn primary" disabled={busy} onClick={() => { if (window.confirm(t('postConfirm'))) void act(postIt, t('a_post')); }}>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => { if (window.confirm(t('postConfirm'))) void startPost(); }}>
             <Icon name="check" size={16} />{t('actPost')}
           </button>
         )}
@@ -853,6 +982,10 @@ export function InvoiceDetail({ id }: { id: string }) {
             <div style={{ fontWeight: 700, fontSize: 16 }}>{v.partyName ?? t('walkIn')}</div>
             {v.partyPhone && <div className="small"><span className="ltr">{i18n.digitsOf(v.partyPhone)}</span></div>}
             {v.partyAddress && <div className="small">{v.partyAddress}</div>}
+            {saleSide && v.partyLicenceNo && (
+              <div className="small">{t('bns_licencePaper')}: <span className="ltr">{v.partyLicenceNo}</span>{v.partyLicenceExpiry && <span className="muted"> · {t('bns_licenceEnds', { d: i18n.date(v.partyLicenceExpiry) })}</span>}</div>
+            )}
+            {v.kind === 'sale' && v.partyId && v.actions.includes('post') && <LicenceChip licenceNo={v.partyLicenceNo} licenceExpiry={v.partyLicenceExpiry} date={v.date} />}
           </div>
           <div>
             <div className="muted small">{t('warehouse')}</div>
@@ -869,22 +1002,38 @@ export function InvoiceDetail({ id }: { id: string }) {
             </tr>
           </thead>
           <tbody>
-            {v.lines.map((l) => (
-              <tr key={l.lineNo}>
-                <td className="num">{i18n.int(l.lineNo)}</td>
-                <td><span className="ltr">{l.itemCode}</span></td>
-                <td>{i18n.name(l.itemName)}{l.description && <div className="muted small">{l.description}</div>}</td>
-                <td className="amount">
-                  {(l.batchNo || l.expiry) && <div className="muted small ltr">{l.batchNo}{l.expiry ? ` · ${i18n.date(l.expiry)}` : ''}</div>}
-                  {l.lineUnit && l.unitQtyMilli !== null
-                    ? <>{qtyText(i18n, l.unitQtyMilli)} <span className="muted small">{unitName(i18n, l.lineUnit)}</span><div className="muted small">{qtyText(i18n, l.qtyMilli)} {unitName(i18n, l.unit)}</div></>
-                    : <>{qtyText(i18n, l.qtyMilli)} <span className="muted small">{unitName(i18n, l.unit)}</span></>}
-                  {l.returnedQtyMilli > 0 && <div className="small no-print" style={{ color: 'var(--warn)' }}>{t('returnedQty')}: {qtyText(i18n, l.returnedQtyMilli)}</div>}
-                </td>
-                {priced && <><td className="amount">{i18n.money(l.unitPrice, v.currency)}</td>
-                <td className="amount">{i18n.money(l.amount, v.currency)}</td></>}
-              </tr>
-            ))}
+            {rows.map(({ paid, free }, i) => {
+              const l = (paid ?? free)!;
+              const both = paid && free ? [paid, free] : [l];
+              const qtys = (of: (x: InvoiceLine) => number) => (both[1]
+                ? <span className="ltr">{bonusQtyText(qtyText(i18n, of(l)), qtyText(i18n, of(both[1])))}</span> : qtyText(i18n, of(l)));
+              // (the free goods may have come out of another batch, and one line out of several: then how much of each)
+              const batches = lineBatches(both);
+              const returned = both.reduce((sum, x) => sum + x.returnedQtyMilli, 0);
+              return (
+                <tr key={l.lineNo}>
+                  <td className="num">{i18n.int(i + 1)}</td>
+                  <td><span className="ltr">{l.itemCode}</span></td>
+                  <td>{i18n.name(l.itemName)}{l.description && <div className="muted small">{l.description}</div>}
+                    {batches.map((b, n) => (
+                      <div key={n} className="muted small">
+                        {/* (each part stays whole: a narrow page breaks the line between them, not inside a date) */}
+                        {b.number && <span style={{ whiteSpace: 'nowrap' }}>{t('ex_batch')}: <span className="ltr">{b.number}</span></span>}{b.number && b.expiry && ' · '}
+                        {b.expiry && <span style={{ whiteSpace: 'nowrap' }}>{t('ex_expiry')}: <span className="ltr">{i18n.date(b.expiry)}</span></span>}
+                        {batches.length > 1 && <> <span style={{ whiteSpace: 'nowrap' }}>({qtyText(i18n, b.qtyMilli)} {unitName(i18n, l.unit)})</span></>}
+                      </div>
+                    ))}</td>
+                  <td className="amount">
+                    {l.lineUnit && l.unitQtyMilli !== null
+                      ? <>{qtys(typedQty)} <span className="muted small">{unitName(i18n, l.lineUnit)}</span><div className="muted small">{qtys((x) => x.qtyMilli)} {unitName(i18n, l.unit)}</div></>
+                      : <>{qtys((x) => x.qtyMilli)} <span className="muted small">{unitName(i18n, l.unit)}</span></>}
+                    {returned > 0 && <div className="small no-print" style={{ color: 'var(--warn)' }}>{t('returnedQty')}: {qtyText(i18n, returned)}</div>}
+                  </td>
+                  {priced && <><td className="amount">{i18n.money(l.unitPrice, v.currency)}</td>
+                  <td className="amount">{i18n.money(l.amount, v.currency)}</td></>}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
 
@@ -971,8 +1120,9 @@ export function InvoiceDetail({ id }: { id: string }) {
       )}
 
       {expired.dialog}
+      {before.dialog}
       {controlled.dialog}
-      {returning && <ReturnModal invoice={v} onClose={() => setReturning(false)} />}
+      {returning && v.actions.includes('return') && <ReturnModal invoice={v} onClose={() => setReturning(false)} />}
       {refundPin.dialog}
 
       {cancelling && (
@@ -1005,15 +1155,17 @@ function ReturnModal({ invoice: v, onClose }: { invoice: InvoiceView; onClose():
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
-  const { settings, reloadAccounts } = useData();
+  const { accounts, settings, reloadAccounts } = useData();
   const today = todayIso();
   const [date, setDate] = useState(today < v.date ? v.date : today);
   const [payment, setPayment] = useState<PaymentMode>(v.partyId ? 'credit' : 'cash');
-  const [cashAccount, setCashAccount] = useState(v.cashAccountCode ?? settings?.postingAccounts.cash ?? '');
+  const [cashAccount, setCashAccount] = useState(ownSafe(accounts, v.cashAccountCode ?? settings?.postingAccounts.cash));
   const [notes, setNotes] = useState('');
   const [qty, setQty] = useState<Record<number, number | null>>({});
   // lines sold in another unit: typed in the base unit instead (single tablets of a box)
   const [inBase, setInBase] = useState<Record<number, boolean>>({});
+  // 2.1: a line that took more than one batch: which one the goods are of (none: the server's order)
+  const [batchOf, setBatchOf] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const refundPin = useRefundPin();
@@ -1036,7 +1188,7 @@ function ReturnModal({ invoice: v, onClose }: { invoice: InvoiceView; onClose():
     setBusy(true);
     setError(null);
     try {
-      const back = chosen.map((l) => ({ lineNo: l.lineNo, qtyMilli: baseOf(l)! }));
+      const back = chosen.map((l) => ({ lineNo: l.lineNo, qtyMilli: baseOf(l)!, ...(batchOf[l.lineNo] ? { batchId: batchOf[l.lineNo]! } : {}) }));
       // a supervisor's PIN is asked for here when the server wants one (cash back out of a till's safe)
       const ret = await refundPin.run(v.id, back, () => sendReturn(v.id, {
         date, payment, lines: back,
@@ -1063,7 +1215,17 @@ function ReturnModal({ invoice: v, onClose }: { invoice: InvoiceView; onClose():
           <tbody>
             {lines.map((l) => (
               <tr key={l.lineNo}>
-                <td>{i18n.name(l.itemName)}<div className="muted small">{i18n.money(l.unitPrice, v.currency)}</div></td>
+                {/* (the lines as the books have them: a bonus is returned on its own line) */}
+                <td>{i18n.name(l.itemName)}<div className="muted small">{i18n.money(l.unitPrice, v.currency)}</div>{isFreeLine(l) && <div className="muted small">{t('bns_freeLine')}</div>}
+                  {v.kind === 'sale' && (l.batches?.length ?? 0) > 1 && (
+                    <select className="input small" style={{ marginTop: 4 }} aria-label={t('ex_batch')} value={batchOf[l.lineNo] ?? ''} onChange={(e) => setBatchOf((b) => ({ ...b, [l.lineNo]: e.target.value }))}>
+                      <option value="">{t('ex_backAuto')}</option>
+                      {l.batches!.filter((b) => b.id && b.qtyMilli > (b.backMilli ?? 0)).map((b) => (
+                        <option key={b.id} value={b.id!}>{[b.number || t('ex_noNumber'), b.expiry && i18n.date(b.expiry), `${qtyText(i18n, b.qtyMilli - (b.backMilli ?? 0))} ${unitName(i18n, l.unit)}`, b.held && t('ex_held')].filter(Boolean).join(' · ')}</option>
+                      ))}
+                    </select>
+                  )}
+                </td>
                 <td className="amount">{shown(l, l.qtyMilli)}</td>
                 <td className="amount">{shown(l, l.left)}</td>
                 <td>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeI18n } from '../i18n.ts';
 import type { DayCloseView } from '../industry/brief-api.ts';
-import { dayCloseRows, dayCloseText, differenceOf, drawersNote, methodLabel } from './DayClose.tsx';
+import { blindShifts, dayCloseRows, dayCloseText, differenceOf, drawersNote, methodLabel } from './DayClose.tsx';
 
 const noop = () => {};
 const en = makeI18n('en', 'western', noop, noop);
@@ -76,6 +76,37 @@ describe('the end-of-day close on the screen', () => {
     // Kurdish with Eastern digits keeps the amounts in Eastern digits
     expect(dayCloseText(ku, day)).toContain('داخستنی ڕۆژ — دوکانی مێر');
     expect(dayCloseText(ku, day)).toMatch(/[٠-٩]/);
+  });
+
+  it('says a blind cashier\'s open shift is left out, and never sends or exports it as zero', () => {
+    // Raz closes blind: the server sends his own registers, the open one without what it sold and expects
+    const [closed, open] = day.registers as [DayCloseView['registers'][number], DayCloseView['registers'][number]];
+    const hidden = { ...open, sales: { IQD: 0, USD: 0 }, expected: { IQD: 0, USD: 0 }, blind: true as const };
+    const none = { gross: 0, invoices: 0, returns: 0, returnsCount: 0, net: 0 };
+    const own = { ...day, registers: [hidden], sales: none, methods: [], refunds: [], drawers: null, topItems: [], debts: { ...day.debts, added: 0, addedRows: [] } };
+    delete (own as Partial<DayCloseView>).expenses;
+    delete (own as Partial<DayCloseView>).flow;
+    expect([blindShifts(day), blindShifts(own), blindShifts({ registers: [closed, hidden] }), blindShifts({ registers: [] })]).toEqual(['none', 'all', 'some', 'none']);
+    for (const i18n of [en, ar, ku]) {
+      const text = dayCloseText(i18n, own);
+      expect(text).toContain(`${i18n.t('dc_netSales')}: —`);
+      expect(text).toContain(`${i18n.t('dc_debtsNew')}: —`);
+      expect(text).toContain(i18n.t('dc_blindNote'));
+      expect(text).not.toContain(`: ${i18n.money(0, 'IQD')}`);
+    }
+    const rows = dayCloseRows(en, own);
+    expect(rows).toContainEqual(['End of day', en.t('dc_blindNote'), '', '']);
+    expect(rows).toContainEqual(['Sales', 'Net sales', '', '—']);
+    expect(rows).toContainEqual(['Registers', 'Counter 2 (POS-2026-0002) — Expected cash IQD', 1, '—']);
+    expect(rows).toContainEqual(['Registers', 'Counter 2 (POS-2026-0002) — Still open', '', '']);
+    expect(rows.filter((r) => Object.is(r[3], 0) || Object.is(r[3], -0))).toEqual([]);
+    // a shift of the day they closed keeps its figures; the note says what is missing
+    const both = { ...own, registers: [closed, hidden], sales: { ...none, gross: 60_000, invoices: 3, net: 60_000 } };
+    expect(dayCloseText(en, both)).toContain('Net sales: 60,000 IQD (3 invoices)');
+    expect(dayCloseText(en, both)).toContain(en.t('dc_blindNote'));
+    expect(dayCloseRows(en, both)).toContainEqual(['Sales', 'Net sales', '', 60_000]);
+    // and nobody else's close says anything of it
+    expect(dayCloseText(en, day)).not.toContain(en.t('dc_blindNote'));
   });
 
   it('exports plain numbers Excel can add up, with the returns and the refunds as negatives', () => {

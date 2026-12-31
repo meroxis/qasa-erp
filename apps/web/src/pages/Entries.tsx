@@ -38,7 +38,8 @@ export function EntriesTable({ entries, onChanged }: { entries: EntrySummary[]; 
               <div className="bidi" style={{ fontWeight: 600 }}>{e.party || e.description}</div>
               {e.party && <div className="muted small bidi">{e.description}</div>}
             </td>
-            <td className="amount"><DocAmount value={e.total} currency={e.currency} date={e.date} /></td>
+            {/* 2.1: an invoice's own total; its posting adds the cost of the goods (an older office PC sends only that sum) */}
+            <td className="amount"><DocAmount value={e.docTotal ?? e.total} currency={e.currency} date={e.date} /></td>
             <td>
               <VoucherStateChip entry={e} />
               {approvalStateOf(e) === 'rejected' && e.approval?.reason && <div className="muted small bidi">{e.approval.reason}</div>}

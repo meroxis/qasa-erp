@@ -180,7 +180,7 @@ export const FREE_REGISTRATION_TEXT = {
   err_free_registration_invalid: [
     'هذا ليس نص تسجيل من my.qasaerp.com. انسخه كاملاً، من QREG1 إلى آخره، وحاول مجدداً.',
     'That isn’t a registration text from my.qasaerp.com. Copy all of it, from QREG1 to the end, and try again.',
-    'ئەمە دەقی تۆمارکردنی my.qasaerp.com نییە. هەمووی کۆپی بکە، لە QREG1 ـەوە تا کۆتایی، و دووبارە هەوڵ بدەرەوە.'
+    'ئەمە دەقی تۆمارکردنی my.qasaerp.com نییە. هەمووی کۆپی بکە، لە سەرەتای QREG1 تا کۆتایی، و دووبارە هەوڵ بدەرەوە.'
   ],
   err_free_registration_other_pc: [
     'هذا التسجيل لحاسوب آخر. اكتب في الموقع رمز هذا الحاسوب (المعروض هنا) واحصل على تسجيل له.',

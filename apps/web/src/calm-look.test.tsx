@@ -26,7 +26,7 @@ describe('the tone of an icon', () => {
     expect(ICON_TONES.wallet).toBe('amber');
     expect([ICON_TONES.rows, ICON_TONES.sliders, ICON_TONES.gear]).toEqual(['violet', 'violet', 'violet']);
     // red is for removing and returning, and for nothing else
-    expect(Object.keys(ICON_TONES).filter((n) => ICON_TONES[n] === 'red').sort()).toEqual(['undo', 'x']);
+    expect(Object.keys(ICON_TONES).filter((n) => ICON_TONES[n] === 'red').sort()).toEqual(['trash', 'undo', 'x']);
   });
 
   it('is on the icon itself, and a button may say another one', () => {

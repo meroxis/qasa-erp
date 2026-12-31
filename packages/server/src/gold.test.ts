@@ -224,6 +224,8 @@ describe('gold and jewellery shops', () => {
     expect(balanceOf(stockAccount)).toBe(550_000);
     expect(balanceOf('264')).toBe(-525_000);
     expect(stock(ringId)).toEqual({ q: 1000, v: 550_000 });
+    // the piece's card names the receipt that brought it in
+    expect((await ok('GET', `/api/items/${ringId}`)).moves).toEqual([expect.objectContaining({ sourceType: 'gold_receipt', sourceId: doc.id, sourceNumber: 'GR-2026-0001' })]);
     const suppliers = await ok('GET', '/api/gold/suppliers');
     expect(suppliers).toEqual([expect.objectContaining({ partyId: supplierId, basisKarat: 21, fineMg: 4375, basisMg: 5000, value: 525_000 })]);
     // the supplier settled in 24 karat sees 4.375 g of it
@@ -303,6 +305,17 @@ describe('gold and jewellery shops', () => {
     expect((await postDoc({ kind: 'delivery', date: '2026-11-20', partyId: supplierId, karat: 24, weightMg: 4375 })).statusCode).toBe(200);
     // undoing B now would leave gold owed of no weight but a value: refused, the delivery is cancelled first
     expect((await call('POST', `/api/gold/docs/${b.id}/cancel`, {})).json()).toMatchObject({ details: [{ code: 'gold_already_settled' }] });
+  });
+
+  it('gives the newest documents of one kind, however many of another came since', async () => {
+    await setUp();
+    const mer = { id: null, name: 'Mer', role: 'admin', can: () => true } as unknown as Actor;
+    const receipt = createGoldDoc(db, { kind: 'receipt', date: '2026-11-20', partyId: supplierId, warehouseId, pricePerGram: 120_000, lines: [{ itemId: ringId }] }, mer);
+    for (let i = 0; i < 1_005; i++) createGoldDoc(db, { kind: 'buy', date: '2026-11-20', customerName: 'Raz', karat: 21, weightMg: 1_000, pricePerGram: 90_000, cashAccount: '1811' }, mer);
+    expect((await ok('GET', '/api/gold/docs?kind=receipt&limit=201')).map((d: { id: string }) => d.id)).toEqual([receipt.id]);
+    // the page asks for one more than it shows, and for more of them each time "Show more" is pressed
+    expect(await ok('GET', '/api/gold/docs?kind=buy&limit=201')).toHaveLength(201);
+    expect(await ok('GET', '/api/gold/docs?kind=buy&limit=1201')).toHaveLength(1_005);
   });
 
   it('refuses to cancel old gold that was melted, and posting by the preparer with separate duties on', async () => {

@@ -31,6 +31,7 @@ import { closeYear, reopenYear, yearStatuses } from './closing.ts';
 import { createReturn } from './returns.ts';
 import { cancelStockDoc, createStockDoc, deleteStockDoc, getStockDoc, listStockDocs, postStockDoc, updateStockDoc } from './stock-docs.ts';
 import { onceOnly } from './idempotency.ts';
+import { controlledAtPostSchema } from './medicine-rules.ts';
 import { BOOKS_HEADER, booksId } from './outbox.ts';
 import { seenBody, whenSeen } from './entry-seen.ts';
 
@@ -86,7 +87,11 @@ const partySchema = z.object({
   notes: z.string().max(1000).optional(),
   active: z.boolean().optional(),
   // 1.2: the language their WhatsApp messages are written in (null: the app's)
-  lang: z.enum(['ar', 'en', 'ku']).nullable().optional()
+  lang: z.enum(['ar', 'en', 'ku']).nullable().optional(),
+  // 2.1: a customer's licence number and its last day (null or '': none). The length and the date are judged where the
+  // party is saved (licence_no_invalid, licence_expiry_invalid), so the screen can say which field is wrong
+  licenceNo: z.string().max(200).nullable().optional(),
+  licenceExpiry: z.string().max(40).nullable().optional()
 });
 
 // one list of units (core UNITS), never a second one written here
@@ -157,7 +162,7 @@ const returnSchema = z.object({
   payment: z.enum(['cash', 'credit']),
   cashAccountCode: z.string().max(12).optional(),
   notes: z.string().max(1000).optional(),
-  lines: z.array(z.object({ lineNo: z.number().int().positive(), qtyMilli: z.number().int() })).max(500)
+  lines: z.array(z.object({ lineNo: z.number().int().positive(), qtyMilli: z.number().int(), batchId: z.string().min(1).max(64).optional() })).max(500)
 });
 
 const stockDocSchema = z.object({
@@ -337,7 +342,7 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
     'POST /api/invoices/:id/cancel': (req) => invoicePermission(kindOf(idOf(req))),
     'POST /api/invoices/:id/returns': (req) => invoicePermission(kindOf(idOf(req))),
     'POST /api/stock-docs': 'stock', 'PUT /api/stock-docs/:id': 'stock', 'DELETE /api/stock-docs/:id': 'stock',
-    'POST /api/stock-docs/:id/post': 'stock', 'POST /api/stock-docs/:id/cancel': 'stock',
+    'POST /api/stock-docs/:id/post': 'stock', 'POST /api/stock-docs/:id/cancel': 'stock', 'GET /api/warehouses/destinations': 'stock',
     'GET /api/audit': 'admin', 'GET /api/users': 'admin', 'GET /api/auth/recovery-code': 'admin', 'GET /api/auth/hello-reset': 'admin'
   };
   for (const extension of [...BUILT_IN_FEATURES, ...(options.extensions ?? [])]) Object.assign(RULES, extension.rules ?? {});
@@ -473,7 +478,7 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
   // 1.4: someone who does not keep the books reads the vouchers they prepared themselves, and no other entry (cost-view.ts)
   app.get('/api/entries', async (req) => {
     const mine = ownVouchersOnly(actorOf(req));
-    return listEntries(db, { ...parse(entryFilters, req.query), ...(mine ? { ownVouchersOf: mine } : {}) });
+    return listEntries(db, { ...parse(entryFilters, req.query), ...(mine ? { ownVouchersOf: mine } : {}), branch: branchOfUser(req) });
   });
   app.get('/api/entries/:id', async (req) => {
     const { id } = parse(z.object({ id: z.string() }), req.params);
@@ -583,6 +588,9 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
   // warehouses, items & stock
   const warehousesOfUser = (req: ApiRequest) => branchOfUser(req)?.warehouses ?? null;
   app.get('/api/warehouses', async () => listWarehouses(db));
+  // 2.1: where a transfer may go: any active warehouse, also for a user limited to branches, whose own list above has
+  // only theirs (branches.ts checkBranchRequest). By name alone: no stock account and no value
+  app.get('/api/warehouses/destinations', async () => listWarehouses(db).filter((w) => w.active).map(({ id, code, name }) => ({ id, code, name })));
   app.post('/api/warehouses', async (req, reply) => {
     const body = parse(z.object({ code: z.string().max(12), name: names }), req.body);
     return reply.status(201).send(createWarehouse(db, body, userOf(req)));
@@ -660,7 +668,7 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
       kind: z.enum(['sale', 'purchase', 'sale_return', 'purchase_return']).optional(), status: z.enum(['draft', 'posted', 'cancelled']).optional(),
       partyId: z.string().max(64).optional(), from: isoDate.optional(), to: isoDate.optional(), q: z.string().max(100).optional()
     }), req.query);
-    return listInvoices(db, q);
+    return listInvoices(db, { ...q, warehouses: warehousesOfUser(req) });
   });
   app.get('/api/invoices/:id', async (req) => getInvoice(db, parse(idParam, req.params).id, branchOfUser(req)));
   app.post('/api/invoices', async (req, reply) => {
@@ -681,12 +689,23 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
   app.post('/api/invoices/:id/post', async (req, reply) => {
     // allowExpired: the user confirmed selling stock past its expiry date (only the 'warn' policy allows it)
     // loyaltyPoints (1.2, Pro): points the customer uses on a sale
-    const body = parse(z.object({ allowExpired: z.boolean().optional(), loyaltyPoints: z.number().int().positive().max(100_000_000).optional() }), req.body ?? {});
+    // controlled (2.1): who each controlled medicine on the sale goes to, asked before it is posted (medicine-rules.ts)
+    const body = parse(z.object({
+      allowExpired: z.boolean().optional(), loyaltyPoints: z.number().int().positive().max(100_000_000).optional(), controlled: controlledAtPostSchema.optional()
+    }), req.body ?? {});
     const { id } = parse(idParam, req.params);
-    return once(req, reply, 'POST /api/invoices/:id/post',
+    // the records are no part of what must match when the request is sent again: a name typed again after a lost answer
+    // never makes the posting stick, and the invoice is posted once whatever they say (the first records stand)
+    const { controlled: _records, ...sameEachTime } = (req.body ?? {}) as Record<string, unknown>;
+    return onceOnly(db, req, reply, actorOf(req), 'POST /api/invoices/:id/post', () => {
       // (read again for the person who asked: what is open on it is theirs to read from their own branches)
-      () => getInvoice(db, postInvoice(db, id, userOf(req), { allowExpired: body.allowExpired === true, ...(body.loyaltyPoints ? { loyaltyPoints: body.loyaltyPoints } : {}) }).id, branchOfUser(req)),
-      (doc) => getInvoice(db, doc, branchOfUser(req)));
+      // counter: false — a document of the invoice screen: one that names no customer is held to the licence rule too
+      const result = getInvoice(db, postInvoice(db, id, userOf(req), {
+        allowExpired: body.allowExpired === true, ...(body.loyaltyPoints ? { loyaltyPoints: body.loyaltyPoints } : {}),
+        ...(body.controlled?.length ? { controlled: body.controlled } : {}), counter: false
+      }).id, branchOfUser(req));
+      return { id: result.id, result };
+    }, (doc) => getInvoice(db, doc, branchOfUser(req)), { fingerprint: sameEachTime });
   });
   app.post('/api/invoices/:id/cancel', async (req) => {
     const body = parse(z.object({ date: isoDate.optional(), approvals: z.array(z.string().max(64)).max(4).optional() }), req.body ?? {});
@@ -710,7 +729,7 @@ export function apiRoutes(db: Db, options: { demo?: boolean; extensions?: readon
   // stock documents: opening stock and transfers between warehouses
   app.get('/api/stock-docs', async (req) => {
     const q = parse(z.object({ kind: z.enum(['opening', 'transfer']).optional(), status: z.enum(['draft', 'posted', 'cancelled']).optional() }), req.query);
-    return listStockDocs(db, q);
+    return listStockDocs(db, { ...q, warehouses: warehousesOfUser(req) });
   });
   app.get('/api/stock-docs/:id', async (req) => getStockDoc(db, parse(idParam, req.params).id));
   app.post('/api/stock-docs', async (req, reply) => {

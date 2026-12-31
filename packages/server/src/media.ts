@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  isCurrency, isUnit, normalizeForSearch, parseAmount, parseQty, todayIso, toWesternDigits, UNITS,
+  isCurrency, isUnit, normalizeForSearch, parseAmount, parseQty, toBase, todayIso, toWesternDigits, UNITS, usableRate,
   type CurrencyCode, type UnitCode
 } from '@qasa/core';
 import type { Db } from './db.ts';
@@ -14,6 +14,9 @@ import { createParty } from './parties.ts';
 import { createStockDoc } from './stock-docs.ts';
 import { createJournalEntry } from './journal.ts';
 import { createAccount, loadAccounts } from './accounts.ts';
+import { defaultWarehouseId, userBranchLists } from './branches.ts';
+import { rateOn } from './fx.ts';
+import { getSettings } from './settings.ts';
 import { isPictureSource, isProductSource, pictureCredit, PRODUCT_IMAGE_LICENCE, type Account, type PictureOrigin, type ProductSource } from '@qasa/core';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 import type { Actor } from './auth.ts';
@@ -269,6 +272,8 @@ export interface ImportResult {
   documents: { type: 'stock_doc' | 'entry'; id: string; currency?: CurrencyCode }[];
   /** opening stock or balances already imported for this date (and not cancelled): importing again doubles them */
   importedBefore: { type: 'stock_doc' | 'entry'; id: string; currency?: CurrencyCode }[];
+  /** items: the dollar rate that dollar purchase prices were valued at for the opening quantities (absent: none was) */
+  rateX100?: number;
 }
 
 /**
@@ -336,7 +341,8 @@ const OPTIONS = z.object({
 
 const INPUT = z.object({
   kind: z.enum(IMPORT_KINDS),
-  rows: z.array(z.record(z.string().max(60), z.unknown())).max(MAX_IMPORT_ROWS),
+  // (no .max() here: runImport refuses too many rows in words the person understands, and the body's size is limited)
+  rows: z.array(z.record(z.string().max(60), z.unknown())),
   dryRun: z.boolean().default(true),
   options: OPTIONS.optional(),
   lang: z.enum(['ar', 'en', 'ku']).optional()
@@ -426,6 +432,10 @@ const importItems: Importer = (db, input, actor, result) => {
   const categories = new Map((db.prepare('SELECT id, code FROM item_categories WHERE active = 1').all() as { id: string; code: string }[]).map((c) => [c.code.toUpperCase(), c.id]));
   const byCode = new Map((db.prepare(`SELECT i.id, i.code, i.track_stock, (SELECT COUNT(*) FROM stock_moves m WHERE m.item_id = i.id) AS moves FROM items i`).all() as
     { id: string; code: string; track_stock: number; moves: number }[]).map((i) => [i.code.toLowerCase(), i]));
+  // a dollar purchase price in dinars, for the opening stock: at the company's rate, or for an opening stock of an
+  // earlier day at that day's rate when the board has it (as the till values a sale of an earlier day)
+  const date = input.options?.date ?? todayIso();
+  const usdRate = date < todayIso() ? rateOn(db, date).rateX100 : getSettings(db).defaultRateX100;
   const rows = input.rows.map((r, i) => {
     const line = lineOf(i);
     const code = text(r.code);
@@ -442,16 +452,21 @@ const importItems: Importer = (db, input, actor, result) => {
     const price = text(r.price) ? parseAmount(text(r.price), currency ?? 'IQD') : 0;
     if (price === null) errors.push({ code: 'md_price_invalid', line });
     // 1.1: an optional category (by its code or its name: a name not there yet makes it), a subcategory of it by name,
-    // and a brand by name (made when new); an opening quantity at the purchase price
+    // and a brand by name (made when new); the purchase price, in the row's currency; an opening quantity at that price
     const category = text(r.category).slice(0, 200);
     const subcategory = text(r.subcategory).slice(0, 200);
     if (subcategory && !category) errors.push({ code: 'md_subcategory_without_category', line });
     const brand = text(r.brand);
     if (brand.length > 100) errors.push({ code: 'brand_name_too_long', line });
-    const cost = text(r.cost) ? parseAmount(text(r.cost), 'IQD') : 0;
-    if (cost === null || cost < 0) errors.push({ code: 'md_cost_invalid', line });
+    const cost = text(r.cost) ? parseAmount(text(r.cost), currency ?? 'IQD') : null; // null: none written
+    if (text(r.cost) && cost === null) errors.push({ code: 'md_cost_invalid', line });
     const qtyMilli = text(r.qty) ? parseQty(text(r.qty)) : 0;
     if (qtyMilli === null || qtyMilli < 0) errors.push({ code: 'md_qty_invalid', line });
+    // the opening stock is valued in dinars, so a dollar purchase price needs the dollar rate
+    const inDollars = currency === 'USD' && !!cost && !!qtyMilli;
+    const unitCost = inDollars ? toBase(cost, 'USD', usdRate) : cost ?? 0;
+    if (inDollars && !usableRate(usdRate)) errors.push({ code: 'md_item_rate_required', line });
+    else if (!Number.isSafeInteger(unitCost)) errors.push({ code: 'md_cost_invalid', line });
     if (qtyMilli && unit === 'service') errors.push({ code: 'md_item_not_stocked', line });
     const existing = code ? byCode.get(code.toLowerCase()) : undefined;
     // an opening quantity only for an item that has never moved (new, or listed before without stock)
@@ -472,7 +487,7 @@ const importItems: Importer = (db, input, actor, result) => {
       if (other !== undefined) errors.push({ code: 'md_duplicate_in_file', line, other });
     }
     for (const k of keys) if (!seenNames.has(k)) seenNames.set(k, line);
-    return { line, code, barcode, names, keys, unit, currency, price, category, subcategory, brand, cost: cost ?? 0, qtyMilli: qtyMilli ?? 0, existing };
+    return { line, code, barcode, names, keys, unit, currency, price, category, subcategory, brand, cost, unitCost, inDollars, qtyMilli: qtyMilli ?? 0, existing };
   });
   fail(errors);
   // the category of a row: a code, else a top-level category of that name, made when there is none (and its subcategory)
@@ -494,10 +509,14 @@ const importItems: Importer = (db, input, actor, result) => {
     return id;
   };
   const opening: { itemId: string; qtyMilli: number; unitCost: number }[] = [];
+  const open = (itemId: string, row: (typeof rows)[number]) => {
+    opening.push({ itemId, qtyMilli: row.qtyMilli, unitCost: row.unitCost });
+    if (row.inDollars) result.rateX100 = usdRate;
+  };
   for (const row of rows) {
     if (row.code && codes.has(row.code.toLowerCase())) {
       result.skipped.push({ line: row.line, reason: 'exists' });
-      if (row.qtyMilli && row.existing) opening.push({ itemId: row.existing.id, qtyMilli: row.qtyMilli, unitCost: row.cost });
+      if (row.qtyMilli && row.existing) open(row.existing.id, row);
       continue;
     }
     // a row without a code whose name an item already has (in any language) is that item: importing the file again,
@@ -508,19 +527,21 @@ const importItems: Importer = (db, input, actor, result) => {
     if (categoryId === undefined || brandId === undefined) continue;
     const made = atRow(errors, row.line, () => createItem(db, {
       code: row.code || undefined, barcode: row.barcode || undefined, name: row.names, unit: row.unit!, salePrice: row.price!, saleCurrency: row.currency!,
+      ...(row.cost !== null ? { purchasePrice: row.cost, purchaseCurrency: row.currency! } : {}),
       ...(categoryId ? { categoryId } : {}), ...(brandId ? { brandId } : {})
     }, actor.name));
     if (made) {
       result.created++;
-      if (row.qtyMilli) opening.push({ itemId: made.id, qtyMilli: row.qtyMilli, unitCost: row.cost });
+      if (row.qtyMilli) open(made.id, row);
     }
   }
   fail(errors);
   // the opening quantities: one opening-stock document, a draft posted the usual way (as the opening stock import makes)
   if (opening.length) {
     const o = input.options ?? {};
+    const warehouseId = importWarehouse(db, o.warehouseId, actor);
     const doc = atRow(errors, undefined, () => createStockDoc(db, {
-      kind: 'opening', date: o.date ?? todayIso(), warehouseId: defaultWarehouse(db, o.warehouseId), counterAccountCode: o.counterAccountCode ?? '21',
+      kind: 'opening', date, warehouseId, counterAccountCode: o.counterAccountCode ?? '21',
       notes: importWords(input).stock, lines: opening
     }, actor.name));
     fail(errors);
@@ -540,21 +561,24 @@ function findItem(db: Db, ref: string): { id: string; trackStock: boolean } | nu
   return hits.length === 1 ? { id: hits[0]!.id, trackStock: Number(hits[0]!.track_stock) === 1 } : null;
 }
 
-function defaultWarehouse(db: Db, id: string | undefined): string {
-  if (id) {
-    const w = db.prepare('SELECT active FROM warehouses WHERE id = ?').get(id) as { active: number } | undefined;
-    if (!w || Number(w.active) !== 1) throw invalid([{ code: 'warehouse_invalid' }]);
-    return id;
-  }
-  const first = db.prepare('SELECT id FROM warehouses WHERE active = 1 ORDER BY code LIMIT 1').get() as { id: string } | undefined;
-  if (!first) throw invalid([{ code: 'warehouse_invalid' }]);
-  return first.id;
+/**
+ * The warehouse an import's opening stock goes into: the one chosen, else the first active one (branches.ts). A user
+ * limited to branches imports into a warehouse of theirs only: it is named inside `options`, where the router's own
+ * branch check (checkBranchRequest) does not look.
+ */
+function importWarehouse(db: Db, id: string | undefined, actor: Actor): string {
+  if (!id) return defaultWarehouseId(db, actor);
+  const w = db.prepare('SELECT active FROM warehouses WHERE id = ?').get(id) as { active: number } | undefined;
+  if (!w || Number(w.active) !== 1) throw invalid([{ code: 'warehouse_invalid' }]);
+  const mine = userBranchLists(db, actor)?.warehouses;
+  if (mine && !mine.includes(id)) throw new AppError(403, 'branch_forbidden');
+  return id;
 }
 
 const importOpeningStock: Importer = (db, input, actor, result) => {
   const errors: RowError[] = [];
   const o = input.options ?? {};
-  const warehouseId = defaultWarehouse(db, o.warehouseId);
+  const warehouseId = importWarehouse(db, o.warehouseId, actor);
   const seen = new Map<string, number>();
   const lines = input.rows.map((r, i) => {
     const line = lineOf(i);

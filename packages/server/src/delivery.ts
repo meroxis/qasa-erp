@@ -11,10 +11,11 @@ import { planStatus } from './license.ts';
 import { readSetting, writeSetting } from './settings.ts';
 import { createInvoice, getInvoice, postInvoice, withUnits, type InvoiceView } from './invoices.ts';
 import { createItem } from './items.ts';
+import { controlledAtPostSchema, type ControlledAtPost } from './medicine-rules.ts';
 import { assertMayReverseFeatureEntry, createJournalEntry, deleteFeatureDraft, reverseEntryInternal, voucherPendingSql } from './journal.ts';
 import { preparerOf } from './quick-vouchers.ts';
 import { saleOffers } from './offers.ts';
-import { userBranchLists } from './branches.ts';
+import { inSafesSql, userBranchLists } from './branches.ts';
 import { seesBooks, type Actor } from './auth.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 
@@ -216,7 +217,8 @@ export function getDeliveryOrder(db: Db, id: string): DeliveryOrderView {
   };
 }
 
-export interface DeliveryFilters { status?: DeliveryStatus | 'open' | undefined; from?: string | undefined; to?: string | undefined; driverId?: string | undefined }
+/** from, to: the days the orders were taken; finishedOn (2.1): the day they were delivered or cancelled, whenever they were taken */
+export interface DeliveryFilters { status?: DeliveryStatus | 'open' | undefined; from?: string | undefined; to?: string | undefined; finishedOn?: string | undefined; driverId?: string | undefined }
 export type DeliveryOrderSummary = Omit<DeliveryOrderView, 'lines'> & { lineCount: number };
 
 export function listDeliveryOrders(db: Db, f: DeliveryFilters = {}, warehouses: readonly string[] | null = null): DeliveryOrderSummary[] {
@@ -227,6 +229,8 @@ export function listDeliveryOrders(db: Db, f: DeliveryFilters = {}, warehouses: 
   // the days are this PC's: from the moment the first one starts to the moment the last one ends
   if (f.from) { where.push('o.created_at >= ?'); params.push(dayStart(f.from)); }
   if (f.to) { where.push('o.created_at < ?'); params.push(dayStart(addDays(f.to, 1))); }
+  // (a delivered or cancelled order never changes again, so its last change is the moment it finished)
+  if (f.finishedOn) { where.push("o.status IN ('delivered', 'cancelled') AND o.updated_at >= ? AND o.updated_at < ?"); params.push(dayStart(f.finishedOn), dayStart(addDays(f.finishedOn, 1))); }
   if (f.driverId) { where.push('o.driver_id = ?'); params.push(f.driverId); }
   if (warehouses) { where.push(`o.warehouse_id IN (${warehouses.length ? warehouses.map(() => '?').join(', ') : 'NULL'})`); params.push(...warehouses); }
   const ids = db.prepare(`SELECT o.id FROM delivery_orders o ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY o.created_at DESC LIMIT 500`).all(...params) as { id: string }[];
@@ -339,8 +343,15 @@ export function deliveryFeeItem(db: Db, user: string): string {
   return itemId;
 }
 
-/** Moves an order on the board: preparing, out with its driver, back a step, delivered (the sale) or cancelled. */
-export function setDeliveryStatus(db: Db, id: string, input: { status: DeliveryStatus; driverId?: string | null | undefined; reason?: string | undefined }, actor: Actor): DeliveryOrderView {
+/**
+ * Moves an order on the board: preparing, out with its driver, back a step, delivered (the sale) or cancelled.
+ * `controlled` (2.1): for an order being delivered, who each controlled medicine on it went to, by the order's own line.
+ */
+export function setDeliveryStatus(
+  db: Db, id: string,
+  input: { status: DeliveryStatus; driverId?: string | null | undefined; reason?: string | undefined; controlled?: readonly ControlledAtPost[] | undefined },
+  actor: Actor
+): DeliveryOrderView {
   requirePlan(db);
   const row = loadOrder(db, id);
   assertWarehouse(userBranchLists(db, actor)?.warehouses ?? null, row.warehouse_id);
@@ -350,7 +361,7 @@ export function setDeliveryStatus(db: Db, id: string, input: { status: DeliveryS
   if (driverId && driverId !== row.driver_id && !db.prepare('SELECT 1 FROM delivery_drivers WHERE id = ? AND active = 1').get(driverId)) throw invalid([{ code: 'dl_driver_invalid' }]);
   if (input.status === 'out' && !driverId) throw invalid([{ code: 'dl_driver_required' }]);
   if (input.status === 'cancelled' && !input.reason?.trim()) throw invalid([{ code: 'dl_cancel_reason_required' }]);
-  if (input.status === 'delivered') return deliver(db, row, actor);
+  if (input.status === 'delivered') return deliver(db, row, actor, input.controlled ?? []);
   const now = nowIso();
   db.prepare('UPDATE delivery_orders SET status = ?, driver_id = ?, out_at = ?, cancel_reason = ?, updated_at = ? WHERE id = ?')
     .run(input.status, driverId, input.status === 'out' ? now : input.status === 'preparing' || input.status === 'new' ? null : row.out_at,
@@ -359,13 +370,13 @@ export function setDeliveryStatus(db: Db, id: string, input: { status: DeliveryS
   return getDeliveryOrder(db, id);
 }
 
-function deliver(db: Db, row: OrderRow, actor: Actor): DeliveryOrderView {
+function deliver(db: Db, row: OrderRow, actor: Actor, controlled: readonly ControlledAtPost[]): DeliveryOrderView {
   const driver = row.driver_id ? db.prepare('SELECT * FROM delivery_drivers WHERE id = ?').get(row.driver_id) as DriverRow | undefined : undefined;
   if (!driver) throw invalid([{ code: 'dl_driver_required' }]);
   if (row.payment === 'cod' && (!driver.cash_account || !isCashAccount(db, driver.cash_account))) throw conflict('dl_driver_cash_account');
   if (row.payment === 'account' && !row.party_id) throw invalid([{ code: 'dl_account_needs_customer' }]);
-  const lines = db.prepare('SELECT item_id, qty_milli, unit_price, unit, unit_qty_milli FROM delivery_order_lines WHERE order_id = ? ORDER BY line_no').all(row.id) as {
-    item_id: string; qty_milli: number; unit_price: number; unit: UnitCode | null; unit_qty_milli: number | null;
+  const lines = db.prepare('SELECT line_no, item_id, qty_milli, unit_price, unit, unit_qty_milli FROM delivery_order_lines WHERE order_id = ? ORDER BY line_no').all(row.id) as {
+    line_no: number; item_id: string; qty_milli: number; unit_price: number; unit: UnitCode | null; unit_qty_milli: number | null;
   }[];
   // the offers the customer was told of: those on when the order was taken (never a moment in the future)
   // (also when it is delivered on a later day: the invoice is dated today, its offers are the order's day's)
@@ -385,7 +396,9 @@ function deliver(db: Db, row: OrderRow, actor: Actor): DeliveryOrderView {
         ...feeLines
       ]
     }, actor.name, { offersAt, offersOn, goneItems });
-    const posted: InvoiceView = postInvoice(db, draft.id, actor.name, { offersAt, offersOn, goneItems });
+    // (the invoice has the order's lines in their order, then the fee)
+    const records = controlled.flatMap((r) => lines.flatMap((l, i) => (Number(l.line_no) === r.lineNo ? [{ ...r, lineNo: i + 1 }] : [])));
+    const posted: InvoiceView = postInvoice(db, draft.id, actor.name, { offersAt, offersOn, goneItems, ...(records.length ? { controlled: records } : {}) });
     const now = nowIso();
     db.prepare("UPDATE delivery_orders SET status = 'delivered', invoice_id = ?, delivered_at = ?, updated_at = ? WHERE id = ?").run(posted.id, now, now, row.id);
     audit(db, actor.name, 'deliver', 'delivery_order', row.id, { number: row.number, invoice: posted.number });
@@ -473,9 +486,14 @@ export function cancelHandover(db: Db, id: string, actor: Actor, date?: string):
   return { cancelled: true, reversalId };
 }
 
-export function listHandovers(db: Db, driverId?: string): HandoverView[] {
+/** `safes`: a user limited to branches gets the handovers of the drivers whose cash account is theirs (or who have none). */
+export function listHandovers(db: Db, driverId?: string, safes?: readonly string[] | null): HandoverView[] {
+  const where: string[] = [];
+  const params: string[] = [];
+  if (driverId) { where.push('h.driver_id = ?'); params.push(driverId); }
+  if (safes) { where.push(inSafesSql('d.cash_account', safes)); params.push(...safes); }
   const rows = db.prepare(`SELECT h.*, d.name AS driver_name FROM delivery_handovers h JOIN delivery_drivers d ON d.id = h.driver_id
-                           ${driverId ? 'WHERE h.driver_id = ?' : ''} ORDER BY h.created_at DESC LIMIT 200`).all(...(driverId ? [driverId] : [])) as {
+                           ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY h.created_at DESC LIMIT 200`).all(...params) as {
     id: string; driver_id: string; driver_name: string; amount: number; entry_id: string; created_by: string; created_at: string;
   }[];
   return rows.map((r) => {
@@ -534,7 +552,7 @@ export const deliveryApi: ApiExtension = {
       {
         method: 'GET', path: '/api/delivery/orders',
         handler: async (req) => {
-          const q = parse(z.object({ status: z.enum([...DELIVERY_STATUSES, 'open']).optional(), from: day.optional(), to: day.optional(), driverId: id.optional() }), req.query ?? {});
+          const q = parse(z.object({ status: z.enum([...DELIVERY_STATUSES, 'open']).optional(), from: day.optional(), to: day.optional(), finishedOn: day.optional(), driverId: id.optional() }), req.query ?? {});
           return { available: deliveryAvailable(db), orders: listDeliveryOrders(db, q, scope(req)) };
         }
       },
@@ -564,7 +582,7 @@ export const deliveryApi: ApiExtension = {
       {
         method: 'POST', path: '/api/delivery/orders/:id/status',
         handler: async (req) => setDeliveryStatus(db, parse(idParam, req.params).id,
-          parse(z.object({ status: z.enum(DELIVERY_STATUSES), driverId: id.nullable().optional(), reason: z.string().max(300).optional() }), req.body), actor(req))
+          parse(z.object({ status: z.enum(DELIVERY_STATUSES), driverId: id.nullable().optional(), reason: z.string().max(300).optional(), controlled: controlledAtPostSchema.optional() }), req.body), actor(req))
       },
       {
         method: 'POST', path: '/api/delivery/preview',
@@ -588,7 +606,7 @@ export const deliveryApi: ApiExtension = {
         method: 'GET', path: '/api/delivery/handovers',
         handler: async (req) => {
           if (!seesBooks(actor(req))) throw new AppError(403, 'forbidden');
-          return listHandovers(db, parse(z.object({ driverId: id.optional() }), req.query ?? {}).driverId);
+          return listHandovers(db, parse(z.object({ driverId: id.optional() }), req.query ?? {}).driverId, userBranchLists(db, actor(req))?.accounts);
         }
       },
       {

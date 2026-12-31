@@ -1,5 +1,5 @@
 import type { CurrencyCode, Names, OfferResult, OfferRule, UnitCode } from '@qasa/core';
-import { isNetworkError, type InvoiceView, type ItemView, type PartyView, type SendOptions } from '../api.ts';
+import { isNetworkError, type ControlledAtPost, type InvoiceView, type ItemView, type PartyView, type SendOptions } from '../api.ts';
 import type { CategoryView } from './categories-api.ts';
 import { holdKey, SALE_TIMEOUT_MS, type HeldKey } from './outbox.ts';
 import type { PosMethod, SaleInput, ShiftView } from './pos-api.ts';
@@ -166,9 +166,16 @@ export type TillPay<R> =
  * key). One that can't (a part on a customer's account) waits for the server's answer, as before 1.2; if the link goes
  * anyway, or keeping fails, the result is unknown ('unsure'), never reported as not booked: Pay again finds it.
  * `hold` is told the key every time it changes (the page keeps it with the cart, and drops it when the cart is cleared).
+ *
+ * 2.1, `controlled`: who the sale's controlled medicines go to. Patients' names: they go with a live send only, and
+ * are never in what is kept on this PC nor in the text the sale's key is made from (the outbox is a file on the till
+ * PC). A sale that ends up kept is kept without them: its lines show as missing in the pharmacy log and are recorded
+ * afterwards. The server leaves them out when it compares a retry with the first try, so the kept sale is the same one.
  */
 export async function payTillSale<R>(input: {
   sale: SaleInput;
+  /** 2.1: the records of the sale's controlled medicines, sent with a live try only (none: nothing to send) */
+  controlled?: readonly ControlledAtPost[] | undefined;
   /** an outbox on this PC: the key held for the sale being paid (null: none yet), and whether to keep it at once */
   outbox: { held: HeldKey | null; hold(held: HeldKey): void; keepFirst: boolean } | null;
   send(body: SaleInput, options: SendOptions): Promise<R>;
@@ -177,14 +184,18 @@ export async function payTillSale<R>(input: {
   /** stock past its expiry date: true when the cashier confirmed selling it (the company allows it) */
   askExpired(error: unknown): Promise<boolean>;
 }): Promise<TillPay<R>> {
-  const { allowExpired: _asked, ...sale } = input.sale;
+  // (records that came inside the sale itself are dropped here too: only `input.controlled` is ever sent)
+  const { allowExpired: _asked, controlled: _inside, ...sale } = input.sale;
+  const records = input.controlled?.length ? input.controlled.map((r) => ({ ...r })) : null;
+  /** the sale as a live try sends it; `keep` never gets this */
+  const live = (b: SaleInput): SaleInput => (records ? { ...b, controlled: records } : b);
   const box = input.outbox;
   if (!box) {
     try {
-      return { kind: 'sold', result: await input.send(sale, {}) };
+      return { kind: 'sold', result: await input.send(live(sale), {}) };
     } catch (e) {
       if (!(await input.askExpired(e))) throw e;
-      return { kind: 'sold', result: await input.send({ ...sale, allowExpired: true }, {}) };
+      return { kind: 'sold', result: await input.send(live({ ...sale, allowExpired: true }), {}) };
     }
   }
   let held = holdKey(box.held, sale);
@@ -209,7 +220,7 @@ export async function payTillSale<R>(input: {
     }
   };
   try {
-    return { kind: 'sold', result: await input.send(body(), options) };
+    return { kind: 'sold', result: await input.send(live(body()), options) };
   } catch (e) {
     if (isNetworkError(e)) return lost();
     if (held.allowExpired || !(await input.askExpired(e))) throw e;
@@ -217,7 +228,7 @@ export async function payTillSale<R>(input: {
   // confirmed: from now on this sale goes with it, also on the next Pay (the server compares the whole body)
   hold({ ...held, allowExpired: true });
   try {
-    return { kind: 'sold', result: await input.send(body(), options) };
+    return { kind: 'sold', result: await input.send(live(body()), options) };
   } catch (e) {
     if (isNetworkError(e)) return lost();
     throw e;

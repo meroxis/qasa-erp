@@ -354,7 +354,7 @@ function DocEditor({ kind, onClose, onSaved }: { kind: ConsignmentDocKind; onClo
   };
   return (
     <Modal title={t(kind === 'receipt' ? 'cg_newReceipt' : 'cg_newReturn')} onClose={onClose}>
-      <div className="stack">
+      <div className={kind === 'receipt' ? 'stack lines-form' : 'stack return-modal'}>
         <div className="row">
           <label className="field"><span>{t('supplier')}</span>
             <SearchCombo value={supplierId} options={suppliers} onChange={(v) => { setSupplierId(v); setRows([emptyRow()]); }} placeholder={t('chooseSupplier')} ariaLabel={t('supplier')} />
@@ -386,7 +386,7 @@ function DocEditor({ kind, onClose, onSaved }: { kind: ConsignmentDocKind; onClo
               const it = byId.get(r.itemId);
               return (
                 <tr key={r.key}>
-                  <td><SearchCombo value={r.itemId} options={options} onChange={(v) => update(r.key, { itemId: v })} placeholder={t('chooseItem')} ariaLabel={t('item')} /></td>
+                  <td style={{ minWidth: 220 }}><SearchCombo value={r.itemId} options={options} onChange={(v) => update(r.key, { itemId: v })} placeholder={t('chooseItem')} ariaLabel={t('item')} /></td>
                   <td><QtyInput value={r.qtyMilli} onChange={(v) => update(r.key, { qtyMilli: v })} ariaLabel={t('qty')} /></td>
                   {kind === 'receipt' && (
                     <td><AmountInput value={r.unitCost} currency={it?.currency ?? currency} placeholder={it ? i18n.money(it.unitCost, it.currency) : ''} onChange={(v) => update(r.key, { unitCost: v })} ariaLabel={t('cg_agreedCost')} /></td>

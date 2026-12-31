@@ -49,6 +49,9 @@ describe('links to the user guide', () => {
     expect(pageGuide('users')).toBe('users-roles-and-sign-in');
     expect(pageGuide('plans')).toBe('plans-licences-and-activation');
     expect(pageGuide('payroll')).toBe('payroll');
+    // 2.1: the restaurant has a page of its own, a medicine warehouse uses wholesale's and the pharmacy's
+    for (const page of ['restaurant', 'kitchen', 'recipes']) expect(pageGuide(page), page).toBe('restaurants-and-cafes');
+    for (const page of ['wholesale', 'pharmacy', 'recall']) expect(pageGuide(page), page).not.toBeNull();
     expect(pageGuide('home')).toBeNull();
     expect(pageGuide('settings')).toBeNull();
     expect(pageGuide('toString')).toBeNull();

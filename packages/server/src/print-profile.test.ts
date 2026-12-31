@@ -218,11 +218,31 @@ describe('print designs', () => {
       const allOn = { ...d, show: Object.fromEntries(PRINT_FIELDS.map((f) => [f, true])) };
       const r = await send('PUT', '/api/print-designs/voucher', allOn);
       expect(r.statusCode, g.id + ' ' + r.body).toBe(200);
-      expect(r.json().voucher).toMatchObject({ layout: g.layout, paper: g.paper, show: { previousBalance: true, partyBalance: true, logo: true } });
-      expect(getPrintDesigns(db).voucher?.show.previousBalance).toBe(true);
+      expect(r.json().voucher).toMatchObject({ layout: g.layout, paper: g.paper, show: { previousBalance: !d.rows, partyBalance: !d.rows, logo: true } });
+      // (one arranged by hand shows what its parts are: the shop receipt has no balances of its own)
+      expect(getPrintDesigns(db).voucher?.show.previousBalance).toBe(!d.rows);
     }
     const off = { ...design(), show: Object.fromEntries(PRINT_FIELDS.map((f) => [f, false])) };
     expect((await send('PUT', '/api/print-designs/voucher', off)).json().voucher.show).toEqual(off.show);
+  });
+
+  it('saves a paper arranged by hand as it is, with what it shows worked out from its parts, and refuses rows that are not one', async () => {
+    const shop = withGalleryDesign(design(), 'shopReceipt');
+    const rows = [...shop.rows!, { cols: [{ width: 40, parts: [{ kind: 'text', text: 'شكراً <b>', align: 'center', size: 120 }] }, { parts: [{ kind: 'link', text: 'https://example.com' }] }], gap: 2.5, fill: 'soft' }];
+    const r = await send('PUT', '/api/print-designs/pos', { ...shop, rows });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json().pos.rows).toEqual(rows);
+    expect(getPrintDesigns(db).pos?.show).toMatchObject({ logo: true, terms: false, signatures: false });
+    for (const [bad, code] of [
+      [[], 'pd_rows_empty'], [[{ cols: [{ parts: [{ kind: 'html', text: '<script>' }] }] }], 'pd_invalid'], [[{ cols: [{ parts: [{ kind: 'text', text: 'a', style: 'x' }] }] }], 'pd_unknown_field'],
+      [[shop.rows![10], shop.rows![10]], 'pd_rows_table'], [Array.from({ length: 61 }, () => shop.rows![0]), 'pd_rows_too_many']
+    ] as [unknown, string][]) {
+      const no = await send('PUT', '/api/print-designs/pos', { ...shop, rows: bad });
+      expect(no.statusCode, code).toBe(400);
+      expect(no.body).toContain(code);
+    }
+    // what was saved stays
+    expect(getPrintDesigns(db).pos?.rows).toHaveLength(rows.length);
   });
 
   it('still prints a design saved before 1.4 as it printed then, and shows the balance before the paper with the balance after it', async () => {

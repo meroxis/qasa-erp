@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 // Text that ran out of its box (found by a sweep of every page in Arabic, English and Kurdish at 1280×720, 1366×768
@@ -74,9 +74,37 @@ describe('text stays inside its box', () => {
     const rules = read('./pos/TillRulesSettings.tsx');
     expect(rules).toContain('data-setting="pos-rules">\n      <div className="setting with-form">');
     expect(rules).toContain('data-setting="pos-screen">\n      <div className="setting with-form">');
-    const card = rules.slice(rules.indexOf('\nfunction RulesCard('), rules.indexOf('\nfunction ', rules.indexOf('\nfunction RulesCard(') + 1));
+    const card = rules.slice(rules.indexOf('\nexport function RulesCard('), rules.indexOf('\nfunction ', rules.indexOf('\nexport function RulesCard(') + 1));
     expect(card.split('<fieldset')).toHaveLength(5);
     expect(rules.split('<fieldset')).toHaveLength(5);
+  });
+
+  it('an invoice’s bar at the foot of the window says the total it lies over, and a field reached with Tab stops above it', () => {
+    // at 1280×720 "Total due" was behind the bar from the second line on, until the page was scrolled
+    const invoices = read('./pages/Invoices.tsx');
+    const bar = invoices.slice(invoices.indexOf('<div className="row editor-actions">'), invoices.indexOf('/* ---------- view & print ---------- */'));
+    expect(bar).toContain("{t('totalDue')}");
+    expect(bar).toContain('<DocAmount value={dueTotal} currency={currency} date={date} inline />');
+    // the total under the lines stays
+    expect(invoices.split("{t('totalDue')}").length).toBeGreaterThan(2);
+    expect(rule('.editor-actions')).toContain('flex-wrap: wrap;');
+    expect(rule('.editor-total > strong')).toContain('white-space: nowrap;');
+    // the bar stands on the foot of the page: with the page's own bottom padding under it, the lines showed through there
+    expect(rule('.content:has(.editor-actions)')).toContain('padding-block-end: 0;');
+    expect(rule('.content:has(.editor-actions)')).toContain('scroll-padding-block-end: 80px;');
+  });
+
+  it('a setting’s field goes under its name on a phone, never wider than the row', () => {
+    // 300 px of field beside the name, in a page of 294 px
+    const narrow = /@media screen and \(max-width: 760px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+    expect(narrow).toContain('.setting { flex-wrap: wrap; row-gap: var(--sp-2); }');
+    expect(narrow).toContain('.setting-text { flex: 1 1 180px; }');
+    expect(narrow).toContain('.setting-ctl { flex-shrink: 1; flex-wrap: wrap; min-inline-size: 0; max-inline-size: 100%; }');
+    expect(narrow).toContain('.setting-ctl.stack { flex: 1 1 100%; }');
+    expect(narrow).toContain('.setting-ctl .input { max-inline-size: 100%; }');
+    // after the rules it changes, or those would win
+    expect(css.indexOf('  .setting { flex-wrap: wrap;')).toBeGreaterThan(css.indexOf('\n.setting-ctl .input {'));
+    expect(read('./industry/FeatureAccountsCard.tsx')).toContain("minWidth: 'min(260px, 100%)'");
   });
 
   it('the footer line’s example is a line of its own under the box, not a placeholder cut short', () => {
@@ -84,5 +112,25 @@ describe('text stays inside its box', () => {
     expect(print).not.toContain("placeholder={t('pp_footerHint')}");
     expect(print).toContain('aria-describedby="pp-footer-hint"');
     expect(print).toContain("<small id=\"pp-footer-hint\" className=\"muted small\">{t('pp_footerHint')}</small>");
+  });
+
+  it('a window with lines of goods to type in is wide enough for them (2.1: a price of 823,600 read "8", a unit nothing)', () => {
+    const files = ['pages', 'industry', 'pos'].flatMap((dir) => readdirSync(new URL(`./${dir}/`, import.meta.url)).filter((f) => f.endsWith('.tsx') && !f.includes('.test.')).map((f) => `./${dir}/${f}`));
+    const windows: string[] = [];
+    for (const file of files) {
+      const text = read(file);
+      for (const part of text.split('<Modal ').slice(1)) {
+        const inside = part.slice(0, part.indexOf('</Modal>'));
+        const boxes = inside.match(/<td[^>]*>(?:(?!<\/td>)[\s\S])*?<(?:QtyInput|AmountInput|input|select|SearchCombo)\b/g)?.length ?? 0;
+        // three boxes in a row, or one beside three columns of figures
+        if (boxes >= 3 || (boxes > 0 && (inside.match(/<th\b/g)?.length ?? 0) >= 5)) {
+          windows.push(file);
+          expect(inside, `${file}: ${inside.slice(0, 60)}`).toMatch(/className=(?:"stack (?:return-modal|lines-form)"|\{kind === 'receipt' \? 'stack lines-form' : 'stack return-modal'\})/);
+        }
+      }
+    }
+    expect(windows).toEqual(expect.arrayContaining(['./pages/Consignment.tsx', './pages/Gold.tsx', './pages/Wholesale.tsx', './industry/DeliveryOrderForm.tsx']));
+    expect(css).toContain('.modal:has(.lines-form) { inline-size: min(980px, 100%); }');
+    expect(css).toContain('.modal .table td .input.amount, .modal .table td select.input { min-inline-size: 88px; }');
   });
 });

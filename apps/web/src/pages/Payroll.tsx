@@ -8,6 +8,7 @@ import {
   payrollApi, type AdvanceView, type EmployeeInput, type EmployeeView, type PayLineInput, type PayLineView, type PayrollAccounts,
   type PayrollSummary, type RunStatus, type RunView
 } from '../industry/payroll-api.ts';
+import { ownSafe } from '../industry/quick-voucher.ts';
 import { ReverseModal } from '../industry/ReverseModal.tsx';
 import { printDocument } from '../industry/printing.ts';
 import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
@@ -436,14 +437,14 @@ function PostForm({ run, busy, defaultRate, onPost, onCancel, error }: {
   );
 }
 
-function PayForm({ run, busy, error, onPay, onCancel }: {
+export function PayForm({ run, busy, error, onPay, onCancel }: {
   run: RunView; busy: boolean; error: unknown; onPay(body: { date: string; cashAccountCode: string; rateX100?: number }): void; onCancel(): void;
 }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings } = useData();
+  const { accounts, settings } = useData();
   const [date, setDate] = useState(todayIso() < run.date ? run.date : todayIso());
-  const [cash, setCash] = useState(settings?.postingAccounts.cash ?? '');
+  const [cash, setCash] = useState(ownSafe(accounts, settings?.postingAccounts.cash));
   const [rate, setRate] = useState(String(rateFromX100(settings?.defaultRateX100 ?? 142000)));
   return (
     <div className="stack">
@@ -718,17 +719,17 @@ function Advances({ canChange, onChange }: { canChange: boolean; onChange(): voi
   );
 }
 
-function AdvanceModal({ onClose, onDone }: { onClose(): void; onDone(): void }) {
+export function AdvanceModal({ onClose, onDone }: { onClose(): void; onDone(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
-  const { settings } = useData();
+  const { accounts, settings } = useData();
   const { data: employees } = useLoad(() => payrollApi.employees({ active: 'true' }), []);
   const [employeeId, setEmployeeId] = useState('');
   const [date, setDate] = useState(todayIso());
   const [amount, setAmount] = useState<number | null>(null);
   const [monthly, setMonthly] = useState<number | null>(null);
-  const [cash, setCash] = useState(settings?.postingAccounts.cash ?? '');
+  const [cash, setCash] = useState(ownSafe(accounts, settings?.postingAccounts.cash));
   const [rate, setRate] = useState(String(rateFromX100(settings?.defaultRateX100 ?? 142000)));
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);

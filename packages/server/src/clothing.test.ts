@@ -184,6 +184,147 @@ describe('clothing models', () => {
     // a sale that is not a till sale can't be exchanged at the till
     expect((await call('POST', `/api/clothing/shifts/${shift.id}/exchange`, { invoiceId: ex.json().returnId, back: [{ lineNo: 1, qtyMilli: 1_000 }] })).statusCode).toBe(409);
   });
+
+  it('exchanges in the currency of the receipt: a new piece is sold at its own price in it, never at nothing or at the number of the other currency', async () => {
+    await trial();
+    expect((await call('PUT', '/api/settings', { defaultRateX100: 142_000 })).statusCode).toBe(200);
+    const { model } = await polo();
+    const v = (code: string) => model.variants.find((x: { code: string }) => x.code === code).itemId as string;
+    const cap = (await call('POST', '/api/items', { code: 'CAP', name: n('Cap'), unit: 'piece', salePrice: 1_500, saleCurrency: 'USD', trackStock: false })).json().id as string;
+    const gift = (await call('POST', '/api/items', { code: 'BAG', name: n('Bag'), unit: 'piece', salePrice: 0, saleCurrency: 'IQD', trackStock: false })).json().id as string;
+    const doc = await call('POST', '/api/stock-docs', {
+      kind: 'opening', date: '2026-01-01', warehouseId, counterAccountCode: '21',
+      lines: [{ itemId: v('POLO-M-BLK'), qtyMilli: 9_000, unitCost: 12_000 }, { itemId: v('POLO-XL-BLK'), qtyMilli: 9_000, unitCost: 12_000 }]
+    });
+    expect((await call('POST', `/api/stock-docs/${doc.json().id}/post`)).statusCode).toBe(200);
+    const shift = (await call('POST', '/api/pos/shifts', { register: 'Counter 1', cashAccountCode: '1811', warehouseId, openingCash: 100_000 })).json();
+    const receipt = async (sale: object) => {
+      const sold = await call('POST', `/api/pos/shifts/${shift.id}/sales`, { discount: 0, ...sale });
+      expect(sold.statusCode, sold.body).toBe(201);
+      return sold.json().invoice.id as string;
+    };
+    const swap = (invoiceId: string, itemId: string, unitPrice: number) =>
+      call('POST', `/api/clothing/shifts/${shift.id}/exchange`, { invoiceId, back: [{ lineNo: 1, qtyMilli: 1_000 }], sale: { discount: 0, lines: [{ itemId, qtyMilli: 1_000, unitPrice }] } });
+    const refused = { error: 'validation', details: [{ code: 'cl_exchange_price', line: 1 }, { code: 'price_invalid' }] };
+
+    // a dollar receipt: the dinar piece at nothing, or its 28,000 dinars read as cents ($280), is refused and nothing is booked
+    const usd = await receipt({ currency: 'USD', rateX100: 142_000, lines: [{ itemId: v('POLO-M-BLK'), qtyMilli: 1_000, unitPrice: 1_761 }] });
+    expect((await swap(usd, v('POLO-XL-BLK'), 0)).json()).toMatchObject(refused);
+    const raw = await swap(usd, v('POLO-XL-BLK'), 28_000);
+    expect(raw.statusCode).toBe(400);
+    expect(raw.json()).toMatchObject(refused);
+    expect(raw.json().details[0].item.en).toContain('XL');
+    expect((await call('GET', `/api/invoices/${usd}`)).json().lines[0].returnedQtyMilli).toBe(0);
+    // at its price in dollars ($19.72) it goes, and the difference is in dollars
+    const ok = await swap(usd, v('POLO-XL-BLK'), 1_972);
+    expect(ok.statusCode, ok.body).toBe(201);
+    expect(ok.json().difference).toBe(1_972 - 1_761);
+    expect((await call('GET', `/api/invoices/${ok.json().saleId}`)).json()).toMatchObject({ currency: 'USD', total: 1_972 });
+    expect((await call('GET', `/api/pos/shifts/${shift.id}`)).json().expected).toMatchObject({ IQD: 100_000, USD: 1_972 });
+
+    // a dinar receipt: the dollar piece's 1,500 cents are not 1,500 dinars
+    const iqd = await receipt({ currency: 'IQD', lines: [{ itemId: v('POLO-M-BLK'), qtyMilli: 1_000, unitPrice: 25_000 }] });
+    expect((await swap(iqd, cap, 1_500)).json()).toMatchObject(refused);
+    expect((await swap(iqd, cap, 0)).json()).toMatchObject(refused);
+    expect((await swap(iqd, cap, 21_300)).json().difference).toBe(21_300 - 25_000);
+
+    // something that has no price of its own still goes along for nothing
+    const other = await receipt({ currency: 'IQD', lines: [{ itemId: v('POLO-M-BLK'), qtyMilli: 1_000, unitPrice: 25_000 }] });
+    const given = await call('POST', `/api/clothing/shifts/${shift.id}/exchange`, {
+      invoiceId: other, back: [{ lineNo: 1, qtyMilli: 1_000 }], sale: { discount: 0, lines: [{ itemId: v('POLO-XL-BLK'), qtyMilli: 1_000, unitPrice: 28_000 }, { itemId: gift, qtyMilli: 1_000, unitPrice: 0 }] }
+    });
+    expect(given.statusCode, given.body).toBe(201);
+    expect(given.json().difference).toBe(3_000);
+  });
+
+  it('sells the new piece of a dollar receipt at the day’s rate, when the dollar moved since', async () => {
+    await trial();
+    expect((await call('PUT', '/api/settings', { defaultRateX100: 142_000 })).statusCode).toBe(200);
+    const { model } = await polo();
+    const v = (code: string) => model.variants.find((x: { code: string }) => x.code === code).itemId as string;
+    const doc = await call('POST', '/api/stock-docs', {
+      kind: 'opening', date: '2026-01-01', warehouseId, counterAccountCode: '21',
+      lines: [{ itemId: v('POLO-M-BLK'), qtyMilli: 9_000, unitCost: 12_000 }, { itemId: v('POLO-XL-BLK'), qtyMilli: 9_000, unitCost: 12_000 }]
+    });
+    expect((await call('POST', `/api/stock-docs/${doc.json().id}/post`)).statusCode).toBe(200);
+    const shift = (await call('POST', '/api/pos/shifts', { register: 'Counter 1', cashAccountCode: '1811', warehouseId, openingCash: 100_000 })).json();
+    const sold = await call('POST', `/api/pos/shifts/${shift.id}/sales`, { currency: 'USD', rateX100: 142_000, discount: 0, lines: [{ itemId: v('POLO-M-BLK'), qtyMilli: 1_000, unitPrice: 1_761 }] });
+    expect(sold.statusCode, sold.body).toBe(201);
+    // 1,420 then, 1,500 now: 28,000 dinars are $18.67 today
+    expect((await call('PUT', '/api/settings', { defaultRateX100: 150_000 })).statusCode).toBe(200);
+    const ex = await call('POST', `/api/clothing/shifts/${shift.id}/exchange`, {
+      invoiceId: sold.json().invoice.id, back: [{ lineNo: 1, qtyMilli: 1_000 }], sale: { discount: 0, lines: [{ itemId: v('POLO-XL-BLK'), qtyMilli: 1_000, unitPrice: 1_867 }] }
+    });
+    expect(ex.statusCode, ex.body).toBe(201);
+    expect((await call('GET', `/api/invoices/${ex.json().saleId}`)).json()).toMatchObject({ currency: 'USD', rateX100: 150_000, total: 1_867 });
+  });
+
+  it('says the cash that moved in the drawer: both parts rounded to the till’s step, and nothing for what a gift voucher paid (2.1)', async () => {
+    await trial();
+    const shirt = (await call('POST', '/api/items', { code: 'SHIRT', name: n('Shirt'), unit: 'piece', salePrice: 25_300, saleCurrency: 'IQD', trackStock: false })).json().id as string;
+    const cap = (await call('POST', '/api/items', { code: 'CAP', name: n('Cap'), unit: 'piece', salePrice: 21_300, saleCurrency: 'IQD', trackStock: false })).json().id as string;
+    expect((await call('PUT', '/api/pos/rules', { rounding: { step: 1000, mode: 'nearest' } })).statusCode).toBe(200);
+    const shift = (await call('POST', '/api/pos/shifts', { register: 'Counter 1', cashAccountCode: '1811', warehouseId, openingCash: 100_000 })).json();
+    const drawer = async () => (await call('GET', `/api/pos/shifts/${shift.id}`)).json().expected.IQD as number;
+    const sold = async (over: object = {}) => {
+      const r = await call('POST', `/api/pos/shifts/${shift.id}/sales`, { currency: 'IQD', discount: 0, lines: [{ itemId: shirt, qtyMilli: 1_000, unitPrice: 25_300 }], ...over });
+      expect(r.statusCode, r.body).toBe(201);
+      return r.json().invoice.id as string;
+    };
+    /** Exchanged for a cap (or only brought back): the difference said, and what the drawer's expected cash moved by. */
+    const swap = async (invoiceId: string, withCap = true, h: H = as) => {
+      const before = await drawer();
+      const r = await call('POST', `/api/clothing/shifts/${shift.id}/exchange`, {
+        invoiceId, back: [{ lineNo: 1, qtyMilli: 1_000 }], ...(withCap ? { sale: { discount: 0, lines: [{ itemId: cap, qtyMilli: 1_000, unitPrice: 21_300 }] } } : {})
+      }, h);
+      expect(r.statusCode, r.body).toBe(201);
+      return [r.json().difference, (await drawer()) - before];
+    };
+    // 25,300 taken as 25,000, which go back; the cap's 21,300 are taken as 21,000: 4,000 to give, not 4,000 less 300 and so on
+    const first = await sold();
+    expect((await call('GET', `/api/invoices/${first}`)).json().tillPaid).toEqual({ rounding: -300, vouchers: 0 });
+    const once = { ...as, 'x-qasa-idempotency': '0b6e3f1a-2c4d-4e5f-8a9b-0c1d2e3f4a52' };
+    expect(await swap(first, true, once)).toEqual([-4_000, -4_000]);
+    // (the answer lost and asked for again: the same)
+    expect(await swap(first, true, once)).toEqual([-4_000, 0]);
+    expect(await swap(await sold(), false)).toEqual([-25_000, -25_000]);
+    // a receipt from before the rounding was on: its 25,300 went into the drawer and come out of it
+    expect((await call('PUT', '/api/pos/rules', { rounding: { step: 0, mode: 'nearest' } })).statusCode).toBe(200);
+    const exact = await sold();
+    expect((await call('GET', `/api/invoices/${exact}`)).json()).not.toHaveProperty('tillPaid');
+    expect((await call('PUT', '/api/pos/rules', { rounding: { step: 1000, mode: 'nearest' } })).statusCode).toBe(200);
+    expect(await swap(exact)).toEqual([-4_300, -4_300]);
+    // 10,000 of it paid by a gift voucher: they go back to the voucher, and 15,000 of its 15,300 came in cash
+    const voucher = (await call('POST', `/api/pos/shifts/${shift.id}/gift-vouchers`, { amount: 10_000 })).json();
+    const gift = await sold({ vouchers: [{ code: voucher.code, amount: 10_000 }] });
+    expect((await call('GET', `/api/invoices/${gift}`)).json().tillPaid).toEqual({ rounding: -300, vouchers: 10_000 });
+    expect(await swap(gift)).toEqual([6_000, 6_000]);
+  });
+
+  it('a model switched off and on again has its sizes on sale again; any other change leaves each as it is', async () => {
+    await trial();
+    const { model } = await polo();
+    const onSale = async () => ((await call('GET', '/api/items?active=true')).json() as { code: string }[]).filter((i) => i.code.startsWith('POLO-')).length;
+    const save = async (patch: object) => {
+      const res = await call('PUT', `/api/clothing/models/${model.id}`, patch);
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json();
+    };
+    expect(await onSale()).toBe(8);
+    expect((await save({ active: false })).active).toBe(false);
+    expect(await onSale()).toBe(0);
+    // changed while it is off: still off
+    await save({ salePrice: 26_000 });
+    expect(await onSale()).toBe(0);
+    expect((await save({ active: true })).active).toBe(true);
+    expect(await onSale()).toBe(8);
+    // one size taken off sale by itself stays off when the model is saved again (the window sends "active" every time)
+    const one = model.variants[0].itemId as string;
+    const item = (await call('GET', `/api/items/${one}`)).json();
+    expect((await call('PUT', `/api/items/${one}`, { code: item.code, name: item.name, unit: item.unit, salePrice: item.salePrice, saleCurrency: item.saleCurrency, trackStock: item.trackStock, active: false })).statusCode).toBe(200);
+    await save({ active: true, salePrice: 27_000 });
+    expect(await onSale()).toBe(7);
+  });
 });
 
 describe('who may do what', () => {

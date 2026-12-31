@@ -38,6 +38,15 @@ export function addLine(lines: CartLine[], item: Item, qty: number): CartLine[] 
   return existing ? lines.map((l) => (l.item.id === item.id ? { ...l, qty: Math.min(MAX_QTY, toMilli(l.qty + qty) / 1000) } : l)) : [{ item, qty }, ...lines];
 }
 
+/**
+ * What a list still holds once `sent` has gone: what was added while it was on its way stays, another of the same item
+ * too.
+ */
+export const leftAfter = (now: CartLine[], sent: readonly CartLine[]): CartLine[] => now.flatMap((l) => {
+  const more = toMilli(l.qty) - toMilli(sent.find((s) => s.item.id === l.item.id)?.qty ?? 0);
+  return more > 0 ? [{ ...l, qty: more / 1000 }] : [];
+});
+
 /** A count line is set, not added: the latest count of an item is the one that counts. */
 export const setCount = (lines: CountLine[], item: Item, qty: number): CountLine[] => [{ item, qty }, ...lines.filter((l) => l.item.id !== item.id)];
 /**

@@ -10,6 +10,7 @@ import {
 import { useI18n, type I18n, type Key } from '../i18n.ts';
 import { href } from '../router.ts';
 import { printDocument } from '../industry/printing.ts';
+import { ownSafe } from '../industry/quick-voucher.ts';
 import { CompanyPrintFooter, PaperLetterhead, useLetterhead } from '../industry/PrintDocument.tsx';
 import { goldApi, type GoldBoard, type GoldDocInput, type GoldDocKind, type GoldDocView, type GoldItemView } from '../industry/gold-api.ts';
 import { LockedFeature } from '../industry/LockedFeature.tsx';
@@ -299,13 +300,30 @@ function docWhat(i18n: I18n, d: GoldDocView): string {
   return `${weight(i18n, d.weightMg ?? 0)} ${karatName(i18n, d.karat ?? 24)}`;
 }
 
-function DocList({ kinds, reloadKey, onChange }: { kinds: GoldDocKind[]; reloadKey: number; onChange(): void }) {
+/** How many documents of each kind the list shows at first, and how many more "Show more" adds. */
+export const GOLD_DOCS_AT_ONCE = 200;
+
+/**
+ * The newest `count` documents of each kind, together by date. Each kind is asked for on its own: a shop that buys old
+ * gold every day would otherwise push its suppliers' receipts out of the list, with the only buttons a draft one has.
+ * `more`: some kind has older ones (the one past the count says so).
+ */
+export async function newestDocs(kinds: readonly GoldDocKind[], count: number): Promise<{ rows: GoldDocView[]; more: boolean }> {
+  const lists = await Promise.all(kinds.map((kind) => goldApi.docs({ kind, limit: String(count + 1) })));
+  return {
+    rows: lists.flatMap((l) => l.slice(0, count)).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)),
+    more: lists.some((l) => l.length > count)
+  };
+}
+
+export function DocList({ kinds, reloadKey, onChange }: { kinds: GoldDocKind[]; reloadKey: number; onChange(): void }) {
   const i18n = useI18n();
   const { t, lang } = i18n;
   const can = useMay()('goldDoc');
   const [error, setError] = useState<unknown>(null);
-  const docs = useLoad(() => goldApi.docs(), [reloadKey]);
-  const rows = (docs.data ?? []).filter((d) => kinds.includes(d.kind));
+  const [count, setCount] = useState(GOLD_DOCS_AT_ONCE);
+  const docs = useLoad(() => newestDocs(kinds, count), [reloadKey, count]);
+  const rows = docs.data?.rows ?? [];
   async function act(run: () => Promise<unknown>) {
     setError(null);
     try { await run(); docs.reload(); onChange(); } catch (e) { setError(e); }
@@ -337,6 +355,14 @@ function DocList({ kinds, reloadKey, onChange }: { kinds: GoldDocKind[]; reloadK
                 </td>
               </tr>
             ))}
+            {docs.data?.more && (
+              <tr className="more-rows no-print">
+                <td colSpan={7}>
+                  <span className="muted">{t('gd_olderDocs')}</span>
+                  <button type="button" className="btn small ghost" onClick={() => setCount((n) => n + GOLD_DOCS_AT_ONCE)}>{t('mp_more')}</button>
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       ) : docs.data && <EmptyState compact icon="inbox" title={t('gd_noDocs')} text="" />}
@@ -427,16 +453,17 @@ function OldGoldTab() {
   );
 }
 
-function BuyForm({ onClose, onDone }: { onClose(): void; onDone(): void }) {
+export function BuyForm({ onClose, onDone }: { onClose(): void; onDone(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
+  const { accounts } = useData();
   const board = useLoad(() => goldApi.board({ currency: 'IQD' }), []);
   const [unit] = useState<GoldPriceUnit>(savedUnit);
   const [seller, setSeller] = useState('');
   const [karat, setKarat] = useState<GoldKarat>(21);
   const [weightMg, setWeight] = useState<number | null>(null);
   const [price, setPrice] = useState<number | null>(null);
-  const [cashAccount, setCash] = useState('1811');
+  const [cashAccount, setCash] = useState(() => ownSafe(accounts, '1811'));
   const { error, busy, save } = useSaveDoc(onDone);
   const boardBuy = board.data?.board[karat]?.buyPerGram ?? null;
   const shownPrice = price ?? (boardBuy === null ? null : priceForUnit(boardBuy, unit));
@@ -570,7 +597,7 @@ function ReceiptForm({ onClose, onDone }: { onClose(): void; onDone(): void }) {
   const total = lines.reduce((s, l) => s + goldOf(l.itemId) + (l.making ?? defaultMaking(l.itemId)), 0);
   return (
     <Modal title={t('gd_receive')} onClose={onClose}>
-      <div className="stack">
+      <div className="stack return-modal">
         <div className="grid-2">
           <div className="field"><span>{t('supplier')}</span><SearchCombo value={partyId} options={suppliers} onChange={setParty} placeholder={t('supplier')} ariaLabel={t('supplier')} /></div>
           <label className="field"><span>{t('warehouse')}</span>

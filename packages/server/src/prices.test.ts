@@ -68,6 +68,12 @@ describe('price lists', () => {
     expect((await get(`/api/prices?itemId=${usdId}&currency=IQD&rateX100=0`)).statusCode).toBe(400);
   });
 
+  it('takes 1.00, a dinar document’s own rate, for no dollar rate at all (2.1, fault 16)', async () => {
+    // the order form of an older PC sends it: $90.00 was filled in as 90 dinars, and 12,000 dinars as $12,000.00
+    expect((await get(`/api/prices?itemId=${usdId}&currency=IQD&rateX100=100`)).json()).toMatchObject({ price: 135_000, currency: 'IQD', converted: true });
+    expect((await get(`/api/prices?itemId=${filterId}&partyId=${shopId}&currency=USD&rateX100=100`)).json()).toMatchObject({ price: 800, currency: 'USD' });
+  });
+
   it('checks what it is given', async () => {
     expect((await put(`/api/prices/party/${supplierId}`, { list: 'wholesale' })).json().details).toEqual([{ code: 'price_list_customers_only' }]);
     expect((await put(`/api/prices/party/${garageId}`, { list: 'vip' })).statusCode).toBe(400);

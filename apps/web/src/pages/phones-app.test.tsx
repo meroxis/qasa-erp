@@ -97,17 +97,19 @@ it("opens the download page in the app's language: Arabic at /phone/, English at
   }
 });
 
-it('offers the phone app 1.1.0 (the features of the 1.5.0 phone link), signed with the Qasa release key', () => {
-  expect(PHONE_APP.version).toBe('1.1.0');
-  // qasa-erp-mobile-1.1.0.apk (versionCode 5), 97,501,572 bytes
-  expect(PHONE_APP.apkSha256).toBe('624eddd35fd30ac3e5f816ef3ed232f84aebd71d3a37aef8a29c0ba9f69c9067');
+it('offers the phone app 1.3.0 (the features of the 2.1 phone link), signed with the Qasa release key', () => {
+  expect(PHONE_APP.version).toBe('1.3.0');
+  // qasa-erp-mobile-1.3.0.apk (versionCode 7), 97,720,037 bytes
+  expect(PHONE_APP.apkSha256).toBe('3fc7418fd9b047ef8ca0d7ccf6656d3e51aa0bbe1d5b15c04c418b791fb83b03');
+  // not 1.1.0 (versionCode 5), offered from 1.5.0 to 2.0.3
+  expect(PHONE_APP.apkSha256).not.toBe('624eddd35fd30ac3e5f816ef3ed232f84aebd71d3a37aef8a29c0ba9f69c9067');
   // not the first 1.1.0 build (versionCode 4), made before the 1.5.0 review's fixes
   expect(PHONE_APP.apkSha256).not.toBe('578295cdb4c3c11e1b9edd8cb47421b05c02f707acabe8bf2e44fe78bb8a164e');
   // not 1.0.0 (built before the required PIN), 1.0.1 (it still had ML Kit's usage reports to Google) or 1.0.2
   expect(PHONE_APP.apkSha256).not.toBe('6c8dc54af7a4845fe449fcec575f6364e6b6d75136cbd892ca1cd9f6c6239fc9');
   expect(PHONE_APP.apkSha256).not.toBe('636e0025a5d0e909d14c3305b225bd7ea8a61fa69d3c2cefc759502f5438194b');
   expect(PHONE_APP.apkSha256).not.toBe('51386e6e007acbdcd668190ad676e1fbf7036e434f5fce4a7ea1f233fb0a6578');
-  // the same key as every build before: phones update from 1.0.x without uninstalling and stay paired
+  // the same key as every build before: phones update from 1.0.x and 1.1 without uninstalling and stay paired
   expect(PHONE_APP.certSha256).toBe('6d8fb6a65d85d9f82b026b5ef6aa00acfd956cef63d555cf6fffd3596a4b3129');
 });
 
@@ -116,12 +118,14 @@ it('shows the app version each phone said, "1.0.1 or older" for one that says no
   expect(phoneAppOutdated('1.0.1')).toBe(true);
   expect(phoneAppOutdated(null)).toBe(true);
   expect(phoneAppOutdated(PHONE_APP.version)).toBe(false);
-  // 1.1.0 offered (1.5.0): a phone on 1.0.2 gets the note, one on 1.1 or later none
+  // 1.3.0 offered (2.1): a phone on 1.0.2 or 1.1.0 gets the note, one on 1.3 or later none
   expect(phoneAppOutdated('1.0.2')).toBe(true);
   expect(phoneAppOutdated('1.0.10')).toBe(true);
   expect(phoneAppOutdated('1.0.10', '1.0.2')).toBe(false);
-  expect(phoneAppOutdated('1.1')).toBe(false);
-  expect(phoneAppOutdated('1.1.1')).toBe(false);
+  expect(phoneAppOutdated('1.1.0')).toBe(true);
+  expect(phoneAppOutdated('1.1', '1.1.0')).toBe(false);
+  expect(phoneAppOutdated('1.3')).toBe(false);
+  expect(phoneAppOutdated('1.3.1')).toBe(false);
   expect(phoneAppOutdated('1.0.9', '1.0.10')).toBe(true);
   expect(phoneAppOutdated('2.0.0', '1.9.9')).toBe(false);
 

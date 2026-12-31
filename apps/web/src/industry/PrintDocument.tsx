@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { amountInWords, creditNames, designFor, rateFromX100, roundHalfUp, toBase, todayIso, usableRate, type CurrencyCode, type Lang, type Names, type PrintDesign, type PrintDesigns, type PrintLabel } from '@qasa/core';
+import { useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { amountInWords, bonusQtyText, creditNames, designFor, printFieldApplies, rateFromX100, roundHalfUp, toBase, todayIso, usableRate, type CurrencyCode, type Lang, type Names, type PrintDesign, type PrintDesigns, type PrintLabel } from '@qasa/core';
 import { api } from '../api.ts';
-import { useData } from '../components.tsx';
+import { DataContext, useData } from '../components.tsx';
 import { isKey, makeI18n, useI18n, type I18n, type Key } from '../i18n.ts';
 import { qtyText, unitName } from '../pages/Items.tsx';
 import { InvoiceQr } from './InvoiceQr.tsx';
@@ -14,7 +14,8 @@ import { fxApi } from './fx-api.ts';
 import { paperRateX100 } from '../Amount.tsx';
 import { holdPrint } from './printing.ts';
 import { paperLangFor, usePaperLangChoice } from './paper-lang.ts';
-import { balanceLabelKey, balancesAround, type PrintBalanceOf, type PrintModel } from './print-model.ts';
+import { PrintRows, type PaperEditing } from './PrintRows.tsx';
+import { balanceLabelKey, balancesAround, type PrintBalanceOf, type PrintItemLine, type PrintModel } from './print-model.ts';
 import './print-design.css';
 
 /**
@@ -52,6 +53,17 @@ export interface PrintDocumentProps {
   defaultRateX100?: number | undefined;
   /** true in the designer: a sample QR code, no @page rule, nothing fetched */
   preview?: boolean;
+  /** 2.1: the designer's editor: the parts of a paper arranged by hand can be chosen, moved and typed in */
+  editing?: PaperEditing;
+}
+
+/**
+ * Whose balances the paper has to ask for: none when the design prints neither or the page gave them, and none for
+ * someone limited to some branches. The server reads them only those branches' part of the account, and that is never
+ * printed as what the customer owes (the till's own receipt has the same rule: owedOnReceipt).
+ */
+export function balanceToAsk(model: Pick<PrintModel, 'balanceOf' | 'partyBalance'>, show: PrintDesign['show'], branchLimited: boolean): PrintBalanceOf | null {
+  return branchLimited || model.partyBalance !== null || !(show.partyBalance || show.previousBalance) ? null : model.balanceOf ?? null;
 }
 
 /**
@@ -59,8 +71,8 @@ export interface PrintDocumentProps {
  * page left them empty, and the barcodes when the design prints them. Nothing is asked for in the designer's preview.
  */
 export function usePaperData(model: PrintModel, design: PrintDesign, live: boolean): PrintModel {
-  const of: PrintBalanceOf | null = model.balanceOf ?? null;
-  const wantBalance = live && of && model.partyBalance === null && (design.show.partyBalance || design.show.previousBalance)
+  const of = balanceToAsk(model, design.show, !!useContext(DataContext)?.branchLimited);
+  const wantBalance = live && of
     ? `${of.partyId}@${of.date}@${of.invoiceId ?? ''}@${(of.entryIds ?? []).join(',')}@${of.rawEffect ?? ''}` : '';
   const wantBarcodes = live && design.show.barcode && design.layout !== 'receipt80' && model.lines.some((l) => l.itemId && !l.barcode);
   const [balance, setBalance] = useState<{ key: string; previous: number | null; after: number } | null>(null);
@@ -99,7 +111,7 @@ export function usePaperData(model: PrintModel, design: PrintDesign, live: boole
 
 interface TotalRow { key: string; label: ReactNode; value: string; grand?: boolean; strong?: boolean }
 
-export function PrintDocument({ model: given, design, profile, company, lang, branding, defaultRateX100, preview = false }: PrintDocumentProps) {
+export function PrintDocument({ model: given, design, profile, company, lang, branding, defaultRateX100, preview = false, editing }: PrintDocumentProps) {
   const app = useI18n();
   const L = useMemo(() => paperI18n(lang ?? app.lang, app.digits), [lang, app.lang, app.digits]);
   const second = useMemo(() => (design.secondLang && design.secondLang !== L.lang ? paperI18n(design.secondLang, app.digits) : null), [design.secondLang, L.lang, app.digits]);
@@ -123,6 +135,16 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
 
   const money = (amount: number, currency: CurrencyCode = model.currency) => L.money(amount, currency);
   const itemName = (n: Names | string) => (typeof n === 'string' ? n : L.name(n));
+  // 2.1: "10 + 2" for a line with goods free with it (left to right in every language: the paid ones first)
+  const lineQty = (l: PrintItemLine): ReactNode => (l.freeQtyMilli ? <span className="ltr qd-nb">{bonusQtyText(qtyText(L, l.qtyMilli), qtyText(L, l.freeQtyMilli))}</span> : qtyText(L, l.qtyMilli));
+  /** 2.1: a line's batches with their expiry dates; how much of each when there is more than one */
+  const batchesOf = (l: PrintItemLine): ReactNode => (show.batch && printFieldApplies('batch', model.doc, design.layout) ? (l.batches ?? []).map((b, i, all) => (
+    <div className="qd-muted" key={i}>
+      {b.number && <>{L.t('ex_batch')}: <span className="ltr">{b.number}</span></>}{b.number && b.expiry && ' · '}
+      {b.expiry && <>{L.t('ex_expiry')}: <span className="num qd-nb">{L.date(b.expiry)}</span></>}
+      {all.length > 1 && <span className="qd-nb"> ({qtyText(L, b.qtyMilli)}{l.batchUnit ? ` ${unitName(L, l.batchUnit)}` : ''})</span>}
+    </div>
+  )) : null);
   const items = model.lines.length > 0;
   // the other currency: a USD paper in dinars at its rate, a dinar paper in dollars at the company's rate
   const usdLine = !show.usdEquivalent ? null : model.currency === 'USD'
@@ -181,6 +203,8 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
   const rate = show.exchangeRate && model.currency === 'USD' && model.rateX100 !== 100 ? L.digitsOf(String(rateFromX100(model.rateX100))) : null;
   const partyPhone = show.partyPhone && model.party?.phone ? L.digitsOf(model.party.phone) : '';
   const partyAddress = show.partyAddress && model.party?.address ? model.party.address : '';
+  // 2.1: the customer's licence as their card has it, on every design when it is filled in (no design hides it)
+  const licence = model.party?.licenceNo ? <><span className="ltr">{model.party.licenceNo}</span>{model.party.licenceExpiry && <> · {L.t('bns_licenceEnds', { d: L.date(model.party.licenceExpiry) })}</>}</> : null;
 
   /** number, date, valid until, rate: what stands beside the title (or in the ledger's box) */
   const meta: { key: string; label: ReactNode; value: ReactNode; cls: string }[] = [
@@ -214,6 +238,32 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
   ];
   const words = show.amountWords ? L.digitsOf(amountInWords(model.total, model.currency, L.lang)) : '';
   const notes = show.notes ? model.notes : '';
+  const credits = (
+    <>
+      {/* 2.0: pictures that came from an open product database carry its credit (their licence asks for it) */}
+      {show.itemImage && pictureSources.length > 0 && <div className="qd-muted qd-credit">{L.t('plk_credit', { s: creditNames(pictureSources) })}</div>}
+      {/* 2.0.3: and one from a free picture library its author and licence (a receipt shows no pictures) */}
+      {show.itemImage && !receipt && pictureCredits.length > 0 && <div className="qd-muted qd-credit"><LibraryCredit credits={pictureCredits} t={L.t} /></div>}
+    </>
+  );
+
+  // 2.1: a paper arranged by hand is drawn from its rows; everything it prints was worked out above, the same way
+  if (design.rows) {
+    return (
+      <div
+        className={`qd-paper qw-paper qd-${design.paper.toLowerCase()}${preview ? ' qd-preview' : ''}`}
+        style={style} dir={L.dir} lang={L.lang === 'ku' ? 'ckb' : L.lang} data-doc={model.doc}
+      >
+        {pageRule && <style>{pageRule}</style>}
+        <PrintRows rows={design.rows} editing={editing} bits={{
+          L, second, model, design, profile, company, logo, marks, marked: model.status !== 'final', licence, rate, words, usd: usdLine, itemName, lineQty, batchesOf,
+          barcodeCell: (code) => <MiniBarcode code={code} />, credits, sampleQr: <SampleQr />, preview
+        }} />
+        {/* Required on Free by the license (NOTICE, additional term 1), whatever the design; the paid plans remove it. */}
+        {branding && <div className="qd-made qw-made">{L.t('madeWith')} · <span className="ltr">qasaerp.com</span></div>}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -249,6 +299,7 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
               <div className="qd-party-name">{model.party.name}{model.party.code && <span className="qd-muted"> · <span className="ltr qd-nb">{model.party.code}</span></span>}</div>
               {partyPhone && <div className="qd-muted"><span className="ltr">{partyPhone}</span></div>}
               {partyAddress && <div className="qd-muted">{partyAddress}</div>}
+              {licence && <div className="qd-muted">{L.t('bns_licencePaper')}: {licence}</div>}
             </div>
           )}
           {meta.filter((m) => m.key !== 'number').map((m) => (
@@ -268,6 +319,7 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
             {model.party && <div className="qd-box-row"><dt>{plain(partyKey)}</dt><dd>{model.party.name}{model.party.code && <span className="qd-muted"> · <span className="ltr qd-nb">{model.party.code}</span></span>}</dd></div>}
             {partyPhone && <div className="qd-box-row"><dt>{plain('pd_h_phone')}</dt><dd><span className="ltr">{partyPhone}</span></dd></div>}
             {partyAddress && <div className="qd-box-row"><dt>{plain('pd_h_address')}</dt><dd>{partyAddress}</dd></div>}
+            {licence && <div className="qd-box-row"><dt>{plain('bns_licencePaper')}</dt><dd>{licence}</dd></div>}
           </dl>
         </>
       )}
@@ -285,6 +337,7 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
               <div className="qd-party-label">{plain(partyKey)}</div>
               <div className="qd-party-name">{model.party.name}{model.party.code && <span className="qd-muted"> · <span className="ltr qd-nb">{model.party.code}</span></span>}</div>
               {(partyPhone || partyAddress) && <div className="qd-muted">{partyPhone && <span className="ltr">{partyPhone}</span>}{partyPhone && partyAddress ? ' · ' : ''}{partyAddress}</div>}
+              {licence && <div className="qd-muted">{L.t('bns_licencePaper')}: {licence}</div>}
             </div>
           )}
         </>
@@ -312,10 +365,10 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
                 <td className="qd-n num">{L.int(i + 1)}</td>
                 {show.itemImage && <td className="qd-img">{l.itemId && <ItemImage itemId={l.itemId} name={itemName(l.name)} size={28} />}</td>}
                 {show.itemCode && <td className="qd-code"><span className="ltr">{l.code ?? ''}</span></td>}
-                <td className="qd-name">{itemName(l.name)}{l.description && <div className="qd-muted">{l.description}</div>}</td>
+                <td className="qd-name">{itemName(l.name)}{l.description && <div className="qd-muted">{l.description}</div>}{batchesOf(l)}</td>
                 {show.barcode && <td className="qd-bc">{l.barcode && <MiniBarcode code={l.barcode} />}</td>}
                 {show.unit && <td className="qd-unit">{l.unit ? unitName(L, l.unit) : ''}</td>}
-                <td className="qd-num num">{qtyText(L, l.qtyMilli)}</td>
+                <td className="qd-num num">{lineQty(l)}</td>
                 <td className="qd-num num">{money(l.unitPrice)}</td>
                 <td className="qd-num num">{money(l.amount)}</td>
               </tr>
@@ -323,18 +376,16 @@ export function PrintDocument({ model: given, design, profile, company, lang, br
           </tbody>
         </table>
       )}
-      {/* 2.0: pictures that came from an open product database carry its credit (their licence asks for it) */}
-      {show.itemImage && pictureSources.length > 0 && <div className="qd-muted qd-credit">{L.t('plk_credit', { s: creditNames(pictureSources) })}</div>}
-      {/* 2.0.3: and one from a free picture library its author and licence (a receipt shows no pictures) */}
-      {show.itemImage && !receipt && pictureCredits.length > 0 && <div className="qd-muted qd-credit"><LibraryCredit credits={pictureCredits} t={L.t} /></div>}
+      {credits}
 
       {items && receipt && (
         <div className="qd-receipt-lines">
           {model.lines.map((l, i) => (
             <div className="qd-rline" key={i}>
               <div className="qd-rname"><span className="num">{L.int(i + 1)}.</span> {itemName(l.name)}{show.itemCode && l.code && <span className="qd-muted"> · <span className="ltr qd-nb">{l.code}</span></span>}</div>
+              {batchesOf(l)}
               <div className="qd-rcalc num">
-                <span>{qtyText(L, l.qtyMilli)}{show.unit && l.unit ? ` ${unitName(L, l.unit)}` : ''} × {money(l.unitPrice)}</span>
+                <span>{lineQty(l)}{show.unit && l.unit ? ` ${unitName(L, l.unit)}` : ''} × {money(l.unitPrice)}</span>
                 <strong>{money(l.amount)}</strong>
               </div>
             </div>
@@ -462,7 +513,7 @@ export function DesignedPrint({ model, designs, balanceOf, customerLang }: {
   const app = useI18n();
   const lang = paperLangFor(customerLang, app.lang, usePaperLangChoice());
   const { settings, plan } = useData();
-  const design = designFor(designs ?? setup.designs, model.doc);
+  const design = designFor(designs ?? setup.designs, model.doc, settings?.businessTypes);
   const filled: PrintModel = model.balanceOf === undefined && balanceOf ? { ...model, balanceOf } : model;
   // the design's "other-currency equivalent" of a dinar paper: at the dollar rate of the paper's date by the screen's
   // own rule (paperRateX100: a date older than every rate takes today's), so the paper and the screen's "≈ $" agree;

@@ -57,6 +57,8 @@
       "expo-localization",
       "./plugins/with-lan-cleartext.js",
       "./plugins/with-release-signing.js",
+      "./plugins/with-text-width.js",
+      "./plugins/with-print-page-gone.js",
       "expo-font",
       [
         "expo-image-picker",

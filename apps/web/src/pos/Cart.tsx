@@ -57,13 +57,15 @@ export const CartLines = memo(function CartLines({ cart, currency, warehouseId, 
                 {onPrice ? (
                   <button type="button" className="link-btn small num" title={t('tu_priceEdit')} onClick={() => onPrice(key)}>{i18n.money(l.unitPrice, currency)}</button>
                 ) : <span className="muted small num">{i18n.money(l.unitPrice, currency)}</span>}
-                {l.item.units.length > 0 && (
+                {/* (an open-price amount is for what was typed, not per unit) */}
+                {l.item.units.length > 0 && !l.openNo && (
                   <button type="button" className="chip" title={t('unit')} aria-label={`${t('unit')}: ${unitLabel(i18n, l.unit ?? l.item.unit)}`} onClick={() => onUnit(key)}>
                     {unitLabel(i18n, l.unit ?? l.item.unit)}
                   </button>
                 )}
               </span>
-              <BatchPick item={l.item} warehouseId={warehouseId} value={l.batchId ?? ''} onChange={(batchId) => onLine(key, { batchId })} />
+              {/* (2.1: a batch on hold shows in the list, marked, and can't be picked for a sale: the server refuses it) */}
+              <BatchPick item={l.item} warehouseId={warehouseId} value={l.batchId ?? ''} heldUsable={false} onChange={(batchId) => onLine(key, { batchId })} />
               {rxItems.has(l.item.id) && <RxTick seen={!!l.rxSeen} onChange={(rxSeen) => onLine(key, { rxSeen })} />}
               {offer > 0 && <span className="pos-line-offer small"><Icon name="tag" size={13} /> {offerNames[i + 1] ?? t('of_lineOffer')} −{i18n.money(offer, currency)}</span>}
             </div>

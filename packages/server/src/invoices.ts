@@ -34,7 +34,7 @@ import { assertValid, insertEntry, nextNumber, reverseEntryInternal } from './jo
 import { getParty } from './parties.ts';
 import { addStockMove, stockOf } from './items.ts';
 import { getPostingAccounts, isPeriodLocked, readSetting } from './settings.ts';
-import { entryInBranchSql } from './branches.ts';
+import { entryInBranchSql, inWarehousesSql } from './branches.ts';
 import { postedRevaluations } from './fx.ts';
 import { cancelLoyalty, invoiceLoyalty, planRedemption, recordSaleLoyalty, type InvoiceLoyaltyView } from './loyalty.ts';
 import { resolveLines } from './item-units.ts';
@@ -44,6 +44,7 @@ import {
   addTaken, allocateOut, assertReversible, batchColumns, batchTracking, cancelBatchMoves, inboundBatch, lineBatchErrors, writeBatchMoves,
   type BatchError, type BatchMove
 } from './batches.ts';
+import { checkCustomerLicence, customerLicence, planControlled, recordControlledAtPost, type ControlledAtPost } from './medicine-rules.ts';
 
 export type InvoiceAction = 'edit' | 'delete' | 'post' | 'cancel' | 'return';
 
@@ -56,6 +57,9 @@ export interface SalePart {
   /** 2.0: what the part is when it is no payment of money now: a gift voucher, or the till's dinar rounding */
   kind?: 'voucher' | 'rounding' | undefined;
 }
+
+/** 2.1: a batch of an invoice's line: how much of the line is of it, and how much of that came back (base unit). */
+export interface InvoiceBatch { id: string | null; number: string; expiry: string | null; qtyMilli: number; backMilli: number; held: boolean }
 
 export interface InvoiceLineView {
   lineNo: number;
@@ -84,6 +88,8 @@ export interface InvoiceLineView {
   batchNo: string | null;
   expiry: string | null;
   batchId: string | null;
+  /** 2.1: the batches the line's goods really came from or went into; a draft: the one it names */
+  batches: InvoiceBatch[];
   /** 1.7: the discount offers gave this line (0: none) */
   offerDiscount: number;
   /** the line's part of the invoice's whole discount, when it is kept line by line (a sale with offers, a return) */
@@ -161,6 +167,9 @@ export interface InvoiceView extends InvoiceSummary {
   partyAddress: string | null;
   /** 1.2: the language the customer gets WhatsApp messages in (null: the app's) */
   partyLang: Lang | null;
+  /** 2.1: the customer's licence number and its last day, as their card has them now (null: none, or no customer) */
+  partyLicenceNo: string | null;
+  partyLicenceExpiry: string | null;
   warehouseCode: string;
   warehouseName: Names;
   cashAccountName: Names | null;
@@ -188,6 +197,8 @@ export interface InvoiceView extends InvoiceSummary {
   settlement: InvoiceSettlement | null;
   /** 1.4: a till's cash sale: the cash handed over and the change given back (only when it was typed at the till) */
   tender?: { paid: number; change: number };
+  /** 2.1: a till's sale: what its dinar rounding put on the cash (below 0: took off it) and what gift vouchers paid (only with either) */
+  tillPaid?: { rounding: number; vouchers: number };
   /** 1.7: the part of `discount` that offers gave (the rest is the discount typed), and the offers themselves */
   offerDiscount: number;
   offers: InvoiceOfferView[];
@@ -276,7 +287,8 @@ function loadRow(db: Db, id: string): InvoiceRow {
 /** `branch`: the lists of a reader limited to branches (null: the whole company); what is open on it is read from those. */
 export function getInvoice(db: Db, id: string, branch: ReaderBranch = null): InvoiceView {
   const r = loadRow(db, id);
-  const party = r.party_id ? db.prepare('SELECT phone, address, lang FROM parties WHERE id = ?').get(r.party_id) as { phone: string | null; address: string | null; lang: Lang | null } : null;
+  const party = r.party_id ? db.prepare('SELECT phone, address, lang, licence_no, licence_expiry FROM parties WHERE id = ?').get(r.party_id) as
+    { phone: string | null; address: string | null; lang: Lang | null; licence_no: string | null; licence_expiry: string | null } : null;
   const w = db.prepare('SELECT code, name_ar, name_en, name_ku FROM warehouses WHERE id = ?').get(r.warehouse_id) as { code: string; name_ar: string; name_en: string; name_ku: string };
   const cash = r.cash_account ? db.prepare('SELECT name_ar, name_en, name_ku FROM accounts WHERE code = ?').get(r.cash_account) as { name_ar: string; name_en: string; name_ku: string } : null;
   const numberOf = (entryId: string | null) => entryId ? (db.prepare('SELECT number FROM entries WHERE id = ?').get(entryId) as { number: string | null }).number : null;
@@ -291,6 +303,32 @@ export function getInvoice(db: Db, id: string, branch: ReaderBranch = null): Inv
   const offerByLine = new Map<number, number>();
   for (const o of offers) for (const l of o.lines) offerByLine.set(l.lineNo, (offerByLine.get(l.lineNo) ?? 0) + l.discount);
   const returned = r.status === 'posted' && !isReturn(r.kind) ? returnedByLine(db, id) : new Map<number, { qtyMilli: number; amount: number }>();
+  // a posted or cancelled invoice: what its own moves took from each batch, or put into it
+  const batchesByLine = new Map<number, Map<string, InvoiceBatch>>();
+  if (r.status !== 'draft') {
+    const moved = db.prepare(`SELECT m.line_no, m.batch_id, m.qty_milli, b.number, b.expiry, b.held_at FROM stock_batch_moves m JOIN item_batches b ON b.id = m.batch_id
+                              WHERE m.source_type = ? AND m.source_id = ? ORDER BY m.id`).all(r.kind, id) as { line_no: number | null; batch_id: string; qty_milli: number; number: string; expiry: string | null; held_at: string | null }[];
+    for (const m of moved) {
+      if (m.line_no === null) continue;
+      const line = batchesByLine.get(Number(m.line_no)) ?? new Map<string, InvoiceBatch>();
+      const one = line.get(m.batch_id) ?? { id: m.batch_id, number: m.number, expiry: m.expiry ?? null, qtyMilli: 0, backMilli: 0, held: !!m.held_at };
+      one.qtyMilli += Math.abs(Number(m.qty_milli));
+      line.set(m.batch_id, one);
+      batchesByLine.set(Number(m.line_no), line);
+    }
+    if (r.kind === 'sale' && returned.size && batchesByLine.size) {
+      const back = db.prepare(`SELECT rl.source_line, m.batch_id, SUM(m.qty_milli) AS qty FROM stock_batch_moves m
+                               JOIN invoices x ON x.id = m.source_id JOIN invoice_lines rl ON rl.invoice_id = x.id AND rl.line_no = m.line_no
+                               WHERE m.source_type = 'sale_return' AND x.return_of = ? AND x.status = 'posted'
+                               GROUP BY rl.source_line, m.batch_id`).all(id) as { source_line: number; batch_id: string; qty: number }[];
+      for (const b of back) { const one = batchesByLine.get(Number(b.source_line))?.get(b.batch_id); if (one) one.backMilli = Number(b.qty); }
+    }
+  }
+  const batchesOfLine = (l: { line_no: number; qty_milli: number; batch_no: string | null; expiry: string | null; batch_id: string | null }): InvoiceBatch[] => {
+    const moved = batchesByLine.get(l.line_no);
+    if (moved) return [...moved.values()];
+    return l.batch_no || l.expiry ? [{ id: l.batch_id ?? null, number: l.batch_no ?? '', expiry: l.expiry ?? null, qtyMilli: l.qty_milli, backMilli: 0, held: false }] : [];
+  };
   const lineViews: InvoiceLineView[] = lines.map((l) => ({
     lineNo: l.line_no, itemId: l.item_id, itemCode: l.code, itemName: { ar: l.name_ar, en: l.name_en, ku: l.name_ku }, unit: l.unit,
     trackStock: l.track_stock === 1, description: l.description ?? '', qtyMilli: l.qty_milli, unitPrice: l.unit_price, amount: l.amount, cost: l.cost,
@@ -298,7 +336,7 @@ export function getInvoice(db: Db, id: string, branch: ReaderBranch = null): Inv
     lineUnit: l.line_unit ?? null,
     unitFactorMilli: l.unit_factor_milli === null ? null : Number(l.unit_factor_milli),
     unitQtyMilli: l.unit_qty_milli === null ? null : Number(l.unit_qty_milli),
-    batchNo: l.batch_no ?? null, expiry: l.expiry ?? null, batchId: l.batch_id ?? null,
+    batchNo: l.batch_no ?? null, expiry: l.expiry ?? null, batchId: l.batch_id ?? null, batches: batchesOfLine(l),
     offerDiscount: offerByLine.get(l.line_no) ?? 0, discountShare: l.discount_share === null ? null : Number(l.discount_share)
   }));
   const returns = db.prepare('SELECT id, kind, number, date, status, total FROM invoices WHERE return_of = ? ORDER BY date, created_at').all(id) as
@@ -306,6 +344,7 @@ export function getInvoice(db: Db, id: string, branch: ReaderBranch = null): Inv
   return {
     ...toSummary(r),
     partyPhone: party?.phone ?? null, partyAddress: party?.address ?? null, partyLang: party?.lang ?? null,
+    partyLicenceNo: party?.licence_no || null, partyLicenceExpiry: party?.licence_expiry || null,
     warehouseCode: w.code, warehouseName: { ar: w.name_ar, en: w.name_en, ku: w.name_ku },
     cashAccountName: cash && r.cash_account ? accountNames(r.cash_account, { ar: cash.name_ar, en: cash.name_en, ku: cash.name_ku }) : null,
     entryId: r.entry_id, entryNumber: numberOf(r.entry_id), cancelEntryId: r.cancel_entry_id, cancelEntryNumber: numberOf(r.cancel_entry_id),
@@ -318,6 +357,7 @@ export function getInvoice(db: Db, id: string, branch: ReaderBranch = null): Inv
     loyalty: r.status === 'posted' && (r.kind === 'sale' || r.kind === 'sale_return') ? invoiceLoyalty(db, id, r.party_id) : null,
     settlement: invoiceSettlement(db, r, branch),
     ...tenderOf(db, r),
+    ...tillPaidOf(db, r),
     ...offlineRefOf(db, id),
     offerDiscount: Number(r.offer_discount ?? 0),
     offers
@@ -493,6 +533,14 @@ function tenderOf(db: Db, r: Pick<InvoiceRow, 'id' | 'kind' | 'payment' | 'total
   return due > 0 && paid > due ? { tender: { paid, change: paid - due } } : {};
 }
 
+/** What a till's sale rounded its cash by and what gift vouchers paid of it: { tillPaid }, or nothing. */
+function tillPaidOf(db: Db, r: Pick<InvoiceRow, 'id' | 'kind'>): { tillPaid?: { rounding: number; vouchers: number } } {
+  if (r.kind !== 'sale') return {};
+  const row = db.prepare('SELECT rounding, voucher_paid FROM pos_sales WHERE invoice_id = ?').get(r.id) as { rounding: number | null; voucher_paid: number | null } | undefined;
+  const paid = { rounding: Number(row?.rounding ?? 0), vouchers: Number(row?.voucher_paid ?? 0) };
+  return paid.rounding || paid.vouchers ? { tillPaid: paid } : {};
+}
+
 /** A till's sale made offline keeps the reference on its receipt (pos.ts): { offlineRef }, or nothing. */
 function offlineRefOf(db: Db, invoiceId: string): { offlineRef?: string } {
   const row = db.prepare('SELECT reference FROM pos_offline_sales WHERE invoice_id = ?').get(invoiceId) as { reference: string } | undefined;
@@ -518,6 +566,8 @@ export interface InvoiceFilters {
   to?: string | undefined;
   q?: string | undefined;
   limit?: number | undefined;
+  /** a user limited to branches: their warehouses' invoices only (null: every warehouse) */
+  warehouses?: readonly string[] | null | undefined;
 }
 
 export function listInvoices(db: Db, f: InvoiceFilters = {}): InvoiceSummary[] {
@@ -528,6 +578,7 @@ export function listInvoices(db: Db, f: InvoiceFilters = {}): InvoiceSummary[] {
   if (f.partyId) { where.push('v.party_id = ?'); params.push(f.partyId); }
   if (f.from) { where.push('v.date >= ?'); params.push(f.from); }
   if (f.to) { where.push('v.date <= ?'); params.push(f.to); }
+  if (f.warehouses) { where.push(inWarehousesSql('v.warehouse_id', f.warehouses)); params.push(...f.warehouses); }
   const limit = f.limit ?? 500;
   const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const order = 'ORDER BY v.date DESC, v.created_at DESC';
@@ -731,6 +782,20 @@ export function fromBase(amountIqd: number, currency: CurrencyCode, rateX100: nu
  * part is left out of the customer's credit limit check; nothing else changes.
  * `allowExpired`: the user confirmed selling stock past its expiry date (only under the 'warn' policy; written to the
  * audit log). Batch items take their batches earliest expiry first, or the batch a line is pinned to.
+ *
+ * 2.1, a sale of a company that sells medicines (medicine-rules.ts), whatever screen or order it comes from:
+ * - the customer's licence under the company's rule: refused under 'block' (customer_licence_blocked), written to the
+ *   audit log under 'warn' (licence_warning). A return, a purchase and a cancel are never looked at.
+ * - `controlled`: who each controlled medicine goes to; the register's rows are written in this transaction. Under
+ *   'block' a controlled line that names nobody refuses the sale (ph_patient_required).
+ * - stock on hold is never taken; a line that needs it is refused (batches.ts).
+ * Internal callers only, never from a request:
+ * - `kept`: a sale a cut-off till made and kept. The goods and the money have changed hands, so the two rules above
+ *   write it down (licence_warning, controlled_missing) and never refuse it.
+ * - `counter`: whether a sale that names no customer is a walk-in, which the licence rule is not about. So unless the
+ *   caller says false: the invoice screen's post does, for a document with no customer is held to the rule there.
+ * - `heldApprovedBy`: the supervisor who approved, for a kept sale, taking stock put on hold since it was sold; it is
+ *   then taken after the free stock, and written to the audit log with both names (sell_held).
  */
 /**
  * What a sale's customer has paid online for it (website orders): the payments whose receipt voucher is still in the
@@ -748,7 +813,8 @@ export function postInvoice(
     goneItems?: ReadonlySet<string> | undefined;
     /** over the customer's credit limit, allowed: a till's credit sale a supervisor approved by PIN (till-rules.ts), or a
      * wholesale order approved with a warning or an admin's override (wholesale.ts) */
-    overLimit?: boolean | undefined } = {}
+    overLimit?: boolean | undefined;
+    controlled?: readonly ControlledAtPost[] | undefined; kept?: boolean | undefined; counter?: boolean | undefined; heldApprovedBy?: string | undefined } = {}
 ): InvoiceView {
   requireAction(db, loadRow(db, id), 'post');
   // 1.7: a sale that gets offers gets them as they are when it is posted (the server works them out, never the till)
@@ -759,6 +825,13 @@ export function postInvoice(
   if (view.kind === 'sale' && (view.payment !== 'credit' || opts.split?.length) && onlinePaidAmount(db, id) > 0) throw conflict('invoice_has_online_payments');
   const input = storedInput(view);
   assertInvoice(db, input, opts.goneItems);
+  // 2.1: the company's rules for selling medicines, before anything is worked out or written
+  const sale = view.kind === 'sale';
+  const kept = sale && opts.kept === true;
+  const licence = sale ? checkCustomerLicence(db, view.partyId, view.date, { kept, counter: opts.counter !== false }) : 'ok';
+  const controlledSale = { lines: view.lines.map((l) => ({ lineNo: l.lineNo, itemId: l.itemId, unitPrice: l.unitPrice, unit: l.lineUnit })), partyId: view.partyId, records: opts.controlled ?? [], kept };
+  const controlled = sale ? planControlled(db, controlledSale) : null;
+  const heldApprovedBy = kept ? opts.heldApprovedBy : undefined;
   const accounts = getPostingAccounts(db);
   const warehouseAccount = (db.prepare('SELECT account_code FROM warehouses WHERE id = ?').get(view.warehouseId) as { account_code: string }).account_code;
   const party = view.partyId ? getParty(db, view.partyId) : null;
@@ -785,6 +858,7 @@ export function postInvoice(
   const inbound: { lineNo: number; itemId: string; qtyMilli: number; batchNo: string | null; expiry: string | null }[] = [];
   const recipeTakes: { lineNo: number; itemId: string; qtyMilli: number; value: number }[] = [];
   let usedExpired = false;
+  let usedHeld = false;
 
   if (view.kind === 'sale') {
     const settled = Number.isSafeInteger(opts.settledNow) ? Math.min(Math.max(opts.settledNow!, 0), total) : 0;
@@ -837,10 +911,15 @@ export function postInvoice(
     const batchErrors: BatchError[] = [];
     view.lines.forEach((l, i) => {
       if (!l.trackStock || !batchTracking(db, l.itemId).batches) return;
-      const r = allocateOut(db, { itemId: l.itemId, warehouseId: view.warehouseId, qtyMilli: l.qtyMilli, date: view.date, line: i + 1, purpose: 'sale', allowExpired: opts.allowExpired, pinned: l.batchId }, taken);
+      // a batch on hold is never sold (the rule of a sale: 'refuse'), but by a kept sale a supervisor approved: then last
+      const r = allocateOut(db, {
+        itemId: l.itemId, warehouseId: view.warehouseId, qtyMilli: l.qtyMilli, date: view.date, line: i + 1, purpose: 'sale', allowExpired: opts.allowExpired, pinned: l.batchId,
+        ...(heldApprovedBy ? { held: 'last' as const } : {})
+      }, taken);
       if ('code' in r) { batchErrors.push(r); return; }
       addTaken(taken, r.picks);
       if (r.usedExpired) usedExpired = true;
+      if (r.usedHeld) usedHeld = true;
       for (const p of r.picks) batchMoves.push({ batchId: p.batchId, itemId: l.itemId, warehouseId: view.warehouseId, qtyMilli: -p.qtyMilli, lineNo: i + 1 });
     });
     if (batchErrors.length) throw invalid(withItems(db, batchErrors, itemOf));
@@ -909,8 +988,47 @@ export function postInvoice(
     }
     // selling stock past its date (the user confirmed it, under the 'warn' policy) is kept on record
     if (usedExpired) audit(db, user, 'sell_expired', 'invoice', id, { number, batches: batchMoves.map((m) => m.batchId) });
+    // 2.1: who the controlled medicines went to, in the transaction of the sale itself
+    if (controlled) recordControlledAtPost(db, { invoiceId: id, ...controlledSale }, user, controlled);
+    // a customer with no licence recorded, or one past its last day, sold to under the 'warn' rule (or by a kept sale)
+    if (licence === 'warn') {
+      const state = customerLicence(db, view.partyId, view.date);
+      audit(db, user, 'licence_warning', 'invoice', id, { number, partyId: view.partyId, reason: state.state, ...(state.expiry ? { expiry: state.expiry } : {}), ...(kept ? { kept: true } : {}) });
+    }
+    // stock on hold a kept sale took: the batches still on hold among those it took, who sold and who approved
+    if (usedHeld) {
+      const isHeld = db.prepare('SELECT 1 FROM item_batches WHERE id = ? AND held_at IS NOT NULL');
+      const batches = [...new Set(batchMoves.map((m) => m.batchId))].filter((batchId) => !!isHeld.get(batchId));
+      audit(db, user, 'sell_held', 'invoice', id, { number, batches, kept: true, ...(heldApprovedBy ? { approver: heldApprovedBy } : {}) });
+    }
   });
   return getInvoice(db, id);
+}
+
+/**
+ * Whether a sale's lines can be filled only by taking stock that is on hold: they are refused as a sale takes stock
+ * (free batches only), and go through when held batches may be taken last. Read only; for a till's kept sale, whose
+ * goods left before the hold was placed (pos.ts). `lines`: quantities in the item's base unit.
+ */
+export function saleNeedsHeldStock(
+  db: Db, a: { warehouseId: string; date: string; allowExpired?: boolean | undefined; lines: readonly { itemId: string; qtyMilli: number; batchId?: string | null | undefined }[] }
+): boolean {
+  const lines = a.lines.filter((l) => batchTracking(db, l.itemId).batches);
+  if (!lines.length) return false;
+  const fill = (held: 'refuse' | 'last'): { ok: boolean; usedHeld: boolean } => {
+    const taken = new Map<string, number>();
+    let usedHeld = false;
+    for (const [i, l] of lines.entries()) {
+      const r = allocateOut(db, { itemId: l.itemId, warehouseId: a.warehouseId, qtyMilli: l.qtyMilli, date: a.date, line: i + 1, purpose: 'sale', allowExpired: a.allowExpired, pinned: l.batchId ?? null, held }, taken);
+      if ('code' in r) return { ok: false, usedHeld };
+      addTaken(taken, r.picks);
+      if (r.usedHeld) usedHeld = true;
+    }
+    return { ok: true, usedHeld };
+  };
+  if (fill('refuse').ok) return false;
+  const withHeld = fill('last');
+  return withHeld.ok && withHeld.usedHeld;
 }
 
 /** A draft sale that gets offers, worked out again as at `at` (an offer may have ended, or begun, since it was saved). */

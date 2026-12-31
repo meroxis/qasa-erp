@@ -1,6 +1,6 @@
 import { OfficeError, ok, q, safeId } from './answers';
 import { NOTHING_FOUND, readLookup, type ItemLookup } from './item-lookup';
-import type { OfficeLink } from './link';
+import type { Requests } from './link';
 import { ownerApi } from './owner/api';
 import type { Me } from './roles';
 import { staffApi } from './staff/api';
@@ -26,6 +26,8 @@ export interface Settings {
   companyName: Names;
   defaultRateX100: number;
   postingAccounts: { cash: string };
+  /** the company's kinds of business (Settings → Business type on the PC); null: none chosen yet */
+  businessTypes?: string[] | null;
 }
 
 export interface Warehouse { id: string; code: string; name: Names; active: boolean }
@@ -81,11 +83,11 @@ export { OfficeError, ok, q, safeId };
  * The office's API as the phone calls it: phone app 1.0's calls, then 1.1's for the owner and the managers
  * (owner/api.ts) and for the staff (staff/api.ts). No call is in two of them (logic.test.ts).
  */
-export function officeApi(link: OfficeLink) {
+export function officeApi(link: Requests) {
   return { ...coreApi(link), ...ownerApi(link), ...staffApi(link), ...waiterApi(link) };
 }
 
-export function coreApi(link: OfficeLink) {
+export function coreApi(link: Requests) {
   return {
     me: async () => ok(await link.request<Me>('GET', '/api/auth/me')),
     settings: async () => ok(await link.request<Settings>('GET', '/api/settings')),
@@ -121,8 +123,8 @@ export function coreApi(link: OfficeLink) {
     customers: async (text: string, limit?: number) => ok(await link.request<Party[]>('GET', '/api/parties' + q({ type: 'customer', q: text, ...(limit ? { limit: String(limit) } : {}) }))),
     customer: async (id: string) => ok(await link.request<Party>('GET', `/api/parties/${safeId(id)}`)),
     statement: async (id: string, from?: string) => ok(await link.request<Statement>('GET', `/api/parties/${safeId(id)}/statement${from ? q({ from }) : ''}`)),
-    createItem: async (input: { name: Names; barcode?: string; unit: string; salePrice: number; saleCurrency: Currency }) =>
-      ok(await link.request<Item>('POST', '/api/items', input)),
+    createItem: async (input: { name: Names; barcode?: string; unit: string; salePrice: number; saleCurrency: Currency }, key?: string) =>
+      ok(await link.request<{ id: string }>('POST', '/api/items', input, key)),
     openCount: async (warehouseId: string) => ok(await link.request<CountSession | null>('GET', '/api/adjustments/counts/open' + q({ warehouseId: safeId(warehouseId) }))),
     // ——— the changes the outbox sends, each with its own key ———
     draftSale: async (input: unknown, key?: string) => ok(await link.request<{ id: string }>('POST', '/api/invoices', input, key)),

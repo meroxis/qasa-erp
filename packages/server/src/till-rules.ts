@@ -8,7 +8,7 @@ import { audit } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
 import { loadAccounts } from './accounts.ts';
 import { readSetting, writeSetting } from './settings.ts';
-import { hashPassword, signInRequired, verifyPassword, type Actor } from './auth.ts';
+import { confirmOwnPassword, hashPassword, signInRequired, verifyPassword, type Actor } from './auth.ts';
 import { getParty } from './parties.ts';
 import { getShift, OFFLINE_REFERENCE } from './pos.ts';
 import { userBranchLists } from './branches.ts';
@@ -26,7 +26,9 @@ import type { ApiExtension, ApiRequest } from './routes.ts';
  * and the customer screen on another device (a tablet or a second PC) paired to a till with a code.
  *
  * A PIN is a supervisor's own (6–8 digits; one set before 2.0 may still be 4 or 5 until it is changed), stored as a
- * password is (scrypt). An approval is given for one action at one shift, to one cashier, for one very thing (the
+ * password is (scrypt). Setting or changing one asks for the account password (2.1, setPin): an open session alone is
+ * not enough, or anyone at a supervisor's unlocked PC could give themselves a PIN that approves at every till. A
+ * forgotten PIN is removed by an admin (removePin), who never sets or learns another person's. An approval is given for one action at one shift, to one cashier, for one very thing (the
  * invoice and lines of a refund, the item and price, the discount, the customer and amount: boundTo) and used once
  * within two minutes (a price: twenty, while the basket is rung up); each one, and each PIN that failed, is written to
  * the audit log. The counts of wrong PINs are kept in the database (pos_pin_tries), so a restart does not clear them.
@@ -79,19 +81,83 @@ function pinAlert(db: Db, alert: { scope: 'cashier' | 'all'; cashier: string; tr
   audit(db, alert.cashier, 'pin_lockout', 'pos_rules', null, alert);
 }
 
-export function setPin(db: Db, actor: Pick<Actor, 'id' | 'name' | 'permissions'>, pin: string): Promise<{ ok: true }> {
+/** What setting a PIN reads of the person it is for: still there, still active, still a supervisor, the same password. */
+interface PinHolder { active: number; roles: string; password_hash: string | null }
+const pinHolder = (db: Db, userId: string): PinHolder | undefined =>
+  db.prepare('SELECT active, roles, password_hash FROM users WHERE id = ?').get(userId) as unknown as PinHolder | undefined;
+const stillSupervises = (h: PinHolder | undefined): h is PinHolder => {
+  if (!h || Number(h.active) !== 1) return false;
+  try { const roles = JSON.parse(h.roles) as string[]; return roles.includes('supervisor') || roles.includes('admin'); } catch { return false; }
+};
+
+/**
+ * A supervisor (or an admin) sets or changes their own PIN, never another person's. With sign-in on they prove who
+ * they are with their account password first, for the first PIN, a change and a forgotten one alike: the session alone
+ * says only that somebody sits at a PC that was left signed in, and the PIN approves voids and refunds at every till.
+ * The old PIN is not asked for (whoever forgot it would be locked out). Wrong passwords are counted where a change of
+ * password counts them (auth.ts confirmOwnPassword: five from one place make it wait, thirty for the account in all),
+ * so this is no second place to guess the password at. The PIN's own rules are checked first: a weak or malformed PIN
+ * costs no password try, and tells nothing about the password.
+ *
+ * With sign-in off no password is asked: every PC is the owner then (routes.ts authenticate) and nobody signs in with
+ * one, so there is nothing to prove; the PIN is the owner's. With sign-in on, a person with no password cannot have
+ * signed in, so such a request is refused, not let through unasked.
+ *
+ * The password and the PIN are both hashed slowly, off the event loop, so other requests run meanwhile. What was
+ * checked before is looked at again where the PIN is written: the person is still active and still supervises, the
+ * password is the one that was proven (changed meanwhile, e.g. by its owner who saw a stranger at their PC: refused),
+ * and sign-in was not switched on in between. Two requests at once each prove the password and the later one's PIN
+ * stays. Neither the PIN nor the password is written to the audit log or returned.
+ */
+export async function setPin(
+  db: Db, actor: Pick<Actor, 'id' | 'name' | 'permissions'>, input: { pin: string; password?: string | undefined }, source = 'unknown'
+): Promise<{ ok: true }> {
   if (!maySupervise(actor) || !actor.id) throw new AppError(403, 'forbidden', { need: 'posSupervise' });
-  if (!NEW_PIN.test(pin)) throw invalid([{ code: 'pin_invalid' }]);
+  const pin = input.pin;
+  if (typeof pin !== 'string' || !NEW_PIN.test(pin)) throw invalid([{ code: 'pin_invalid' }]);
   if (WEAK.has(pin) || /^(\d)\1+$/.test(pin) || '0123456789'.includes(pin) || '9876543210'.includes(pin)) throw invalid([{ code: 'pin_weak' }]);
   const id = actor.id;
-  return hashPassword(pin).then((hash) => {
-    transaction(db, () => {
-      db.prepare('DELETE FROM pos_pins WHERE user_id = ?').run(id);
-      db.prepare('INSERT INTO pos_pins (user_id, pin_hash, digits, updated_at) VALUES (?, ?, ?, ?)').run(id, hash, pin.length, new Date().toISOString());
-      audit(db, actor.name, 'set_pin', 'user', id, {});
-    });
-    return { ok: true as const };
+  const before = pinHolder(db, id);
+  if (!stillSupervises(before)) throw new AppError(403, 'forbidden', { need: 'posSupervise' });
+  const asked = signInRequired(db);
+  if (asked) {
+    if (!before.password_hash) throw new AppError(403, 'forbidden', { need: 'password' });
+    await confirmOwnPassword(db, actor, input.password, source, 'pin');
+  }
+  const hash = await hashPassword(pin);
+  transaction(db, () => {
+    const now = pinHolder(db, id);
+    if (!stillSupervises(now)) throw new AppError(403, 'forbidden', { need: 'posSupervise' });
+    if (asked ? now.password_hash !== before.password_hash : signInRequired(db)) throw new AppError(403, 'forbidden', { need: 'password' });
+    db.prepare('DELETE FROM pos_pins WHERE user_id = ?').run(id);
+    db.prepare('INSERT INTO pos_pins (user_id, pin_hash, digits, updated_at) VALUES (?, ?, ?, ?)').run(id, hash, pin.length, new Date().toISOString());
+    audit(db, actor.name, 'set_pin', 'user', id, {});
   });
+  return { ok: true as const };
+}
+
+/**
+ * An admin removes someone's PIN (forgotten, or known to others): the person sets a new one with their own password.
+ * The admin never sets or learns another person's PIN, so an approval in the audit log still means that person. With
+ * the PIN go that person's own count of wrong PINs (whoever forgot theirs has usually typed it wrong first, and would
+ * stay locked after the new one) and the approvals that PIN gave and nobody used yet: a PIN taken away because
+ * somebody else knew it must not go on approving for the rest of the day through a kept sale. Nothing is written when
+ * there was no PIN (the answer is the same). The audit entry says whose PIN and how many approvals ended, never the
+ * PIN or its hash.
+ */
+export function removePin(db: Db, userId: string, by: string): { ok: true } {
+  if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(userId)) throw notFound('user');
+  transaction(db, () => {
+    if (!hasPin(db, userId)) return;
+    const nowIso = new Date().toISOString();
+    db.prepare('DELETE FROM pos_pins WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM pos_pin_tries WHERE k = ?').run(`u:${userId}`);
+    const open = Number((db.prepare('SELECT COUNT(*) AS n FROM till_approvals WHERE approver_id = ? AND used_at IS NULL AND expires_at >= ?').get(userId, nowIso) as { n: number }).n);
+    // (ended, not deleted: what was approved stays in the table and in the audit log)
+    if (open) db.prepare('UPDATE till_approvals SET expires_at = ? WHERE approver_id = ? AND used_at IS NULL AND expires_at >= ?').run(new Date(Date.parse(nowIso) - 1).toISOString(), userId, nowIso);
+    audit(db, by, 'remove_pin', 'user', userId, { approvalsEnded: open });
+  });
+  return { ok: true };
 }
 
 export const hasPin = (db: Db, userId: string | null): boolean => !!userId && !!db.prepare('SELECT 1 FROM pos_pins WHERE user_id = ?').get(userId);
@@ -285,12 +351,18 @@ export function unlockPins(db: Db, user: string): { ok: true } {
   return { ok: true };
 }
 
-/** What the till reads of its rules: everything but who may sell the open-price item (only whether this person may). */
+/**
+ * What the till reads of its rules: everything but who may sell the open-price item (only whether this person may) and
+ * the rounding's account. An admin gets those two as well: the card in Settings sends every rule back when it saves,
+ * and what it was not told it would set back to everyone and the default account.
+ */
 export function rulesForTill(db: Db, actor: Actor) {
   const rules = tillRules(db);
+  const admin = actor.permissions.includes('admin');
   return {
     rounding: rules.rounding, blindClose: rules.blindClose, supervisor: rules.supervisor,
-    misc: { itemId: rules.misc.itemId, max: rules.misc.max, allowed: maySellMisc(rules.misc, actor) },
+    ...(admin ? { roundingAccount: rules.roundingAccount } : {}),
+    misc: { itemId: rules.misc.itemId, max: rules.misc.max, allowed: maySellMisc(rules.misc, actor), ...(admin ? { users: rules.misc.users } : {}) },
     display: rules.display,
     // the rate dollars are held to today (the rate board's, else the company's) and how far a typed one may be from it
     rate: { referenceX100: referenceRate(db), freePct: RATE_FREE * 100, bandPct: RATE_BAND * 100 },
@@ -462,10 +534,14 @@ function tillOfKey(db: Db, key: string, source: string): string {
   throw new AppError(404, 'not_found', { what: 'display_key' });
 }
 
-/** The till's basket, as the till sends it for its screens: only what a customer at the counter sees anyway. */
+/**
+ * The till's basket, as the till sends it for its screens: only what a customer at the counter sees anyway. The names
+ * of the company and the items may be as long here as where they are kept (routes.ts): one refused name would leave the
+ * whole basket off the screen.
+ */
 const stateBody = z.object({
-  dir: z.enum(['rtl', 'ltr']), lang: z.enum(['ar', 'en', 'ku']), company: z.string().max(120), welcome: z.string().max(120), totalLabel: z.string().max(60),
-  lines: z.array(z.object({ name: z.string().max(120), qty: z.string().max(30), amount: z.string().max(40), offer: z.string().max(80).optional() })).max(300),
+  dir: z.enum(['rtl', 'ltr']), lang: z.enum(['ar', 'en', 'ku']), company: z.string().max(200), welcome: z.string().max(120), totalLabel: z.string().max(60),
+  lines: z.array(z.object({ name: z.string().max(200), qty: z.string().max(30), amount: z.string().max(40), offer: z.string().max(80).optional() })).max(300),
   total: z.string().max(40),
   saved: z.object({ label: z.string().max(60), value: z.string().max(40) }).optional(),
   points: z.object({ label: z.string().max(60), value: z.string().max(40) }).optional(),
@@ -539,7 +615,7 @@ const id = z.string().min(1).max(64);
 /**
  * Rules for who reaches what (checked before the routes run, routes.ts). Reading the till's rules, asking for an
  * approval, reading a customer's debt, selling and looking up a voucher, and speaking for the till's screen need the
- * Point of sale permission; a supervisor sets their own PIN; the rules, the screen's pictures, cancelling a voucher and
+ * Point of sale permission; a supervisor sets their own PIN (with their account password); an admin removes anybody's; the rules, the screen's pictures, cancelling a voucher and
  * the voucher report are an admin's (as every change not listed). The paired screen reads its feed with its code alone.
  */
 export const tillRulesApi: ApiExtension = {
@@ -549,6 +625,8 @@ export const tillRulesApi: ApiExtension = {
     // asked by whoever makes the refund on the invoice screens
     'POST /api/refund-approvals': 'sales',
     'PUT /api/pos/pin': 'posSupervise',
+    // a forgotten PIN is taken away by an admin, who never sets one for another person
+    'DELETE /api/users/:id/pos-pin': 'admin',
     'GET /api/pos/customer/:id': 'pos',
     'POST /api/pos/shifts/:id/gift-vouchers': 'pos',
     'GET /api/pos/gift-vouchers/lookup': 'pos',
@@ -587,7 +665,12 @@ export const tillRulesApi: ApiExtension = {
       },
       { method: 'POST', path: '/api/pos/pin-unlock', handler: async (req) => unlockPins(db, actor(req).name) },
       { method: 'DELETE', path: '/api/pos/pin-alert', handler: async (req) => { writeSetting(db, 'pos_pin_alert', ''); audit(db, actor(req).name, 'seen', 'pos_pin_alert', null, {}); return { ok: true }; } },
-      { method: 'PUT', path: '/api/pos/pin', handler: async (req) => setPin(db, actor(req), parse(z.object({ pin: z.string().max(12) }), req.body).pin) },
+      {
+        // (the place the request comes from: wrong passwords are counted per place, as at sign-in)
+        method: 'PUT', path: '/api/pos/pin',
+        handler: async (req) => setPin(db, actor(req), parse(z.object({ pin: z.string().max(12), password: z.string().max(200).optional() }), req.body), req.source)
+      },
+      { method: 'DELETE', path: '/api/users/:id/pos-pin', handler: async (req) => removePin(db, parse(z.object({ id }), req.params).id, actor(req).name) },
       {
         method: 'GET', path: '/api/pos/customer/:id',
         handler: async (req) => {

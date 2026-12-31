@@ -274,6 +274,29 @@ describe('delivery orders', () => {
     expect(stockQty(milkId)).toBe(6_000);
   });
 
+  it('lists what was delivered or cancelled today, also when the order was taken the day before', async () => {
+    vi.setSystemTime(new Date('2026-11-19T18:00:00Z'));
+    await ok('POST', '/api/plan/trial');
+    await stockIn(milkId, 20, 1_000);
+    const driver = await ok('POST', '/api/delivery/drivers', { name: 'Las', cashAccount: driverSafe() });
+    const [delivered, cancelled, waiting, yesterday] = [await ok('POST', '/api/delivery/orders', order()), await ok('POST', '/api/delivery/orders', order()),
+      await ok('POST', '/api/delivery/orders', order()), await ok('POST', '/api/delivery/orders', order())];
+    await ok('POST', `/api/delivery/orders/${yesterday.id}/status`, { status: 'cancelled', reason: 'No answer' });
+    vi.setSystemTime(new Date('2026-11-20T09:00:00Z'));
+    await ok('POST', `/api/delivery/orders/${delivered.id}/status`, { status: 'out', driverId: driver.id });
+    await ok('POST', `/api/delivery/orders/${delivered.id}/status`, { status: 'delivered' });
+    await ok('POST', `/api/delivery/orders/${cancelled.id}/status`, { status: 'cancelled', reason: 'Closed' });
+    // (an order of today still on the board has not finished)
+    await ok('POST', '/api/delivery/orders', order());
+    const on = async (query: string) => (await ok('GET', `/api/delivery/orders?${query}`)).orders.map((o: { number: string }) => o.number).sort();
+    expect(await on('finishedOn=2026-11-20')).toEqual([delivered.number, cancelled.number].sort());
+    expect(await on('finishedOn=2026-11-19')).toEqual([yesterday.number]);
+    expect(await on('status=delivered&finishedOn=2026-11-20')).toEqual([delivered.number]);
+    // the days orders were taken are asked for as before
+    expect(await on('from=2026-11-19&to=2026-11-19')).toEqual([delivered.number, cancelled.number, waiting.number, yesterday.number].sort());
+    expect((await call('GET', '/api/delivery/orders?finishedOn=yesterday')).statusCode).toBe(400);
+  });
+
   it('is for sales staff; a cashier without sales can’t take orders and nobody but an admin adds drivers', async () => {
     await ok('POST', '/api/plan/trial');
     const cashier = await signInAs(['pos']);

@@ -247,9 +247,19 @@ describe('a picture made small before it is saved', () => {
 
   it('is shown on white in both themes, as it was before it had none of its own', () => {
     const src = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
-    expect(src('./ItemImage.tsx').match(/objectFit: 'cover', display: 'block', background: '#fff'/g)).toHaveLength(2);
+    expect(src('./ItemImage.tsx').match(/objectFit: 'contain', display: 'block', background: '#fff'/g)).toHaveLength(2);
     expect(src('../pages/PriceCheckerScreen.tsx').match(/objectFit: 'contain', background: '#fff'/g)).toHaveLength(2);
-    for (const rule of [/\.pos-img \{ object-fit: cover; background: #fff; \}/, /\.pos-quick-pic img \{[^}]*background: #fff;/, /\.pos-big \.pos-tile \.pos-img \{[^}]*background: #fff;/]) expect(src('../pos.css')).toMatch(rule);
+    for (const rule of [/\.pos-img \{ object-fit: contain; background: #fff; \}/, /\.pos-quick-pic img \{[^}]*background: #fff;/, /\.pos-big \.pos-tile \.pos-img \{[^}]*background: #fff;/]) expect(src('../pos.css')).toMatch(rule);
+  });
+
+  it('is shown whole wherever it is shown: a tall bottle or a wide box is never cut to a square (2.1)', () => {
+    const src = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
+    for (const file of ['../pos.css', './ItemImage.tsx', './missing-pictures.css', './ProductLookup.tsx', '../pages/PriceCheckerScreen.tsx']) {
+      expect(src(file), file).toMatch(/object-?fit: '?contain/i);
+      expect(src(file), file).not.toMatch(/object-?fit: '?cover/i);
+    }
+    // the customer screen's pictures too, in the till's settings
+    expect(src('../pos.css')).toMatch(/\.pos-pic-thumb img \{[^}]*object-fit: contain; background: #fff;/);
   });
 });
 

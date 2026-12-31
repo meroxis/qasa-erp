@@ -52,6 +52,7 @@ import { SALES14_TEXT } from './i18n/sales14.ts';
 import { AUDIT_TEXT } from './i18n/audit.ts';
 import { SHELL14_TEXT } from './i18n/shell14.ts';
 import { PRINT14_TEXT } from './i18n/print14.ts';
+import { PRINT_EDITOR_TEXT } from './i18n/print-editor.ts';
 import { AR_DUAL, AR_FEW, COUNT_TEXT, COUNT_VAR, arPlural, countOf } from './i18n/counts.ts';
 import { DOC_APPROVAL_TEXT } from './i18n/doc-approval.ts';
 import { AMOUNTS_TEXT } from './i18n/amounts.ts';
@@ -77,6 +78,10 @@ import { CLOTHING_TEXT } from './i18n/clothing.ts';
 import { RESTAURANT_TEXT } from './i18n/restaurant.ts';
 import { PRODUCT_LOOKUP_TEXT } from './i18n/product-lookup.ts';
 import { ITEM_PICTURES_TEXT } from './i18n/item-pictures.ts';
+import { MEDICINE_WAREHOUSE_TEXT } from './i18n/medicine-warehouse.ts';
+import { RECALL_TEXT } from './i18n/recall.ts';
+import { BONUS_TEXT } from './i18n/bonus.ts';
+import { MEDICINE_RULES_TEXT } from './i18n/medicine-rules.ts';
 import { formatAmount, formatDate, formatDateTime, formatInteger, formatQty, formatTime, hasLeadingSign, LANGS, ltrIsolate, monthName, textDigits, toEasternDigits, type CurrencyCode, type DigitStyle, type Lang, type Names } from '@qasa/core';
 
 /** Every UI string in Arabic, English and Kurdish (Sorani) — in that order. */
@@ -475,7 +480,7 @@ const BASE = {
   demoSignInNote: ['تسجيل الدخول وكلمات المرور في برنامج ويندوز وشبكة المكتب؛ النسخة التجريبية تفتح باسم المالك.', 'Sign-in and passwords are in the Windows app and the office network; the demo opens as the owner.', 'چوونەژوورەوە و وشەی نهێنی لە بەرنامەی ویندۆز و تۆڕی نووسینگەدان؛ وەشانی تاقیکردنەوە وەک خاوەن دەکرێتەوە.'],
   e_user: ['مستخدم', 'User', 'بەکارهێنەر'],
   a_login: ['دخول', 'Signed in', 'چووە ژوورەوە'],
-  a_password_failed: ['كلمة مرور حالية خاطئة عند تغييرها', 'Wrong current password when changing it', 'وشەی نهێنیی ئێستای هەڵە لە کاتی گۆڕیندا'],
+  a_password_failed: ['كلمة المرور الحالية خاطئة', 'Wrong current password', 'وشەی نهێنیی ئێستا هەڵە بوو'],
   a_login_failed: ['محاولة دخول فاشلة', 'Failed sign-in', 'هەوڵی چوونەژوورەوەی سەرنەکەوتوو'],
   a_password: ['تغيير كلمة المرور', 'Password changed', 'وشەی نهێنی گۆڕدرا'],
   a_signin_on: ['تفعيل تسجيل الدخول', 'Sign-in switched on', 'چوونەژوورەوە چالاک کرا'],
@@ -637,7 +642,7 @@ const BASE = {
   noEndDate: ['دائم', 'No end date', 'هەمیشەیی'],
   inGrace: ['فترة سماح', 'Grace period', 'ماوەی زیادە'],
   ended: ['منتهٍ', 'Ended', 'کۆتایی هاتووە'],
-  trialEnds: ['تنتهي التجربة في {d} — بقي {n} يوماً.', 'The trial ends on {d} ({n} days left).', 'تاقیکردنەوە لە {d} کۆتایی دێت ({n} ڕۆژ ماوە).'],
+  trialEnds: ['ينتهي شهرك المجاني في {d} — بقي {n} يوماً.', 'Your free month ends on {d} ({n} days left).', 'مانگە بەخۆڕاییەکەت لە {d} کۆتایی دێت ({n} ڕۆژ ماوە).'],
   trialEndedNote: ['انتهى شهرك المجاني على هذا الحاسوب، والبرنامج يعمل بالخطة المجانية. كل بياناتك باقية.', 'Your free month on this PC has ended and Qasa ERP runs on the Free plan. All your data is still here.', 'مانگی بەخۆڕاییت لەسەر ئەم کۆمپیوتەرە کۆتایی هات و قاسە ERP بە پلانی بەخۆڕایی کار دەکات. هەموو داتاکانت ماون.'],
   graceNote: ['انتهى ترخيص {p} في {d} ويستمر العمل حتى {g}. جدّد الترخيص لتبقى المزايا — بياناتك محفوظة دائماً.', 'Your {p} license ended on {d}. It keeps working until {g}; renew to keep these features. Your data is always safe.', 'مۆڵەتی {p} لە {d} کۆتایی هات و تا {g} کار دەکات. نوێی بکەرەوە بۆ مانەوەی تایبەتمەندییەکان — داتاکانت هەمیشە پارێزراون.'],
   expiredNote: ['انتهى ترخيص {p} في {d}، والبرنامج يعمل الآن بالخطة المجانية. كل بياناتك باقية — جدّد الترخيص لتعود المزايا.', 'Your {p} license ended on {d}, so Qasa ERP now runs on the Free plan. All your data is still here; renew to get the features back.', 'مۆڵەتی {p} لە {d} کۆتایی هات و ئێستا قاسە ERP بە پلانی بەخۆڕایی کار دەکات. هەموو داتاکانت ماون — نوێی بکەرەوە بۆ گەڕانەوەی تایبەتمەندییەکان.'],
@@ -673,8 +678,10 @@ const BASE = {
   sw_store: ['يطلب ويندوز أن تشغّل هذا بنفسك: افتح إعدادات بدء التشغيل في ويندوز، وابحث عن Qasa ERP وفعّله.', 'Windows asks you to switch this on yourself: open Windows’ startup settings, find Qasa ERP and turn it on.', 'ویندۆز داوا دەکات خۆت ئەمە هەڵبکەیت: ڕێکخستنەکانی دەستپێکردنی ویندۆز بکەرەوە، Qasa ERP بدۆزەرەوە و هەڵیبکە.'],
   sw_openSettings: ['افتح إعدادات بدء التشغيل في ويندوز', 'Open Windows’ startup settings', 'ڕێکخستنەکانی دەستپێکردنی ویندۆز بکەرەوە'],
   sw_notOpened: ['تعذّر فتح إعدادات ويندوز. افتحها من الإعدادات ← التطبيقات ← بدء التشغيل.', 'Windows’ settings could not be opened. Open them from Settings → Apps → Startup.', 'ڕێکخستنەکانی ویندۆز نەکرانەوە. لە Settings ← Apps ← Startup بیانکەرەوە.'],
-  // the free month's last week (TrialEndBanner): once a day, for admins
-  tr_endNotice: ['ينتهي شهرك المجاني في {d}. لتبقى مزايا عملك المدفوعة، تبدأ الخطط من {plan} بسعر {price} د.ع في السنة.', 'Your free month ends on {d}. To keep the paid features of your work, plans start at {plan} for {price} IQD a year.', 'مانگە بەخۆڕاییەکەت لە {d} کۆتایی دێت. بۆ ئەوەی تایبەتمەندییە پارەدارەکانی کارەکەت بمێنن، پلانەکان لە {plan} دەست پێدەکەن بە {price} د.ع بۆ ساڵێک.'],
+  // the free month's last week (TrialEndBanner): once a day, for admins. {plan}: the plan this company needs, with its
+  // price (plan-needed.ts). The second is for a company whose kind of business has no pages of its own (general trade).
+  tr_endNotice: ['يعمل شهرك المجاني حتى نهاية يوم {d}. بعده يعود البرنامج إلى الخطة المجانية وتبقى كل بياناتك. لتبقى شبكة المكتب وصفحات نوع عملك، تحتاج إلى {plan}.', 'Your free month runs until the end of {d}. After that Qasa ERP goes back to the Free plan, and all your data stays. To keep the office network and the pages for your kind of business, you need {plan}.', 'مانگە بەخۆڕاییەکەت تا کۆتایی ڕۆژی {d} کار دەکات. دوای ئەوە بەرنامەکە دەگەڕێتەوە بۆ پلانی بەخۆڕایی و هەموو داتاکانت دەمێنن. بۆ ئەوەی تۆڕی نووسینگە و پەڕەکانی جۆری کارەکەت بمێنن، پێویستت بە {plan} هەیە.'],
+  tr_endNoticeTrade: ['يعمل شهرك المجاني حتى نهاية يوم {d}. بعده يعود البرنامج إلى الخطة المجانية وتبقى كل بياناتك. لتبقى شبكة المكتب تحتاج إلى {plan}. و«اعرض الخطط» يبيّن ما تضيفه كل خطة.', 'Your free month runs until the end of {d}. After that Qasa ERP goes back to the Free plan, and all your data stays. To keep the office network you need {plan}. “See plans” shows what each plan adds.', 'مانگە بەخۆڕاییەکەت تا کۆتایی ڕۆژی {d} کار دەکات. دوای ئەوە بەرنامەکە دەگەڕێتەوە بۆ پلانی بەخۆڕایی و هەموو داتاکانت دەمێنن. بۆ ئەوەی تۆڕی نووسینگە بمێنێت پێویستت بە {plan} هەیە. «پلانەکان ببینە» پیشانی دەدات هەر پلانێک چی زیاد دەکات.'],
   tr_endLater: ['ذكّرني غداً', 'Remind me tomorrow', 'سبەینێ بیرم بخەرەوە'],
   plan_short: ['{plan} ({price} د.ع في السنة)', '{plan} ({price} IQD a year)', '{plan} ({price} د.ع بۆ ساڵێک)'],
   f_network: ['شبكة المكتب: عدة حواسيب على ملف الشركة نفسه', 'Office network: several PCs on one company file', 'تۆڕی نووسینگە: چەند کۆمپیوتەرێک لەسەر هەمان فایلی کۆمپانیا'],
@@ -697,7 +704,7 @@ const BASE = {
   f_engineeringWorks: ['الأعمال الهندسية: أوامر العمل وعروض الأسعار والعربون وكلفة كل عمل', 'Engineering works: job orders, quotes, deposits and job costs', 'کاری ئەندازیاری: فەرمانی کار، عەرزی نرخ، پێشەکی و تێچووی هەر کارێک'],
   f_realEstate: ['العقارات: المشاريع والوحدات والحجز والبيع نقداً وبالتقسيط', 'Real estate: projects, units, reservations, cash and installment sales', 'خانوبەرە: پرۆژە، یەکە، حیجزکردن و فرۆشتن بە نەقد و بە قیست'],
   f_quotes: ['عروض الأسعار وتحويلها إلى فواتير', 'Quotations that become invoices', 'عەرزی نرخ و گۆڕینی بۆ پسوولە'],
-  f_pos: ['نقطة البيع (كاشير) مع الباركود وطابعة الوصولات', 'Point of sale with barcode and receipt printer', 'خاڵی فرۆشتن (کاشێر) لەگەڵ بارکۆد و پرینتەری وەسڵ'],
+  f_pos: ['نقطة البيع (كاشير) مع الباركود وطابعة الوصولات', 'Point of sale with barcode and receipt printer', 'خاڵی فرۆشتن (کاشێر) لەگەڵ بارکۆد و چاپکەری وەسڵ'],
   f_pipeline: ['متابعة المبيعات من أول اتصال إلى الصفقة', 'Sales pipeline from first contact to the deal', 'بەدواداچوونی فرۆشتن لە یەکەم پەیوەندییەوە تا ڕێککەوتن'],
   f_bankReconciliation: ['مطابقة كشف المصرف مع الدفاتر', 'Bank reconciliation with the books', 'بەراوردکردنی کەشفی بانک لەگەڵ دەفتەرەکان'],
   f_cloudBackup: ['نسخ احتياطي تلقائي مشفّر إلى Google Drive (وOneDrive قريباً)', 'Automatic encrypted backup to Google Drive (OneDrive coming soon)', 'باکئەپی خۆکاری شفرەکراو بۆ Google Drive (OneDrive بەم زووانە)'],
@@ -967,6 +974,8 @@ const BASE = {
   dbHasCompany: ['في قاعدة البيانات هذه شركة: {name} ({n} قيد). يمكن لهذا الحاسوب العمل عليها؛ ويُحفظ ملف الشركة على هذا الحاسوب جانباً ولا يُدمج معها.', 'This database has a company: {name} ({n} entries). This PC can work on it; its own company file is kept aside, not merged into it.', 'ئەم بنکەدراوەیە کۆمپانیایەکی تێدایە: {name} ({n} قەید). ئەم کۆمپیوتەرە دەتوانێت لەسەری کار بکات؛ فایلی کۆمپانیای خۆی بە جیا هەڵدەگیرێت و تێکەڵ ناکرێت.'],
   dbBroadAccount: ['لهذا الحساب صلاحيات على الخادم كله (مثل root)، وهذا أكثر مما يحتاجه قاصة ERP. الأسلم: أنشئ على الخادم مستخدماً له الصلاحيات على قاعدة البيانات هذه وحدها واستخدمه هنا، فلا يصل من يحصل على كلمة مروره إلى قواعد البيانات الأخرى.', 'This account has rights on the whole server (like root), more than Qasa ERP needs. Safer: create a user with rights on this database only and use it here, so whoever gets hold of its password can’t reach the server’s other databases.', 'ئەم هەژمارە مافی لەسەر هەموو سێرڤەرەکە هەیە (وەک root)، ئەمە زیاترە لەوەی قاسە ERP پێویستی پێیەتی. سەلامەتتر: بەکارهێنەرێک دروست بکە کە تەنها مافی لەسەر ئەم بنکەدراوەیە هەبێت و لێرە بەکاری بهێنە، بۆ ئەوەی هەرکەسێک وشەی نهێنییەکەی دەست بکەوێت نەگاتە بنکەدراوەکانی تری سێرڤەرەکە.'],
   dbInUseNow: ['قاصة ERP على حاسوب آخر يستخدم قاعدة البيانات هذه الآن.', 'Qasa ERP on another PC is using this database now.', 'قاسە ERP لەسەر کۆمپیوتەرێکی تر ئێستا ئەم بنکەدراوەیە بەکاردەهێنێت.'],
+  // (2.1: no copy is made of a company on a server before its tables change: whoever looks after the server does that)
+  dbUpdatesFirst: ['هذه الشركة من إصدار أقدم: العمل عليها من هنا يحدّث جداولها على الخادم. خذ أولاً نسخة احتياطية من قاعدة البيانات هذه على الخادم.', 'This company is from an older version: working on it here updates its tables on the server. Back up that database on the server first.', 'ئەم کۆمپانیایە هی وەشانێکی کۆنترە: کارکردن لەسەری لێرەوە خشتەکانی لەسەر سێرڤەرەکە نوێ دەکاتەوە. سەرەتا لەسەر سێرڤەرەکە باکئەپێکی ئەو بنکەدراوەیە دروست بکە.'],
   dbMove: ['نقل الشركة إلى هذا الخادم', 'Move the company to this server', 'گواستنەوەی کۆمپانیا بۆ ئەم سێرڤەرە'],
   dbMoveQ: ['نقل الشركة إلى {host}؟ يعيد قاصة ERP التشغيل على الخادم بعد النسخ.', 'Move the company to {host}? Qasa ERP restarts on the server after the copy.', 'کۆمپانیا بگوازرێتەوە بۆ {host}؟ دوای کۆپیکردن قاسە ERP لەسەر سێرڤەرەکە دەستپێدەکاتەوە.'],
   dbUse: ['العمل على شركة هذا الخادم', 'Work on this server’s company', 'کارکردن لەسەر کۆمپانیای ئەم سێرڤەرە'],
@@ -974,6 +983,12 @@ const BASE = {
   dbRestarting: ['جارٍ النقل… يعيد قاصة ERP التشغيل.', 'Moving… Qasa ERP restarts.', 'گواستنەوە… قاسە ERP دەستپێدەکاتەوە.'],
   dbSince: ['منذ', 'Since', 'لە بەرواری'],
   dbOnServerHelp: ['تعمل الشركة على قاعدة البيانات هذه. تتصل الحواسيب الأخرى بهذا الحاسوب عبر شبكة المكتب، وتبقى النسخ الاحتياطية ملفات شركة تُسترجع في أي مكان.', 'The company works on this database. The other PCs connect to this PC through the office network, and backups are still company files that restore anywhere.', 'کۆمپانیاکە لەسەر ئەم بنکەدراوەیە کار دەکات. کۆمپیوتەرەکانی تر لە ڕێگەی تۆڕی نووسینگەوە پەیوەندی بەم کۆمپیوتەرەوە دەکەن، و باکئەپەکان هێشتا فایلی کۆمپانیان کە لە هەر شوێنێک دەگەڕێندرێنەوە.'],
+  dbBackupBeforeUpdate: ['قبل تثبيت إصدار جديد من قاصة ERP، خذ نسخة احتياطية من قاعدة البيانات هذه على الخادم: قد يغيّر الإصدار الجديد جداولها.', 'Before you install a new version of Qasa ERP, back up this database on the server: the new version may change its tables.', 'پێش دامەزراندنی وەشانێکی نوێی قاسە ERP، لەسەر سێرڤەرەکە باکئەپێکی ئەم بنکەدراوەیە دروست بکە: لەوانەیە وەشانە نوێیەکە خشتەکانی بگۆڕێت.'],
+  // the server left behind at a failed start (PreviousServerNotice); {host} is written by the notice itself, as it is
+  dbPrevious: ['يعمل هذا الحاسوب على ملف الشركة من قبل النقل. قد تكون الدفاتر على الخادم {host} أحدث، وما تُدخله هنا لا يصل إليها.', 'This PC works on the company file from before the move. The books on the server {host} may be newer, and what you enter here does not reach them.', 'ئەم کۆمپیوتەرە لەسەر ئەو فایلەی کۆمپانیا کار دەکات کە هی پێش گواستنەوەیە. لەوانەیە دەفتەرەکانی سەر سێرڤەری {host} نوێتر بن، و ئەوەی لێرە دەینووسیت پێیان ناگات.'],
+  dbPreviousOpen: ['العودة إلى هذا الخادم…', 'Go back to this server…', 'گەڕانەوە بۆ ئەم سێرڤەرە…'],
+  dbForget: ['انسَ هذا الخادم', 'Forget this server', 'ئەم سێرڤەرە لەبیر بکە'],
+  dbForgetQ: ['هل تنسى الخادم {host}؟ يختفي هذا التنبيه، ولا يُمسّ الخادم ولا الدفاتر التي عليه.', 'Forget the server {host}? This notice goes away; the server and the books on it are not touched.', 'سێرڤەری {host} لەبیر بکرێت؟ ئەم ئاگادارییە نامێنێت؛ دەست لە سێرڤەرەکە و دەفتەرەکانی سەری نادرێت.'],
   dbLeave: ['إعادة الشركة إلى ملف على هذا الحاسوب', 'Move the company back to a file on this PC', 'گەڕاندنەوەی کۆمپانیا بۆ فایلێک لەسەر ئەم کۆمپیوتەرە'],
   dbLeaveQ: ['نسخ الشركة من الخادم إلى ملف شركة جديد على هذا الحاسوب والعمل عليه؟ تبقى قاعدة البيانات على الخادم كما هي. يعيد قاصة ERP التشغيل.', 'Copy the company from the server into a new company file on this PC, and work on that? The database on the server stays as it is. Qasa ERP restarts.', 'کۆمپانیا لە سێرڤەرەکەوە کۆپی بکرێت بۆ فایلێکی نوێی کۆمپانیا لەسەر ئەم کۆمپیوتەرە و کار لەسەر ئەو بکرێت؟ بنکەدراوەکەی سەر سێرڤەر وەک خۆی دەمێنێتەوە. قاسە ERP دەستپێدەکاتەوە.'],
   err_database_unreachable: ['لا يجيب خادم قاعدة بيانات على هذا العنوان والمنفذ. تأكد من العنوان، وأن الخادم يقبل الاتصال من هذا الحاسوب.', 'No database server answers at that address and port. Check the address, and that the server accepts connections from this PC.', 'هیچ سێرڤەرێکی بنکەدراوە لەو ناونیشان و پۆرتە وەڵام ناداتەوە. ناونیشانەکە بپشکنە، و دڵنیابە کە سێرڤەرەکە پەیوەندی لەم کۆمپیوتەرەوە وەردەگرێت.'],
@@ -991,12 +1006,15 @@ const BASE = {
   err_database_empty: ['قاعدة البيانات فارغة: لا شركة فيها للعمل عليها.', 'The database is empty: there is no company in it to work on.', 'بنکەدراوەکە بەتاڵە: هیچ کۆمپانیایەکی تێدا نییە بۆ کارکردن.'],
   err_database_copy_failed: ['لم يكتمل النسخ فلم يُنقل شيء. الشركة كما هي على هذا الحاسوب.', 'The copy didn’t complete, so nothing moved. The company is as it was on this PC.', 'کۆپیکردنەکە تەواو نەبوو، بۆیە هیچ نەگوازرایەوە. کۆمپانیاکە وەک خۆی لەسەر ئەم کۆمپیوتەرەیە.'],
   err_already_on_server: ['الشركة على خادم قاعدة بيانات بالفعل.', 'The company is on a database server already.', 'کۆمپانیاکە پێشتر لەسەر سێرڤەری بنکەدراوەیە.'],
+  err_not_on_file: ['الشركة على خادم قاعدة بيانات الآن.', 'The company is on a database server now.', 'کۆمپانیاکە ئێستا لەسەر سێرڤەری بنکەدراوەیە.'],
   err_not_on_server: ['الشركة ليست على خادم قاعدة بيانات.', 'The company isn’t on a database server.', 'کۆمپانیاکە لەسەر سێرڤەری بنکەدراوە نییە.'],
   err_database_not_checked: ['افحص الخادم مرة أخرى.', 'Check the server again.', 'دووبارە سێرڤەرەکە بپشکنە.'],
   err_plan_limit_databaseServer: ['خادم قاعدة البيانات يحتاج {plan} — راجع «الخطة والترخيص».', 'A database server needs {plan}. See Plan & license.', 'سێرڤەری بنکەدراوە پێویستی بە {plan} هەیە — «پلان و مۆڵەت» ببینە.'],
   err_restore_on_server: ['الشركة على خادم قاعدة بيانات، والاسترجاع يعيد ملف شركة: أعد الشركة أولاً إلى ملف على هذا الحاسوب (الإعدادات ← قاعدة بيانات الشركة).', 'The company is on a database server, and a restore puts back a company file: first move the company back to a file on this PC (Settings → Company database).', 'کۆمپانیاکە لەسەر سێرڤەری بنکەدراوەیە و گەڕاندنەوە فایلێکی کۆمپانیا دادەنێتەوە: سەرەتا کۆمپانیاکە بگەڕێنەرەوە بۆ فایلێک لەسەر ئەم کۆمپیوتەرە (ڕێکخستنەکان ← بنکەدراوەی کۆمپانیا).'],
   err_database_updating: ['ما زال الخادم يحدّث دفاتر هذه الشركة، ولم يُفقد شيء. انتظر بضع دقائق، ثم حاول مجدداً.', 'The server is still updating this company’s books; nothing is lost. Wait a few minutes, then try again.', 'سێرڤەرەکە هێشتا دەفتەرەکانی ئەم کۆمپانیایە نوێ دەکاتەوە و هیچ شتێک لەدەست نەچووە. چەند خولەکێک چاوەڕێ بکە، پاشان دووبارە هەوڵ بدەرەوە.'],
   err_database_locked: ['يستخدم برنامج آخر هذه الدفاتر على الخادم (نسخ احتياطي أو تقارير مثلاً)، فلا يمكن تحديثها الآن. أغلقه أو انتظر حتى ينتهي، ثم حاول مجدداً.', 'Another program is using these books on the server (a backup or a report, for example), so they can’t be updated now. Close it or wait until it finishes, then try again.', 'بەرنامەیەکی تر ئەم دەفتەرانە لەسەر سێرڤەرەکە بەکاردەهێنێت (بۆ نموونە باکئەپ یان ڕاپۆرت)، بۆیە ئێستا نوێ ناکرێنەوە. دایبخە یان چاوەڕێ بکە تا تەواو دەبێت، پاشان دووبارە هەوڵ بدەرەوە.'],
+  // (the same words as the Windows app's own window at a failed start, dbWhyForeignKey, without its button's name)
+  err_database_foreign_key: ['تعذّر ربط جدول جديد بجدول قديم على الخادم: يبدو أن جدولاً غُيّر خارج قاصة ERP. ما حفظته ما زال موجوداً. حاول مجدداً؛ إن تكرر ذلك، أرسل ملف السجل (server.log) إلى الدعم.', 'A new table could not be linked to an older one on the server: it seems a table was changed outside Qasa ERP. What you saved is still there. Try again; if it happens again, send the log file (server.log) to support.', 'خشتەیەکی نوێ لەسەر سێرڤەرەکە بە خشتەیەکی کۆنەوە نەبەسترایەوە: وادیارە خشتەیەک لە دەرەوەی قاسە ERP گۆڕدراوە. ئەوەی پاشەکەوتت کردووە هێشتا هەیە. دووبارە هەوڵ بدەرەوە؛ ئەگەر دووبارە بووەوە، فایلی تۆمار (server.log) بنێرە بۆ پشتیوانی.'],
   err_database_update_failed: ['تعذّر تحديث الدفاتر على الخادم لهذا الإصدار. ما حُفظ فيها ما زال موجوداً. حاول مجدداً؛ إن تكرر ذلك، أرسل ملف السجل (server.log) إلى الدعم.', 'The books on the server could not be updated for this version. What was saved in them is still there. Try again; if it happens again, send the log file (server.log) to support.', 'دەفتەرەکان لەسەر سێرڤەرەکە بۆ ئەم وەشانە نوێ نەکرانەوە. ئەوەی تێیاندا پاشەکەوت کراوە هێشتا هەیە. دووبارە هەوڵ بدەرەوە؛ ئەگەر دووبارە بووەوە، فایلی تۆمار (server.log) بنێرە بۆ پشتیوانی.'],
   err_database_unavailable: ['خادم قاعدة البيانات لا يجيب الآن. تأكد من الخادم والشبكة، ثم حاول مجدداً.', 'The database server doesn’t answer right now. Check the server and the network, then try again.', 'سێرڤەری بنکەدراوە ئێستا وەڵام ناداتەوە. سێرڤەر و تۆڕەکە بپشکنە، پاشان دووبارە هەوڵ بدەرەوە.'],
   err_db_host: ['اكتب عنوان الخادم، مثل 192.168.1.30 أو db.example.com.', 'Enter the server’s address, like 192.168.1.30 or db.example.com.', 'ناونیشانی سێرڤەرەکە بنووسە، وەک 192.168.1.30 یان db.example.com.'],
@@ -1010,6 +1028,7 @@ const BASE = {
   a_move_in: ['نُقلت الشركة إلى هنا', 'Company moved in', 'کۆمپانیا گوازرایەوە بۆ ئێرە'],
   a_move_out: ['نُقلت الشركة إلى خادم', 'Company moved to a server', 'کۆمپانیا گوازرایەوە بۆ سێرڤەر'],
   a_move_back: ['أُعيدت الشركة إلى ملف', 'Company moved back to a file', 'کۆمپانیا گەڕێندرایەوە بۆ فایل'],
+  a_forget_server: ['نُسي الخادم السابق', 'Previous server forgotten', 'سێرڤەری پێشوو لەبیر کرا'],
   a_connect: ['بدأ حاسوب العمل هنا', 'A PC started working here', 'کۆمپیوتەرێک لێرە دەستی بە کارکردن کرد'],
   e_database: ['قاعدة البيانات', 'Database', 'بنکەدراوە'],
   // installment sales (Pro)
@@ -1121,8 +1140,9 @@ const BASE = {
 
 /** The industry features keep their texts in files of their own (i18n/), in the same three languages. */
 const D = { ...BASE, ...AUDIT_TEXT, ...REAL_ESTATE_TEXT, ...MOBILE_TEXT, ...PARTS_TEXT, ...ENGINEERING_TEXT,
-  ...PAYROLL_TEXT, ...POS_TEXT, ...QUOTES_TEXT, ...PIPELINE_TEXT, ...MEDIA_TEXT, ...BRIEF_TEXT, ...CLOUD_TEXT, ...RELAY_TEXT, ...ACTIVATION_TEXT, ...FREE_REGISTRATION_TEXT, ...FX_TEXT, ...VERIFY_TEXT, ...GEN_TEXT, ...WEBAPI_TEXT, ...PHONE_TEXT, ...USAGE_TEXT, ...SOLAR_TEXT, ...LEGAL_TEXT, ...BRANCH_TEXT, ...BANK_TEXT, ...WAVE2_TEXT, ...ASSET_TEXT, ...ADJ_TEXT, ...PO_TEXT, ...COMPANY_TEXT, ...SCALE_TEXT, ...LABEL_TEXT, ...PRINTER_TEXT, ...SAFETY_TEXT, ...UI_TEXT, ...UNIT_TEXT, ...BATCH_TEXT, ...STORE_TEXT, ...CATALOG_TEXT, ...PHARMACY_TEXT, ...HARDENING_TEXT, ...OUTBOX_TEXT, ...DAY_CLOSE_TEXT, ...WHATSAPP_TEXT, ...LOYALTY_TEXT, ...SUPPORT_TEXT, ...SETTINGS_SECTION_TEXT, ...LOOK_TEXT, ...INVOICE_SPEED_TEXT, ...ITEMS14_TEXT, ...SALES14_TEXT, ...SHELL14_TEXT, ...PRINT14_TEXT, ...DOC_APPROVAL_TEXT, ...ITEM_QUICK_TEXT, ...LONG_LIST_TEXT, ...COUNT_TEXT, ...AMOUNTS_TEXT, ...POS_USE_TEXT, ...TILL_QUICK_TEXT,
-  ...RECEIPT_PHOTO_TEXT, ...PETROL_TEXT, ...SMR_TEXT, ...TILL_TEXT, ...TILL_UI_TEXT, ...CONSIGNMENT_TEXT, ...OFFER_TEXT, ...BIZ_CHOICE_TEXT, ...GOLD_TEXT, ...WHOLESALE_TEXT, ...MKX_TEXT, ...CLOTHING_TEXT, ...UXF_TEXT, ...PRODUCT_LOOKUP_TEXT, ...ITEM_PICTURES_TEXT, ...ITEM_REMOVE_TEXT, ...TILL_ROLE_TEXT, ...RESTAURANT_TEXT };
+  ...PAYROLL_TEXT, ...POS_TEXT, ...QUOTES_TEXT, ...PIPELINE_TEXT, ...MEDIA_TEXT, ...BRIEF_TEXT, ...CLOUD_TEXT, ...RELAY_TEXT, ...ACTIVATION_TEXT, ...FREE_REGISTRATION_TEXT, ...FX_TEXT, ...VERIFY_TEXT, ...GEN_TEXT, ...WEBAPI_TEXT, ...PHONE_TEXT, ...USAGE_TEXT, ...SOLAR_TEXT, ...LEGAL_TEXT, ...BRANCH_TEXT, ...BANK_TEXT, ...WAVE2_TEXT, ...ASSET_TEXT, ...ADJ_TEXT, ...PO_TEXT, ...COMPANY_TEXT, ...SCALE_TEXT, ...LABEL_TEXT, ...PRINTER_TEXT, ...SAFETY_TEXT, ...UI_TEXT, ...UNIT_TEXT, ...BATCH_TEXT, ...STORE_TEXT, ...CATALOG_TEXT, ...PHARMACY_TEXT, ...HARDENING_TEXT, ...OUTBOX_TEXT, ...DAY_CLOSE_TEXT, ...WHATSAPP_TEXT, ...LOYALTY_TEXT, ...SUPPORT_TEXT, ...SETTINGS_SECTION_TEXT, ...LOOK_TEXT, ...INVOICE_SPEED_TEXT, ...ITEMS14_TEXT, ...SALES14_TEXT, ...SHELL14_TEXT, ...PRINT14_TEXT, ...PRINT_EDITOR_TEXT, ...DOC_APPROVAL_TEXT, ...ITEM_QUICK_TEXT, ...LONG_LIST_TEXT, ...COUNT_TEXT, ...AMOUNTS_TEXT, ...POS_USE_TEXT, ...TILL_QUICK_TEXT,
+  ...RECEIPT_PHOTO_TEXT, ...PETROL_TEXT, ...SMR_TEXT, ...TILL_TEXT, ...TILL_UI_TEXT, ...CONSIGNMENT_TEXT, ...OFFER_TEXT, ...BIZ_CHOICE_TEXT, ...GOLD_TEXT, ...WHOLESALE_TEXT, ...MKX_TEXT, ...CLOTHING_TEXT, ...UXF_TEXT, ...PRODUCT_LOOKUP_TEXT, ...ITEM_PICTURES_TEXT, ...ITEM_REMOVE_TEXT, ...TILL_ROLE_TEXT, ...RESTAURANT_TEXT,
+  ...MEDICINE_WAREHOUSE_TEXT, ...RECALL_TEXT, ...BONUS_TEXT, ...MEDICINE_RULES_TEXT };
 
 export type Key = keyof typeof D;
 

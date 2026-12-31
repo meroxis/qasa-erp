@@ -22,6 +22,7 @@ import { PlanNote } from '../plan-note.tsx';
 
 import { SOLAR_TABS, type SolarTab } from './tabs.ts';
 import { printDocument } from '../industry/printing.ts';
+import { ownSafe } from '../industry/quick-voucher.ts';
 import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 export { isSolarTab, type SolarTab } from './tabs.ts';
 const TABS = SOLAR_TABS;
@@ -671,14 +672,14 @@ function EquipmentModal({ system, onClose, onDone }: { system: SystemView; onClo
   );
 }
 
-function SellModal({ system, onClose, onDone }: { system: SystemView; onClose(): void; onDone(waits: boolean): void }) {
+export function SellModal({ system, onClose, onDone }: { system: SystemView; onClose(): void; onDone(waits: boolean): void }) {
   const i18n = useI18n();
   const { t, lang } = i18n;
-  const { settings } = useData();
+  const { accounts, settings } = useData();
   const j = system.job;
   const [date, setDate] = useState(todayIso());
   const [payment, setPayment] = useState<'cash' | 'credit' | 'installments'>('cash');
-  const [cash, setCash] = useState('1811');
+  const [cash, setCash] = useState(() => ownSafe(accounts, '1811'));
   const [rate, setRate] = useState<number>(settings?.defaultRateX100 ?? 142000);
   const [down, setDown] = useState<number | null>(0);
   const [months, setMonths] = useState(12);
@@ -895,13 +896,14 @@ function PlanModal({ onClose, onDone }: { onClose(): void; onDone(): void }) {
   );
 }
 
-function VisitModal({ plan, onClose, onDone }: { plan?: PlanView; onClose(): void; onDone(): void }) {
+export function VisitModal({ plan, onClose, onDone }: { plan?: PlanView; onClose(): void; onDone(): void }) {
   const { t } = useI18n();
+  const { accounts } = useData();
   const customers = useCustomers();
   const [form, setForm] = useState({
     partyId: plan?.party.id ?? '', date: todayIso(), kind: 'service' as VisitKind, status: 'done' as 'done' | 'scheduled', technician: '', findings: '', workDone: ''
   });
-  const [charge, setCharge] = useState<{ on: boolean; amount: number | null; payment: 'cash' | 'credit'; cash: string }>({ on: !!plan?.price, amount: plan?.price ?? 0, payment: 'cash', cash: '1811' });
+  const [charge, setCharge] = useState<{ on: boolean; amount: number | null; payment: 'cash' | 'credit'; cash: string }>({ on: !!plan?.price, amount: plan?.price ?? 0, payment: 'cash', cash: ownSafe(accounts, '1811') });
   const currency = plan?.currency ?? 'IQD';
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);

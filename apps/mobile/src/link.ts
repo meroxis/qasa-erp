@@ -11,7 +11,7 @@ import {
  * anything).
  *
  * A link that drops (the Wi-Fi went, the office PC slept, the relay restarted) connects again by itself, sooner at
- * first and then less often, and at once when the app comes back to the screen (resume()).
+ * first and then every quarter of a minute, and at once when the app comes back to the screen (resume()).
  */
 
 /** Meroxis' relay; a test build can point elsewhere with EXPO_PUBLIC_QASA_RELAY_URL (inlined by Expo at build time). */
@@ -71,8 +71,11 @@ const REQUEST_TIMEOUT_MS = 20_000;
  * Cloudflare, which closes a connection that has been quiet for 100 s (the phone would then show itself offline).
  */
 const KEEPALIVE_MS = 45_000;
-/** Waits between tries to connect again, each with a fifth either way at random (phones of one office spread out). */
-export const RECONNECT_MS = [1000, 2000, 5000, 10_000, 30_000, 60_000];
+/**
+ * Waits between tries to connect again, each with a fifth either way at random (phones of one office spread out). The
+ * phone isn't told when its network is back, and tries only while the app is on the screen: never long apart.
+ */
+export const RECONNECT_MS = [1000, 2000, 5000, 10_000, 15_000];
 /** Refusals that pass by themselves (the office is busy, or this phone tried too often): tried again later. */
 const PASSING: readonly string[] = ['too_many', 'busy'];
 
@@ -82,9 +85,22 @@ function bytesOf(data: unknown): Uint8Array | null {
   return null;
 }
 
+/** Where the API calls (api.ts) send their requests: the link, one connection of it, or known-office.ts. */
+export type Requests = Pick<OfficeLink, 'request'>;
+
+/** Who answered the handshake: the phone's id in the company the PC has open, and that company's name. */
+export interface AnsweredBy { deviceId: string; company: string }
+
+/** One connection of a link, from its handshake until it drops. */
+export interface Connection extends Requests {
+  readonly live: boolean;
+  readonly by: AnsweredBy;
+}
+
 export class OfficeLink {
   private socket: SocketLike | null = null;
   private session: Session | null = null;
+  private by: AnsweredBy = { deviceId: '', company: '' };
   private nextId = 1;
   private waiting = new Map<number, { resolve(a: Answer): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> }>();
   private connecting: Promise<void> | null = null;
@@ -196,6 +212,7 @@ export class OfficeLink {
             const done = hs.finish(data);
             this.session = done.session;
             this.socket = socket;
+            this.by = { deviceId: done.deviceId, company: done.company };
             settled = true;
             clearTimeout(timer);
             if (this.options.pairing) {
@@ -254,7 +271,7 @@ export class OfficeLink {
   private scheduleReconnect() {
     if (this.closed || this.paused || this.options.reconnect === false || this.retryTimer) return;
     const waits = this.options.reconnectMs ?? RECONNECT_MS;
-    const base = waits[Math.min(this.tries, waits.length - 1)] ?? 60_000;
+    const base = waits[Math.min(this.tries, waits.length - 1)] ?? 15_000;
     this.tries += 1;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
@@ -299,6 +316,24 @@ export class OfficeLink {
   async request<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'count', path?: string, body?: unknown, key?: string): Promise<Answer<T>> {
     await this.connect();
     return (await this.send({ m: method, ...(path ? { p: path } : {}), ...(body !== undefined ? { b: body } : {}), ...(key ? { k: key } : {}) })) as Answer<T>;
+  }
+
+  /**
+   * The connection there is now, and no other: once it has dropped nothing more is sent over it, whatever the link has
+   * connected to since (the PC may have another company open by then).
+   */
+  here(): Connection {
+    const link = this;
+    const { socket, by } = this;
+    const live = () => !!socket && link.socket === socket;
+    return {
+      by,
+      get live() { return live(); },
+      async request<T = unknown>(method: string, path?: string, body?: unknown, key?: string): Promise<Answer<T>> {
+        if (!live()) throw new LinkError('closed');
+        return (await link.send({ m: method, ...(path ? { p: path } : {}), ...(body !== undefined ? { b: body } : {}), ...(key ? { k: key } : {}) })) as Answer<T>;
+      }
+    };
   }
 
   /** The app went to the background: no tries to connect until it is back. */

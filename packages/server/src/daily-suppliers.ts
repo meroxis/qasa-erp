@@ -9,7 +9,7 @@ import { AppError, conflict, invalid, notFound } from './errors.ts';
 import { createInvoice, getInvoice, postInvoice, returnedByLine } from './invoices.ts';
 import { createReturn } from './returns.ts';
 import { getParty } from './parties.ts';
-import { userBranchLists } from './branches.ts';
+import { inWarehousesSql, userBranchLists } from './branches.ts';
 import type { Actor } from './auth.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 
@@ -144,8 +144,10 @@ export function getDailyReceipt(db: Db, id: string): DailyReceiptView {
   };
 }
 
-export function listDailyReceipts(db: Db, partyId: string): DailyReceiptView[] {
-  return (db.prepare('SELECT id FROM daily_receipts WHERE party_id = ? ORDER BY date DESC, created_at DESC LIMIT 60').all(partyId) as { id: string }[]).map((r) => getDailyReceipt(db, r.id));
+/** `warehouses`: a user limited to branches gets the sheets of theirs only. */
+export function listDailyReceipts(db: Db, partyId: string, warehouses?: readonly string[] | null): DailyReceiptView[] {
+  return (db.prepare(`SELECT id FROM daily_receipts WHERE party_id = ?${warehouses ? ` AND ${inWarehousesSql('warehouse_id', warehouses)}` : ''} ORDER BY date DESC, created_at DESC LIMIT 60`)
+    .all(partyId, ...(warehouses ?? [])) as { id: string }[]).map((r) => getDailyReceipt(db, r.id));
 }
 
 /** Today's sheet: the purchase of what came and the returns of what goes back, together or not at all. */
@@ -254,7 +256,7 @@ export const dailySuppliersApi: ApiExtension = {
         handler: async (req) => setDailyItems(db, parse(z.object({ id }), req.params).id,
           parse(z.object({ items: z.array(z.object({ itemId: id, unitCost: z.number().int().min(0).max(1e12).nullable().optional() })).max(100) }), req.body).items, actor(req).name)
       },
-      { method: 'GET', path: '/api/daily-suppliers/:id/receipts', handler: async (req) => listDailyReceipts(db, parse(z.object({ id }), req.params).id) },
+      { method: 'GET', path: '/api/daily-suppliers/:id/receipts', handler: async (req) => listDailyReceipts(db, parse(z.object({ id }), req.params).id, userBranchLists(db, actor(req))?.warehouses) },
       {
         method: 'POST', path: '/api/daily-suppliers/receipts',
         handler: async (req, reply) => {

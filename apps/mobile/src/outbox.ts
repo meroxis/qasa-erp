@@ -28,6 +28,34 @@ export interface OutboxSummary {
   amount?: number | undefined;
   currency?: 'IQD' | 'USD' | undefined;
   lines?: number | undefined;
+  /** 1.3: the items' names in the order of the lines, so a refusal that names a line can name its item */
+  items?: string[] | undefined;
+}
+
+/**
+ * 1.3: whose change it is. A phone removed at one office can be paired with another, or for another person: what waited
+ * goes only to the company it was made for, in the name of who made it.
+ */
+export interface Owner {
+  /** the office PC's key and the company's name: which company it is for an office from before 2.1, which sends no tag */
+  office: string;
+  /** the company's own tag (an office of 2.1 on): the same after its books moved to another PC */
+  company?: string | undefined;
+  /** who the phone acts as: the user's id; '' without sign-in at the office (the owner); null: not known yet */
+  user: string | null;
+  /** the company and the person, to say whose it is */
+  name: string;
+}
+
+/**
+ * Whether a waiting change is for the company and the person the phone is paired for now. Without sign-in at the office,
+ * when it was made or now, there is one person: the owner. While it isn't known who the phone acts as, nothing is.
+ */
+export function belongs(item: Pick<OutboxItem, 'owner'>, now: Owner | null): boolean {
+  const own = item.owner;
+  if (!own || !now || now.user === null) return false;
+  const sameCompany = own.company && now.company ? own.company === now.company : own.office === now.office;
+  return sameCompany && (own.user === now.user || !own.user || !now.user);
 }
 
 export interface OutboxItem {
@@ -40,6 +68,8 @@ export interface OutboxItem {
   summary: OutboxSummary;
   createdAt: string;
   attempts: number;
+  /** 1.3: the company and the person it was made for (one kept by an older app: those the phone was paired for then) */
+  owner?: Owner | undefined;
   /** the office's refusal (its error code): kept and shown, not sent again until the user says so */
   error?: string | undefined;
   /** what the office said with that refusal (its numbers: a line, the days allowed), for the text that explains it */
@@ -194,6 +224,12 @@ export type Sender = (item: OutboxItem, blob: () => Promise<string | null>) => P
 
 export interface ReplayResult { sent: number; refused: number; receipts: OutboxItem[]; expenses: OutboxItem[] }
 
+/**
+ * How long until the waiting list is tried again by itself while the office is connected (it was busy, or its answer
+ * came too late): 3 seconds after the first try, then longer each time, up to a minute.
+ */
+export const retryDelay = (attempts: number): number => Math.min(60_000, 3_000 * 2 ** Math.min(Math.max(attempts - 1, 0), 5));
+
 /** The most items kept (a phone offline for weeks must not fill its storage). */
 export const OUTBOX_MAX = 500;
 
@@ -202,6 +238,10 @@ export class Outbox {
   private key: Uint8Array | null = null;
   private writing: Promise<void> = Promise.resolve();
   private replaying: Promise<ReplayResult> | null = null;
+  /** the company and the person the phone is paired for now (null: none) */
+  private owner: Owner | null = null;
+  /** the tries on their way now, by the change's key: one is never sent twice at the same time */
+  private readonly trying = new Map<string, Promise<Outcome>>();
 
   constructor(private readonly storage: OutboxStorage, private readonly onChange: (items: OutboxItem[]) => void = () => {}) {}
 
@@ -233,6 +273,17 @@ export class Outbox {
     return this.list();
   }
 
+  /**
+   * Who the phone is paired for now: what is made from now on is theirs, and only what is theirs is sent. A change kept
+   * by an app from before 1.3 names nobody: it was made for the company the phone is (or was last) paired with.
+   */
+  async setOwner(owner: Owner | null, last: Owner | null = owner): Promise<void> {
+    this.owner = owner;
+    if (!last || this.items.every((i) => i.owner)) return;
+    this.items = this.items.map((i) => (i.owner ? i : { ...i, owner: { ...last } }));
+    await this.save();
+  }
+
   /** The photo kept for an item (null: none, or it can't be read any more). */
   async blobOf(item: Pick<OutboxItem, 'id' | 'blob'>): Promise<string | null> {
     if (!item.blob || !this.storage.readBlob) return null;
@@ -240,9 +291,9 @@ export class Outbox {
     return sealed ? openBlob(item.id, sealed, await this.ensureKey()) : null;
   }
 
-  /** Items with a photo kept beside them now. */
+  /** Items with a photo kept beside them now (those of whoever the phone is paired for). */
   photos(): number {
-    return this.items.filter((i) => i.blob).length;
+    return this.items.filter((i) => i.blob && belongs(i, this.owner)).length;
   }
 
   private async dropBlob(item: OutboxItem | undefined): Promise<void> {
@@ -253,9 +304,9 @@ export class Outbox {
     return this.items.map((i) => ({ ...i }));
   }
 
-  /** Waiting to be sent (refused ones and sent receipts' results aside). */
+  /** Waiting to be sent (refused ones, sent receipts' results and another office's or person's aside). */
   waiting(): number {
-    return this.items.filter(isPending).length;
+    return this.items.filter((i) => isPending(i) && belongs(i, this.owner)).length;
   }
 
   private save(): Promise<void> {
@@ -267,11 +318,12 @@ export class Outbox {
 
   /**
    * A new change, written to storage before anything is sent. `blob` (1.1): a photo kept beside it (base64), written
-   * first and encrypted on its own; at most PHOTOS_MAX such items wait at once.
+   * first and encrypted on its own; at most PHOTOS_MAX such items wait at once. `owner`: whose it is, as the screen that
+   * made it knew them; the phone may have been removed or answer for another company since.
    */
-  async add(kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string, blob?: string): Promise<OutboxItem> {
+  async add(kind: OutboxKind, body: unknown, summary: OutboxSummary, target?: string, blob?: string, owner: Owner | null = this.owner): Promise<OutboxItem> {
     if (this.items.length >= OUTBOX_MAX) throw new Error('outbox_full');
-    const item: OutboxItem = { id: uuidV4(), kind, body, summary, createdAt: new Date().toISOString(), attempts: 0, ...(target ? { target } : {}) };
+    const item: OutboxItem = { id: uuidV4(), kind, body, summary, createdAt: new Date().toISOString(), attempts: 0, ...(target ? { target } : {}), ...(owner ? { owner: { ...owner } } : {}) };
     if (blob !== undefined) {
       if (!this.storage.writeBlob || !this.storage.readBlob || !this.storage.removeBlob) throw new Error('outbox_blobs_unsupported');
       if (this.photos() >= PHOTOS_MAX) throw new Error('outbox_photos_full');
@@ -297,9 +349,23 @@ export class Outbox {
     await this.dropBlob(item);
   }
 
-  /** A refused change, to be sent again (after the problem was fixed at the office). */
-  async retry(id: string): Promise<void> {
-    this.items = this.items.map((i) => (i.id === id ? { ...i, error: undefined, errorDetail: undefined } : i));
+  /** Several at once: those shown when the person said to delete them, whatever has changed since. */
+  async removeAll(ids: readonly string[]): Promise<void> {
+    const gone = this.items.filter((i) => ids.includes(i.id));
+    this.items = this.items.filter((i) => !ids.includes(i.id));
+    await this.save();
+    for (const item of gone) await this.dropBlob(item);
+  }
+
+  /** A refused change, to be sent again (after the problem was fixed at the office). `body`: written anew for it. */
+  async retry(id: string, body?: unknown): Promise<void> {
+    this.items = this.items.map((i) => (i.id === id ? { ...i, error: undefined, errorDetail: undefined, ...(body !== undefined ? { body } : {}) } : i));
+    await this.save();
+  }
+
+  /** What a change was missing (the safe, the rate), known now: kept before it is sent, so every try sends the same. */
+  async fill(id: string, body: unknown): Promise<void> {
+    this.items = this.items.map((i) => (i.id === id ? { ...i, body } : i));
     await this.save();
   }
 
@@ -308,7 +374,14 @@ export class Outbox {
    * listed with what the office made of it, posted or waiting for approval; one sent from its own screen is told there.
    * A photo kept with the item goes once the office has the item.
    */
-  private async tryOne(item: OutboxItem, send: Sender, keepResult = false): Promise<Outcome> {
+  private tryOne(item: OutboxItem, send: Sender, keepResult = false): Promise<Outcome> {
+    const underWay = this.trying.get(item.id);
+    if (underWay) return underWay;
+    const work = this.tryNow(item, send, keepResult).finally(() => this.trying.delete(item.id));
+    this.trying.set(item.id, work);
+    return work;
+  }
+  private async tryNow(item: OutboxItem, send: Sender, keepResult: boolean): Promise<Outcome> {
     let outcome: Outcome;
     let answer: unknown;
     try {
@@ -335,11 +408,11 @@ export class Outbox {
     return outcome;
   }
 
-  /** One change now (just made on a screen), with its key: what became of it. */
+  /** One change now (just made on a screen), with its key: what became of it. Someone else's by now: it waits. */
   async sendOne(id: string, send: Sender): Promise<Outcome> {
     const item = this.items.find((i) => i.id === id);
     if (!item) return 'sent';
-    return this.tryOne(item, send);
+    return belongs(item, this.owner) ? this.tryOne(item, send) : 'wait';
   }
 
   /**
@@ -354,7 +427,10 @@ export class Outbox {
         let refused = 0;
         const receipts: OutboxItem[] = [];
         const expenses: OutboxItem[] = [];
-        for (const item of this.items.filter(isPending)) {
+        for (const { id } of this.items.filter((i) => isPending(i) && belongs(i, this.owner))) {
+          // (removed, sent from its own screen, or the phone was paired for someone else meanwhile)
+          const item = this.items.find((i) => i.id === id);
+          if (!item || !isPending(item) || !belongs(item, this.owner)) continue;
           const outcome = await this.tryOne(item, send, true);
           if (outcome === 'wait') break;
           if (outcome === 'sent') {
@@ -371,6 +447,7 @@ export class Outbox {
 
   /** Unpairing: the outbox, its file, its photos and its key are gone. */
   async wipe(): Promise<void> {
+    this.owner = null;
     this.items = [];
     this.key = null;
     await this.writing.catch(() => {});

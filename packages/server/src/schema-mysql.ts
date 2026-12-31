@@ -93,6 +93,8 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
       active INT NOT NULL DEFAULT 1,
       created_at ${WHEN} NOT NULL,
       lang VARCHAR(2) CHECK (lang IS NULL OR lang IN ('ar', 'en', 'ku')),
+      licence_no TEXT,
+      licence_expiry ${WHEN},
       FOREIGN KEY (account_code) REFERENCES accounts(code)
     )`
   },
@@ -191,6 +193,9 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
       number ${BATCH} NOT NULL,
       expiry ${WHEN},
       created_at ${WHEN} NOT NULL,
+      held_at ${WHEN},
+      held_by TEXT,
+      hold_reason TEXT,
       UNIQUE KEY item_batches_number_expiry (item_id, number, expiry),
       INDEX item_batches_expiry (expiry),
       FOREIGN KEY (item_id) REFERENCES items(id)
@@ -224,6 +229,7 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
       INDEX entries_date (date),
       INDEX entries_status_date (status, date),
       INDEX entries_status (status),
+      INDEX entries_status_approved (status, approved_at),
       FOREIGN KEY (cash_account) REFERENCES accounts(code),
       FOREIGN KEY (reverses_id) REFERENCES entries(id),
       FOREIGN KEY (reversed_by_id) REFERENCES entries(id),
@@ -1640,6 +1646,8 @@ export const MYSQL_TABLES: readonly MysqlObject[] = [
       notes TEXT,
       recorded_by TEXT NOT NULL,
       recorded_at ${WHEN} NOT NULL,
+      rx_seen INT NOT NULL DEFAULT 0 CHECK (rx_seen IN (0, 1)),
+      party_licence TEXT,
       PRIMARY KEY (invoice_id, line_no),
       FOREIGN KEY (invoice_id) REFERENCES invoices(id)
     )`
@@ -3228,6 +3236,22 @@ export const V22_MYSQL_STEPS: readonly MysqlStep[] = [
 /** Version 23 (2.1): an item whose stock changed between two shelves of a count waits to be counted again. Its tables come from MYSQL_TABLES, since 23. */
 export const V23_MYSQL_STEPS: readonly MysqlStep[] = [
   mysqlAddColumn('stock_count_lines', 'recount', 'INT NOT NULL DEFAULT 0 CHECK (recount IN (0, 1))')
+];
+
+/**
+ * Version 24 (2.1): a batch on hold, a customer's licence, the controlled register's tick and buyer licence, and the
+ * index a till shift's totals are read through. The other three indexes a company file gets are there already on a
+ * server: each of their columns is a foreign key.
+ */
+export const V24_MYSQL_STEPS: readonly MysqlStep[] = [
+  mysqlAddColumn('item_batches', 'held_at', WHEN),
+  mysqlAddColumn('item_batches', 'held_by', 'TEXT'),
+  mysqlAddColumn('item_batches', 'hold_reason', 'TEXT'),
+  mysqlAddColumn('parties', 'licence_no', 'TEXT'),
+  mysqlAddColumn('parties', 'licence_expiry', WHEN),
+  mysqlAddColumn('pharma_controlled_log', 'rx_seen', 'INT NOT NULL DEFAULT 0 CHECK (rx_seen IN (0, 1))'),
+  mysqlAddColumn('pharma_controlled_log', 'party_licence', 'TEXT'),
+  mysqlAddIndex('entries', 'entries_status_approved', ['status', 'approved_at'])
 ];
 
 /** The statements of `steps` not done yet, in order. */

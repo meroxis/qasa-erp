@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { openDatabase, type Db } from './db.ts';
 import { buildApp } from './app.ts';
-import { batchBalance, batchReport, updateBatch } from './batches.ts';
+import { resetLoginThrottle } from './auth.ts';
+import { allocateOut, batchBalance, batchReport, updateBatch } from './batches.ts';
 import { dailyBrief } from './brief.ts';
 
 let db: Db;
@@ -95,12 +96,17 @@ describe('batches and expiry dates', () => {
     expect(sale.statusCode, sale.body).toBe(200);
     expect(await byNumber()).toEqual({ 'B-2706': 25_000 });
     invariant();
+    // the invoice says which batches the line took, and still does after it is cancelled
+    const [a1, b1] = ['A-2701', 'B-2706'].map((number) => expect.objectContaining({ number, expiry: expect.stringMatching(/^2027-/) }));
+    expect(sale.json().lines[0].batches).toEqual([a1, b1]);
+    expect(sale.json().lines[0].batches.map((x: { qtyMilli: number }) => x.qtyMilli)).toEqual([20_000, 5_000]);
     const b = (await batches()).find((x) => x.batch === 'B-2706')!;
     const pinned = await postNew(invoice('sale', '2026-10-05', [{ itemId: medId, qtyMilli: 2_000, unitPrice: 250, batchId: b.batchId }]));
     expect(pinned.statusCode, pinned.body).toBe(200);
     expect(pinned.json().lines[0].batchId).toBe(b.batchId);
     expect(await byNumber()).toEqual({ 'B-2706': 23_000 });
     expect((await call('POST', `/api/invoices/${sale.json().id}/cancel`, { date: '2026-10-06' })).statusCode).toBe(200);
+    expect((await call('GET', `/api/invoices/${sale.json().id}`)).json().lines[0].batches).toHaveLength(2);
     expect(await byNumber()).toEqual({ 'A-2701': 20_000, 'B-2706': 28_000 });
     invariant();
   });
@@ -362,12 +368,333 @@ describe('batches and expiry dates', () => {
   });
 
   it('writes its SQL so that it means the same on a MariaDB/MySQL server', () => {
-    const source = readFileSync(join(import.meta.dirname, 'batches.ts'), 'utf8');
+    const source = ['batches.ts', 'batch-recall.ts'].map((f) => readFileSync(join(import.meta.dirname, f), 'utf8')).join('\n');
     const statements = [...source.matchAll(/\.(?:prepare|exec)\(\s*(['"`])([\s\S]*?)\1/g)].map((m) => m[2]!);
     expect(statements.length).toBeGreaterThan(10);
     for (const sql of statements) {
       expect(sql).not.toMatch(/ON\s+CONFLICT/i);
       expect(sql).not.toMatch(/\b(MAX|MIN)\s*\([^()]*,[^()]*\)/i);
     }
+  });
+});
+
+// 2.1: a batch on hold is kept from being sold, wherever it is, until someone else releases it
+describe('a batch on hold', () => {
+  const idOf = async (number: string) => ((await call('GET', '/api/batches/report?state=all')).json().rows as { batch: string; batchId: string }[]).find((b) => b.batch === number)!.batchId;
+  const hold = (batchId: string, reason = 'Letter from the supplier') => ok('POST', `/api/batches/${batchId}/hold`, { reason });
+  const sell = (qtyMilli: number, extra: object = {}, post: object = {}) => postNew(invoice('sale', '2026-10-05', [{ itemId: medId, qtyMilli, unitPrice: 250, ...extra }]), post);
+  const move = async (warehouseId: string, toWarehouseId: string, qtyMilli: number, batchId?: string, date = '2026-10-03') => {
+    const doc = await ok('POST', '/api/stock-docs', { kind: 'transfer', date, warehouseId, toWarehouseId, lines: [{ itemId: medId, qtyMilli, ...(batchId ? { batchId } : {}) }] });
+    return call('POST', `/api/stock-docs/${doc.id}/post`);
+  };
+  const adjust = async (reason: string, qtyMilli: number, batchId?: string) => {
+    const doc = await ok('POST', '/api/adjustments', { date: '2026-10-08', warehouseId: mainId, reason, ...(reason === 'job' ? { jobId: 'job-1' } : {}), lines: [{ itemId: medId, qtyMilli, ...(batchId ? { batchId } : {}) }] });
+    return call('POST', `/api/adjustments/${doc.id}/post`);
+  };
+  /** The other warehouse becomes a rep's van, loaded from the main one. */
+  const makeVan = async () => {
+    await ok('POST', '/api/accounts', { parentCode: '181', code: '1812', name: { ar: 'Raz', en: 'Raz', ku: 'Raz' } });
+    const user = await ok('POST', '/api/users', { username: 'raz', name: 'Raz', password: 'raz-pass-123', roles: ['sales'] });
+    await ok('POST', '/api/wholesale/reps', { userId: user.id, name: 'Raz', warehouseId: otherId, loadWarehouseId: mainId, cashAccount: '1812' });
+  };
+
+  it('says so in the lists, with who, when and why; twice is refused, and it needs a reason', async () => {
+    await buyTwo();
+    const a = await idOf('A-2701');
+    for (const body of [{}, { reason: '' }, { reason: ' \u202e\n ' }, { reason: 'x'.repeat(301) }, { reason: 'ok', held: true }]) expect((await call('POST', `/api/batches/${a}/hold`, body)).statusCode, JSON.stringify(body)).toBe(400);
+    expect((await call('POST', `/api/batches/${a}/hold`, { reason: '   ' })).json().details).toEqual([{ code: 'reason_required', field: 'reason' }]);
+    expect((await call('POST', '/api/batches/none/hold', { reason: 'x' })).json()).toMatchObject({ error: 'not_found', details: { what: 'batch' } });
+    const held = await hold(a, '  Letter \n from   the supplier ');
+    expect(held).toEqual({ id: a, itemId: medId, number: 'A-2701', expiry: '2027-01-31', held: true, heldAt: '2027-03-01T09:00:00.000Z', heldBy: 'Mer', holdReason: 'Letter from the supplier' });
+    expect((await call('POST', `/api/batches/${a}/hold`, { reason: 'again' })).json().error).toBe('batch_already_held');
+    const rows = (await call('GET', `/api/batches?itemId=${medId}`)).json() as { batch: string; held: boolean; heldBy: string | null; holdReason: string | null; heldAt: string | null }[];
+    expect(rows.map((r) => [r.batch, r.held, r.heldAt, r.heldBy, r.holdReason])).toEqual([
+      ['A-2701', true, '2027-03-01T09:00:00.000Z', 'Mer', 'Letter from the supplier'], ['B-2706', false, null, null, null]
+    ]);
+    // its number and date stay as they were when it was stopped
+    expect((await call('PUT', `/api/batches/${a}`, { number: 'Z' })).json().error).toBe('batch_on_hold');
+    // it moved no stock and wrote no entry
+    expect(await byNumber()).toEqual({ 'A-2701': 20_000, 'B-2706': 30_000 });
+    invariant();
+    const log = db.prepare("SELECT user, entity, entity_id, details FROM audit_log WHERE action = 'hold'").all() as { user: string; entity: string; entity_id: string; details: string }[];
+    expect(log.map((r) => [r.user, r.entity, r.entity_id, JSON.parse(r.details).reason])).toEqual([['Mer', 'batch', a, 'Letter from the supplier']]);
+  });
+
+  it('is left alone by a sale while other stock is enough, and refused when it is what is missing', async () => {
+    await buyTwo();
+    const [a, b] = [await idOf('A-2701'), await idOf('B-2706')];
+    await hold(a);
+    // A expires first and would go first: B is taken instead
+    expect((await sell(10_000)).statusCode).toBe(200);
+    expect(await byNumber()).toEqual({ 'A-2701': 20_000, 'B-2706': 20_000 });
+    // short without it: what is free, and which batch is on hold
+    const short = await sell(25_000);
+    expect(short.statusCode).toBe(400);
+    expect(short.json()).toMatchObject({ error: 'validation', details: [{ code: 'batch_held', line: 1, itemId: medId, available: 20_000, batch: 'A-2701', item: { en: 'Paracetamol 500' } }] });
+    // two lines of one sale: the second finds what the first left
+    const two = await postNew(invoice('sale', '2026-10-05', [{ itemId: medId, qtyMilli: 15_000, unitPrice: 250 }, { itemId: medId, qtyMilli: 10_000, unitPrice: 250 }]));
+    expect(two.json().details).toMatchObject([{ code: 'batch_held', line: 2, available: 5_000 }]);
+    // picked by hand: refused whatever the quantity; the other one as asked
+    expect((await sell(1_000, { batchId: a })).json().details).toMatchObject([{ code: 'batch_held', line: 1, available: 20_000, batch: 'A-2701' }]);
+    expect((await sell(1_000, { batchId: b })).statusCode).toBe(200);
+    // more than there is with it too is short of stock, as ever
+    expect((await sell(90_000)).json().details).toMatchObject([{ code: 'stock_insufficient' }]);
+    expect(await byNumber()).toEqual({ 'A-2701': 20_000, 'B-2706': 19_000 });
+    invariant();
+  });
+
+  it('beside expired stock: the held batch is never offered for a yes, the expired one still is', async () => {
+    await buyTwo();
+    await ok('PUT', '/api/batches/settings', { expiredSales: 'warn' });
+    const [a, b] = [await idOf('A-2701'), await idOf('B-2706')];
+    const on = (qtyMilli: number, extra: { pinned?: string; allowExpired?: boolean } = {}) =>
+      allocateOut(db, { itemId: medId, warehouseId: mainId, qtyMilli, date: '2027-02-15', line: 1, purpose: 'sale', ...extra });
+    // an expired batch on hold: held is what is said, not a question that yes would answer
+    await hold(a);
+    expect(on(5_000, { pinned: a })).toMatchObject({ code: 'batch_held', batch: 'A-2701', available: 30_000 });
+    expect(on(35_000)).toMatchObject({ code: 'batch_held', available: 30_000, batch: 'A-2701' });
+    expect(on(35_000, { allowExpired: true })).toMatchObject({ code: 'batch_held' });
+    db.prepare('UPDATE item_batches SET held_at = NULL').run();
+    // the good batch on hold, the expired one free: enough expired stock is asked about first; short even so, it is the hold
+    await hold(b);
+    expect(on(15_000)).toMatchObject({ code: 'batch_expired', batch: 'A-2701', available: 0 });
+    expect(on(15_000, { allowExpired: true })).toEqual({ picks: [{ batchId: a, qtyMilli: 15_000 }], usedExpired: true, usedHeld: false });
+    expect(on(25_000)).toMatchObject({ code: 'batch_held', batch: 'B-2706' });
+    // where expired stock is never sold, the hold is what stands in the way
+    await ok('PUT', '/api/batches/settings', { expiredSales: 'block' });
+    expect(on(15_000)).toMatchObject({ code: 'batch_held', batch: 'B-2706', available: 0 });
+    expect(on(45_000)).toMatchObject({ code: 'batch_held', batch: 'B-2706', available: 0 });
+  });
+
+  it('is taken after the free batches by what is no sale, and the answer says it was', async () => {
+    await buyTwo();
+    const [a, b] = [await idOf('A-2701'), await idOf('B-2706')];
+    await hold(a);
+    const out = (qtyMilli: number, extra: object = {}) => allocateOut(db, { itemId: medId, warehouseId: mainId, qtyMilli, date: '2026-10-05', line: 1, purpose: 'other', ...extra });
+    expect(out(30_000)).toEqual({ picks: [{ batchId: b, qtyMilli: 30_000 }], usedExpired: false, usedHeld: false });
+    expect(out(40_000)).toEqual({ picks: [{ batchId: b, qtyMilli: 30_000 }, { batchId: a, qtyMilli: 10_000 }], usedExpired: false, usedHeld: true });
+    expect(out(5_000, { pinned: a })).toEqual({ picks: [{ batchId: a, qtyMilli: 5_000 }], usedExpired: false, usedHeld: true });
+    expect(out(60_000)).toMatchObject({ code: 'batch_insufficient', available: 50_000 });
+    // a sale a supervisor let through takes it last too; an expired one still asks
+    expect(out(40_000, { purpose: 'sale', held: 'last' })).toMatchObject({ picks: [{ batchId: b, qtyMilli: 30_000 }, { batchId: a, qtyMilli: 10_000 }], usedHeld: true });
+    expect(out(40_000, { purpose: 'sale', held: 'last', date: '2027-02-15' })).toMatchObject({ code: 'batch_expired', batch: 'A-2701', available: 30_000 });
+    // and nothing but a sale is told to leave it: refused in the same words
+    expect(out(40_000, { held: 'refuse' })).toMatchObject({ code: 'batch_held', available: 30_000 });
+  });
+
+  it('can be written off, but not used on a job or by the company', async () => {
+    await buyTwo();
+    const a = await idOf('A-2701');
+    await hold(a);
+    db.prepare(`INSERT INTO jobs (id, number, date, party_id, title, category, currency, status, created_by, created_at, updated_at)
+                VALUES ('job-1', 'JOB-1', '2026-10-01', ?, 'First aid boxes', 'general', 'IQD', 'approved', 'Mer', '2026-10-01', '2026-10-01')`).run(customerId);
+    for (const reason of ['internal_use', 'job']) {
+      const pinned = await adjust(reason, -1_000, a);
+      expect(pinned.json().details, reason).toMatchObject([{ code: 'batch_held', line: 1, batch: 'A-2701' }]);
+      expect((await adjust(reason, -35_000)).json().details, reason).toMatchObject([{ code: 'batch_held', available: 30_000 }]);
+    }
+    expect((await adjust('internal_use', -1_000)).statusCode).toBe(200);
+    expect(await byNumber()).toEqual({ 'A-2701': 20_000, 'B-2706': 29_000 });
+    for (const reason of ['damaged', 'expired', 'lost', 'other']) expect((await adjust(reason, -1_000, a)).statusCode, reason).toBe(200);
+    expect(await byNumber()).toEqual({ 'A-2701': 16_000, 'B-2706': 29_000 });
+    invariant();
+  });
+
+  it('takes back what a customer returns of a sale out of two batches, before the free batch does; the return may name the batch', async () => {
+    await buyTwo();
+    const [a, b] = [await idOf('A-2701'), await idOf('B-2706')];
+    const sale = (await sell(25_000)).json(); // 20 out of A, all there is of it, then 5 out of B
+    const back = (lines: object[], id = sale.id) => call('POST', `/api/invoices/${id}/returns`, { date: '2026-10-07', payment: 'credit', lines });
+    // nothing on hold: the last taken first, as ever
+    expect((await back([{ lineNo: 1, qtyMilli: 1_000 }])).statusCode).toBeLessThan(300);
+    expect(await byNumber()).toEqual({ 'B-2706': 26_000 });
+    await hold(a);
+    // called back: what comes home is on hold, not free stock of the other batch
+    expect((await back([{ lineNo: 1, qtyMilli: 6_000 }])).statusCode).toBeLessThan(300);
+    expect(await byNumber()).toEqual({ 'A-2701': 6_000, 'B-2706': 26_000 });
+    // the box in hand says which one it is
+    expect((await back([{ lineNo: 1, qtyMilli: 3_000, batchId: b }])).statusCode).toBeLessThan(300);
+    expect(await byNumber()).toEqual({ 'A-2701': 6_000, 'B-2706': 29_000 });
+    const line = (await call('GET', `/api/invoices/${sale.id}`)).json().lines[0];
+    expect(line.batches).toEqual([
+      { id: a, number: 'A-2701', expiry: expect.any(String), qtyMilli: 20_000, backMilli: 6_000, held: true },
+      { id: b, number: 'B-2706', expiry: expect.any(String), qtyMilli: 5_000, backMilli: 4_000, held: false }
+    ]);
+    // no more of a batch than the sale took of it, and only one it took
+    const over = await back([{ lineNo: 1, qtyMilli: 2_000, batchId: b }]);
+    expect(over.statusCode).toBe(400);
+    expect(over.json().details).toMatchObject([{ code: 'batch_insufficient', line: 1, available: 1_000 }]);
+    expect((await back([{ lineNo: 1, qtyMilli: 1_000, batchId: 'other' }])).json().details).toMatchObject([{ code: 'batch_invalid', line: 1 }]);
+    expect(await byNumber()).toEqual({ 'A-2701': 6_000, 'B-2706': 29_000 });
+    invariant();
+  });
+
+  it('goes back to the supplier, comes back from a customer, and is joined by more of the same number, still on hold', async () => {
+    const purchase = await buyTwo();
+    const sale = (await sell(5_000)).json(); // out of A, before the hold
+    const a = await idOf('A-2701');
+    await hold(a);
+    await ok('POST', `/api/invoices/${purchase.id}/returns`, { date: '2026-10-07', payment: 'credit', lines: [{ lineNo: 2, qtyMilli: 4_000 }] });
+    expect(await byNumber()).toEqual({ 'A-2701': 11_000, 'B-2706': 30_000 });
+    await ok('POST', `/api/invoices/${sale.id}/returns`, { date: '2026-10-07', payment: 'credit', lines: [{ lineNo: 1, qtyMilli: 2_000 }] });
+    expect(await byNumber()).toEqual({ 'A-2701': 13_000, 'B-2706': 30_000 });
+    expect((await postNew(invoice('purchase', '2026-10-08', [{ itemId: medId, qtyMilli: 6_000, unitPrice: 200, batchNo: 'A-2701', expiry: '2027-01-31' }]))).statusCode).toBe(200);
+    expect(await byNumber()).toEqual({ 'A-2701': 19_000, 'B-2706': 30_000 });
+    expect((await batches()).find((x) => x.batchId === a)).toMatchObject({ held: true, qtyMilli: 19_000 });
+    expect((await sell(31_000)).json().details).toMatchObject([{ code: 'batch_held', available: 30_000 }]);
+    invariant();
+  });
+
+  it('moves to a warehouse kept for such goods and stays on hold there, never into a rep\'s van; it always comes back out of one', async () => {
+    await buyTwo();
+    const a = await idOf('A-2701');
+    await hold(a);
+    expect((await move(mainId, otherId, 20_000, a)).statusCode).toBe(200);
+    expect(await byNumber(otherId)).toEqual({ 'A-2701': 20_000 });
+    const elsewhere = await postNew({ ...invoice('sale', '2026-10-05', [{ itemId: medId, qtyMilli: 1_000, unitPrice: 250 }]), warehouseId: otherId });
+    expect(elsewhere.json().details).toMatchObject([{ code: 'batch_held', available: 0, batch: 'A-2701' }]);
+    // that warehouse becomes a van: unloading still brings the batch back
+    await makeVan();
+    expect((await move(otherId, mainId, 20_000)).statusCode).toBe(200);
+    expect(await byNumber()).toEqual({ 'A-2701': 20_000, 'B-2706': 30_000 });
+    // loading it is refused, by hand or by itself; the free batch is loaded
+    expect((await move(mainId, otherId, 1_000, a)).json().details).toMatchObject([{ code: 'batch_held', line: 1, batch: 'A-2701', available: 30_000 }]);
+    expect((await move(mainId, otherId, 35_000)).json().details).toMatchObject([{ code: 'batch_held', available: 30_000 }]);
+    expect((await move(mainId, otherId, 12_000)).statusCode).toBe(200);
+    expect(await byNumber(otherId)).toEqual({ 'B-2706': 12_000 });
+    invariant();
+  });
+
+  it('keeps the item keeping batches: without them a sale would not ask', async () => {
+    await buyTwo();
+    const item = (await call('GET', `/api/items/${medId}`)).json();
+    const save = (extra: object) => call('PUT', `/api/items/${medId}`, { code: item.code, name: item.name, unit: item.unit, salePrice: 250, saleCurrency: 'IQD', ...extra });
+    const a = await idOf('A-2701');
+    await hold(a);
+    const off = await save({ trackBatches: false, trackExpiry: false });
+    expect(off.statusCode).toBe(409);
+    expect(off.json().error).toBe('batch_on_hold');
+    expect((await call('GET', `/api/items/${medId}`)).json().trackBatches).toBe(true);
+    // the rest of the item can still be changed, and the expiry dates left out while the batches stay
+    expect((await save({ salePrice: 300, trackBatches: true, trackExpiry: false })).statusCode).toBe(200);
+    await ok('POST', `/api/batches/${a}/release`, { reason: 'Checked' });
+    expect((await save({ trackBatches: false, trackExpiry: false })).statusCode).toBe(200);
+  });
+
+  it('is released by an approver who did not place it, with a reason, and then sells again', async () => {
+    resetLoginThrottle();
+    await buyTwo();
+    const [a, b] = [await idOf('A-2701'), await idOf('B-2706')];
+    // before anyone signs in the app can't tell people apart: whoever is at this PC releases it
+    await hold(b);
+    expect((await call('POST', `/api/batches/${b}/release`, {})).statusCode).toBe(400);
+    expect(await ok('POST', `/api/batches/${b}/release`, { reason: 'Checked' })).toEqual({ id: b, itemId: medId, number: 'B-2706', expiry: '2027-06-30', held: false, heldAt: null, heldBy: null, holdReason: null });
+    expect((await call('POST', `/api/batches/${b}/release`, { reason: 'x' })).json().error).toBe('batch_not_held');
+
+    const first = (await call('GET', '/api/users')).json()[0] as { id: string; username: string };
+    await ok('POST', `/api/users/${first.id}/password`, { password: 'admin-pass-123' });
+    for (const [username, roles] of [['mer', ['storekeeper', 'approver']], ['las', ['storekeeper']], ['raz', ['approver']]] as const) {
+      await ok('POST', '/api/users', { username, name: username[0]!.toUpperCase() + username.slice(1), password: `${username}-pass-123`, roles });
+    }
+    await ok('PUT', '/api/auth/signin', { on: true });
+    const signIn = async (username: string) => {
+      const r = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username, password: `${username}-pass-123` }, headers: { 'x-qasa-client': '1' } });
+      return { cookie: String(r.headers['set-cookie']).split(';')[0]!, 'x-qasa-client': '1' };
+    };
+    const [mer, las, raz] = [await signIn('mer'), await signIn('las'), await signIn('raz')];
+    const as = (who: Record<string, string>, what: string, reason = 'Checked') => app.inject({ method: 'POST', url: `/api/batches/${a}/${what}`, headers: who, payload: { reason } });
+    // the stock team holds, and only an approver releases
+    expect((await as(raz, 'hold')).statusCode).toBe(403);
+    expect((await as(las, 'hold', 'Broken seals')).json()).toMatchObject({ held: true, heldBy: 'Las', holdReason: 'Broken seals' });
+    expect((await as(las, 'release')).statusCode).toBe(403);
+    expect((await as(raz, 'release', 'The supplier says it is fine')).json()).toMatchObject({ held: false });
+    const log = JSON.parse((db.prepare("SELECT details FROM audit_log WHERE action = 'release' AND entity = 'batch' AND entity_id = ?").get(a) as { details: string }).details);
+    expect(log).toMatchObject({ number: 'A-2701', reason: 'The supplier says it is fine', held: { by: 'Las', reason: 'Broken seals', at: '2027-03-01T09:00:00.000Z' } });
+    // someone with both permissions does not release what they put on hold themselves
+    expect((await as(mer, 'hold')).statusCode).toBe(200);
+    const own = await as(mer, 'release');
+    expect([own.statusCode, own.json().error]).toEqual([409, 'batch_same_person']);
+    expect((await as(raz, 'release')).statusCode).toBe(200);
+    expect(await byNumberAs(raz)).toEqual({ 'A-2701': 20_000, 'B-2706': 30_000 });
+    // with nobody else left who could (the admin too may approve), the one who held it releases it: it is not stuck for good
+    expect((await as(mer, 'hold')).statusCode).toBe(200);
+    db.prepare("UPDATE users SET active = 0 WHERE username = 'raz'").run();
+    expect((await as(mer, 'release')).json()).toMatchObject({ error: 'batch_same_person' });
+    db.prepare('UPDATE users SET active = 0 WHERE id = ?').run(first.id);
+    expect((await as(mer, 'release', 'Only me here')).json()).toMatchObject({ held: false });
+  });
+  const byNumberAs = async (who: Record<string, string>) => {
+    const r = await app.inject({ method: 'GET', url: `/api/batches?itemId=${medId}&warehouseId=${mainId}`, headers: who });
+    return Object.fromEntries((r.json() as { batch: string; qtyMilli: number }[]).map((b) => [b.batch, b.qtyMilli]));
+  };
+
+  it('is placed from the pages for medicines and wholesale only; a company without them still sees it, is stopped by it, and releases it', async () => {
+    await buyTwo();
+    const a = await idOf('A-2701');
+    await hold(a);
+    // the free month is over
+    vi.setSystemTime(new Date('2027-06-01T09:00:00Z'));
+    expect((await call('GET', '/api/plan')).json().features).not.toContain('pharmacy');
+    const b = await idOf('B-2706');
+    expect((await call('POST', `/api/batches/${b}/hold`, { reason: 'x' })).json()).toMatchObject({ error: 'plan_limit', details: { limit: 'pharmacy' } });
+    expect((await call('GET', `/api/batches/${a}/recall`)).json()).toMatchObject({ error: 'plan_limit' });
+    expect((await batches()).find((x) => x.batchId === a)).toMatchObject({ held: true });
+    expect(allocateOut(db, { itemId: medId, warehouseId: mainId, qtyMilli: 1_000, date: '2026-10-05', line: 1, purpose: 'sale', pinned: a })).toMatchObject({ code: 'batch_held' });
+    expect((await ok('POST', `/api/batches/${a}/release`, { reason: 'Checked' })).held).toBe(false);
+  });
+
+  it('a user limited to a branch holds any batch, and releases only one that was in their warehouses alone', async () => {
+    resetLoginThrottle();
+    await buyTwo();
+    const first = (await call('GET', '/api/users')).json()[0] as { id: string };
+    await ok('POST', `/api/users/${first.id}/password`, { password: 'admin-pass-123' });
+    const las = await ok('POST', '/api/users', { username: 'las', name: 'Las', password: 'las-pass-123', roles: ['storekeeper', 'approver'] });
+    const branch = await ok('POST', '/api/branches', { code: 'ERB', name: 'Erbil' });
+    await ok('PUT', `/api/branches/${branch.id}/warehouses`, { warehouseIds: [otherId] });
+    await ok('PUT', `/api/users/${las.id}/branches`, { branchIds: [branch.id] });
+    // one batch is the Erbil warehouse's own, the other came there from the main one
+    expect((await postNew({ ...invoice('purchase', '2026-10-02', [{ itemId: medId, qtyMilli: 3_000, unitPrice: 200, batchNo: 'E-1', expiry: '2027-12-31' }]), warehouseId: otherId })).statusCode).toBe(200);
+    expect((await move(mainId, otherId, 1_000)).statusCode).toBe(200);
+    const [mine, both] = [await idOf('E-1'), await idOf('A-2701')];
+    await hold(mine);
+    await ok('PUT', '/api/auth/signin', { on: true });
+    const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'las', password: 'las-pass-123' }, headers: { 'x-qasa-client': '1' } });
+    const h = { cookie: String(login.headers['set-cookie']).split(';')[0]!, 'x-qasa-client': '1' };
+    const as = (batchId: string, what: string) => app.inject({ method: 'POST', url: `/api/batches/${batchId}/${what}`, headers: h, payload: { reason: 'Checked' } });
+    expect((await as(mine, 'release')).json()).toMatchObject({ held: false });
+    expect((await as(both, 'hold')).statusCode).toBe(200);
+    const other = await as(both, 'release');
+    expect([other.statusCode, other.json()]).toMatchObject([403, { error: 'forbidden', details: { need: 'branch' } }]);
+  });
+
+  it('names who a batch was last bought from, only when asked, and never to a cashier', async () => {
+    await buyTwo();
+    const razId = (await ok('POST', '/api/parties', { type: 'supplier', name: 'Raz' })).id;
+    const later = await postNew({ ...invoice('purchase', '2026-10-09', [{ itemId: medId, qtyMilli: 1_000, unitPrice: 200, batchNo: 'A-2701', expiry: '2027-01-31' }]), partyId: razId });
+    const undone = await postNew({ ...invoice('purchase', '2026-10-10', [{ itemId: medId, qtyMilli: 1_000, unitPrice: 200, batchNo: 'B-2706', expiry: '2027-06-30' }]), partyId: razId });
+    expect((await call('POST', `/api/invoices/${undone.json().id}/cancel`, { date: '2026-10-11' })).statusCode).toBe(200);
+    type Row = { batch: string; supplier?: { name: string; invoiceId: string; invoiceNumber: string | null } | null };
+    const plain = (await call('GET', '/api/batches/report?state=all')).json().rows as Row[];
+    expect(plain.every((r) => !('supplier' in r))).toBe(true);
+    const rows = (await call('GET', '/api/batches/report?state=all&supplier=1')).json().rows as Row[];
+    // the newest purchase of A is Raz's; B's newest was cancelled, so it is the one before
+    expect(Object.fromEntries(rows.map((r) => [r.batch, r.supplier?.name]))).toEqual({ 'A-2701': 'Raz', 'B-2706': 'Las' });
+    expect(rows.find((r) => r.batch === 'A-2701')!.supplier).toEqual({ partyId: razId, name: 'Raz', invoiceId: later.json().id, invoiceNumber: later.json().number, date: '2026-10-09' });
+    // goods that came some other way have none, and a branch does not hear of another's purchases
+    const adj = await ok('POST', '/api/adjustments', { date: '2026-10-12', warehouseId: mainId, reason: 'count', lines: [{ itemId: medId, qtyMilli: 1_000, unitCost: 200, batchNo: 'F-1', expiry: '2027-12-31' }] });
+    await ok('POST', `/api/adjustments/${adj.id}/post`);
+    expect(batchReport(db, { state: 'all', withSupplier: true }).find((r) => r.batch === 'F-1')!.supplier).toBeNull();
+    expect((await move(mainId, otherId, 1_000, undefined, '2026-10-13')).statusCode).toBe(200);
+    expect(batchReport(db, { state: 'all', withSupplier: true }, [otherId]).map((r) => r.supplier)).toEqual([null]);
+
+    resetLoginThrottle();
+    const first = (await call('GET', '/api/users')).json()[0] as { id: string };
+    await ok('POST', `/api/users/${first.id}/password`, { password: 'admin-pass-123' });
+    await ok('POST', '/api/users', { username: 'las', name: 'Las', password: 'las-pass-123', roles: ['pos'] });
+    await ok('PUT', '/api/auth/signin', { on: true });
+    const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'las', password: 'las-pass-123' }, headers: { 'x-qasa-client': '1' } });
+    const till = await app.inject({ method: 'GET', url: '/api/batches/report?state=all&supplier=1', headers: { cookie: String(login.headers['set-cookie']).split(';')[0]! } });
+    expect(till.statusCode).toBe(200);
+    expect((till.json().rows as Row[]).every((r) => !('supplier' in r))).toBe(true);
   });
 });

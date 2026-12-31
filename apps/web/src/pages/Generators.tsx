@@ -14,6 +14,7 @@ import { ReverseModal } from '../industry/ReverseModal.tsx';
 // the 80 mm receipt styles of the point of sale (.pos-receipt …), shared by the collector's receipt
 import '../pos.css';
 import { printAlone, printDocument } from '../industry/printing.ts';
+import { ownSafe } from '../industry/quick-voucher.ts';
 import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
 import { RollFooter, RollHeader } from '../pos/RollPaper.tsx';
 import { PlanNote } from '../plan-note.tsx';
@@ -120,7 +121,7 @@ function Tiles({ s }: { s: GenSummary }) {
 
 /* ---------- the collector's screen ---------- */
 
-function Collect({ summary, onChange }: { summary: GenSummary | null; onChange(): void }) {
+export function Collect({ summary, onChange }: { summary: GenSummary | null; onChange(): void }) {
   const mayDo = useMay();
   const i18n = useI18n();
   const { t } = i18n;
@@ -128,7 +129,10 @@ function Collect({ summary, onChange }: { summary: GenSummary | null; onChange()
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<SubscriberView | null>(null);
   const [amount, setAmount] = useState<number | null>(null);
-  const [cash, setCash] = useState(() => remembered(CASH_KEY, '1811'));
+  const { accounts } = useData();
+  const [cash, setCash] = useState(() => ownSafe(accounts, remembered(CASH_KEY, '1811')));
+  // the page may open before the accounts are there
+  useEffect(() => { setCash((c) => ownSafe(accounts, c)); }, [accounts]);
   const [collector, setCollector] = useState(() => remembered(COLLECTOR_KEY, ''));
   const [date, setDate] = useState(todayIso());
   const [busy, setBusy] = useState(false);

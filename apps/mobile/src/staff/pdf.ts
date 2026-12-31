@@ -23,6 +23,8 @@ export interface PdfLook {
   profile: Pick<PrintProfile, 'address' | 'phone' | 'taxNumber' | 'footer' | 'showLogo' | 'logo'> | null;
   /** the sale invoice's design (designFor: the sale design, else the program's) */
   design: PrintDesign | null;
+  /** the lines name their batches and expiry dates (batchesShown) */
+  batches?: boolean;
   fonts?: PdfFonts | null | undefined;
 }
 
@@ -56,6 +58,12 @@ function shown(design: PrintDesign | null, field: string): boolean {
   // the Classic ledger has its stamp box
   if (field === 'stamp') return isLedger(design);
   return SHOW_DEFAULTS[field] ?? true;
+}
+
+/** Whether an invoice names its batches, as the PC's paper does: by the design, else for a medicine warehouse (core's designFor). */
+export function batchesShown(design: PrintDesign | null, businessTypes: readonly string[] | null | undefined): boolean {
+  const own = design?.show?.['batch'];
+  return typeof own === 'boolean' ? own : !design && !!businessTypes?.includes('medicineWarehouse');
 }
 
 /** The units the app has words for; any other unit is left unnamed rather than written in the office's code. */
@@ -101,6 +109,7 @@ table{width:100%;border-collapse:collapse;margin:6px 0;}
 th{text-align:start;font-weight:700;padding:5px 6px;${ledger ? 'border:1px solid #000;background:#fff;color:#000;' : `background:${accent};color:#fff;`}}
 td{padding:5px 6px;vertical-align:top;${ledger ? 'border:1px solid #000;' : 'border-bottom:1px solid #d9dde3;'}}
 .num{text-align:end;white-space:nowrap;}
+.whole{white-space:nowrap;}
 .totals{margin-inline-start:auto;width:55%;}
 .totals td{${ledger ? 'border:1px solid #000;' : 'border-bottom:1px solid #d9dde3;'}}
 .totals tr.grand td{font-weight:700;font-size:11.5pt;${ledger ? '' : `border-top:2px solid ${accent};`}}
@@ -135,6 +144,9 @@ function footer(look: PdfLook): string {
   return look.profile?.footer ? `<div class="foot muted">${esc(look.profile.footer)}</div>` : '';
 }
 
+/** A document's number inside a text ("Sale invoice INV-2026-0002") never broken over two lines. */
+const numbersWhole = (html: string) => html.replace(/\b[A-Z]{1,6}(?:-\d+)+\b/g, '<span class="whole">$&</span>');
+
 const row = (label: string, value: string, cls = '') => `<tr${cls ? ` class="${cls}"` : ''}><td>${esc(label)}</td><td class="num">${esc(value)}</td></tr>`;
 
 /** The QR code of a posted sale invoice, as the PC prints it, with the caption its plan makes true (InvoiceQr.tsx). */
@@ -165,7 +177,13 @@ export function invoiceHtml(lang: Lang, look: PdfLook, inv: InvoiceDetail, qr: I
     const typed = l.lineUnit && l.unitQtyMilli !== null;
     const quantity = `${qty(typed ? l.unitQtyMilli! : l.qtyMilli)} ${unitWord(lang, typed ? l.lineUnit : l.unit)}`.trim();
     const name = nameIn(lang, l.itemName) || l.description;
-    return `<tr><td class="num">${i + 1}</td><td>${esc(name)}</td><td class="num">${esc(quantity)}</td><td class="num">${esc(m(l.unitPrice))}</td><td class="num">${esc(m(l.amount))}</td></tr>`;
+    const known = look.batches ? (l.batches ?? []).filter((b) => b.number || b.expiry) : [];
+    const batches = known.map((b) => '<br><small>' + [
+      b.number ? `${esc(t('pdfBatch'))}: <bdi>${esc(b.number)}</bdi>` : '',
+      b.expiry ? `${esc(t('pdfExpiry'))}: <bdi>${esc(dateText(b.expiry))}</bdi>` : '',
+      known.length > 1 ? `<bdi>${esc(`${qty(b.qtyMilli)} ${unitWord(lang, l.unit)}`.trim())}</bdi>` : ''
+    ].filter(Boolean).join(' · ') + '</small>').join('');
+    return `<tr><td class="num">${i + 1}</td><td>${esc(name)}${batches}</td><td class="num">${esc(quantity)}</td><td class="num">${esc(m(l.unitPrice))}</td><td class="num">${esc(m(l.amount))}</td></tr>`;
   }).join('');
   const totals = [
     inv.discount > 0 ? row(t('pdfSubtotal'), m(inv.subtotal)) + row(t('pdfDiscount'), m(inv.discount)) : '',
@@ -190,7 +208,7 @@ export function statementHtml(lang: Lang, look: PdfLook, s: Statement, period: {
     s.party.phone && shown(look.design, 'partyPhone') ? `<div><span>${esc(t('pdfPhone'))}:</span> <bdi>${esc(s.party.phone)}</bdi></div>` : '',
     `<div>${esc(period.from ? t('pdfPeriod', { f: dateText(period.from), t: dateText(period.to) }) : dateText(period.to))}</div>`
   ].join('');
-  const lines = s.lines.map((l) => `<tr><td class="num">${esc(dateText(l.date))}</td><td><bdi>${esc(l.number)}</bdi></td><td>${esc(l.description)}</td>`
+  const lines = s.lines.map((l) => `<tr><td class="num">${esc(dateText(l.date))}</td><td class="whole"><bdi>${esc(l.number)}</bdi></td><td>${numbersWhole(esc(l.description))}</td>`
     + `<td class="num">${l.debit ? esc(m(l.debit)) : ''}</td><td class="num">${l.credit ? esc(m(l.credit)) : ''}</td><td class="num">${esc(m(l.balance))}</td></tr>`).join('');
   const body = header(lang, look)
     + `<h1>${esc(t('pdfStatement'))}</h1><div class="meta">${meta}</div>`

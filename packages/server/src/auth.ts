@@ -84,6 +84,8 @@ export interface UserView {
   lastLoginAt: string | null;
   /** Active, but over the plan's number of users: can't sign in until an admin makes room or the plan grows. */
   overLimit: boolean;
+  /** 2.1: a supervisor PIN is set for them (till-rules.ts). Only that there is one: never the PIN or its hash. */
+  hasPin: boolean;
 }
 
 interface UserRow {
@@ -133,12 +135,23 @@ function parseRoles(json: string): Role[] {
   }
 }
 
-function toView(r: UserRow, seats: UserSeats | null = null): UserView {
+function toView(r: UserRow, seats: UserSeats | null, pins: ReadonlySet<string>): UserView {
   return {
     id: r.id, username: r.username, name: r.name, roles: parseRoles(r.roles), active: r.active === 1, hasPassword: !!r.password_hash,
-    createdAt: r.created_at, lastLoginAt: r.last_login_at, overLimit: r.active === 1 && !!seats && !seats.ids.has(r.id)
+    createdAt: r.created_at, lastLoginAt: r.last_login_at, overLimit: r.active === 1 && !!seats && !seats.ids.has(r.id), hasPin: pins.has(r.id)
   };
 }
+
+/**
+ * Who has a supervisor PIN, read in one query for the whole list (the table is till-rules.ts's, which imports this
+ * file: so it is read here and not asked of it). Only the ids leave the table.
+ */
+function pinHolders(db: Db): ReadonlySet<string> {
+  return new Set((db.prepare('SELECT user_id FROM pos_pins').all() as { user_id: string }[]).map((r) => String(r.user_id)));
+}
+
+/** One user as the Users page shows them. */
+const viewOf = (db: Db, id: string): UserView => toView(loadUser(db, id), userSeats(db), pinHolders(db));
 
 export function permissionsOf(roles: Role[]): Permission[] {
   return [...new Set(roles.flatMap((r) => ROLE_PERMISSIONS[r] ?? []))];
@@ -157,7 +170,15 @@ function loadUser(db: Db, id: string): UserRow {
 
 export function listUsers(db: Db): UserView[] {
   const seats = userSeats(db);
-  return (db.prepare('SELECT * FROM users ORDER BY created_at').all() as unknown as UserRow[]).map((r) => toView(r, seats));
+  const pins = pinHolders(db);
+  return (db.prepare('SELECT * FROM users ORDER BY created_at').all() as unknown as UserRow[]).map((r) => toView(r, seats, pins));
+}
+
+/** Everyone who can sign in now: active, with a password, and among those the plan has a place for. */
+export function whoCanSignIn(db: Db): Actor[] {
+  const seats = userSeats(db);
+  return (db.prepare('SELECT * FROM users WHERE active = 1 AND password_hash IS NOT NULL ORDER BY created_at').all() as unknown as UserRow[])
+    .filter((r) => !seats || seats.ids.has(r.id)).map(toActor);
 }
 
 // ——— more active users than the plan has ———
@@ -226,7 +247,7 @@ export async function createUser(db: Db, input: { username: string; name: string
       .run(id, input.username, input.name.trim(), hash, JSON.stringify(input.roles), new Date().toISOString());
     audit(db, by, 'create', 'user', id, { username: input.username, roles: input.roles });
   });
-  return toView(loadUser(db, id), userSeats(db));
+  return viewOf(db, id);
 }
 
 export function updateUser(db: Db, id: string, input: { username: string; name: string; roles: Role[]; active: boolean }, actor: Actor): UserView {
@@ -245,7 +266,7 @@ export function updateUser(db: Db, id: string, input: { username: string; name: 
     if (!input.active) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     audit(db, actor.name, 'update', 'user', id, { username: input.username, roles: input.roles, active: input.active });
   });
-  return toView(loadUser(db, id), userSeats(db));
+  return viewOf(db, id);
 }
 
 /** An admin sets (or resets) someone's password; their other sessions end. */
@@ -259,32 +280,41 @@ export async function setPassword(db: Db, id: string, password: string, by: stri
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     audit(db, by, 'password', 'user', id);
   });
-  return toView(loadUser(db, id), userSeats(db));
+  return viewOf(db, id);
 }
 
 /**
- * A user changes their own password; the current one is required when there is one. Wrong current ones are counted like wrong sign-ins, on
- * counters of their own (per user and place, and per user in all), so an open session is no way to guess the password,
- * and guessing here never holds up the user's sign-in.
+ * The person signed in proves it is them by their own password, before something only they may do: a new password, a
+ * supervisor PIN (till-rules.ts setPin). Nothing is asked of a user who has no password (none exists to prove). Wrong
+ * ones are counted like wrong sign-ins, on counters of their own (per user and place, and per user in all), so an open
+ * session is no way to guess the password, and guessing here never holds up the user's sign-in. Every caller shares
+ * these counters: there is one place to guess at, not one per screen. `what` says in the audit log what the password
+ * was asked for when it was not a change of password; the password itself is never written anywhere.
  */
-export async function changeOwnPassword(db: Db, actor: Actor, current: string | undefined, next: string, keepToken?: string, source = 'unknown'): Promise<void> {
+export async function confirmOwnPassword(db: Db, actor: Pick<Actor, 'id' | 'name'>, current: string | undefined, source = 'unknown', what?: 'pin'): Promise<void> {
   if (!actor.id) throw new AppError(401, 'unauthorized');
   const row = loadUser(db, actor.id);
-  if (row.password_hash) {
-    const place = String(source).slice(0, 100);
-    const key = `id:${row.id}@password:${place}`;
-    const accountKey = `id:${row.id}|password`;
-    assertNotLocked(key);
-    if (!isThisPcSource(place)) assertNotLocked(accountKey);
-    countTry(key);
-    const takeBack = countTry(accountKey, ACCOUNT_LIMIT);
-    if (!(await verifyPassword(current ?? '', row.password_hash))) {
-      audit(db, actor.name, 'password_failed', 'user', row.id, { source: place });
-      throw invalid([{ code: 'password_wrong' }]);
-    }
-    failures.delete(key);
-    takeBack();
+  if (!row.password_hash) return;
+  const place = String(source).slice(0, 100);
+  const key = `id:${row.id}@password:${place}`;
+  const accountKey = `id:${row.id}|password`;
+  assertNotLocked(key);
+  if (!isThisPcSource(place)) assertNotLocked(accountKey);
+  // counted before the slow check, so a burst sent at once can't all pass the limit while the first ones are checked
+  countTry(key);
+  const takeBack = countTry(accountKey, ACCOUNT_LIMIT);
+  if (!(await verifyPassword(typeof current === 'string' ? current : '', row.password_hash))) {
+    audit(db, actor.name, 'password_failed', 'user', row.id, { source: place, ...(what ? { for: what } : {}) });
+    throw invalid([{ code: 'password_wrong' }]);
   }
+  failures.delete(key);
+  takeBack();
+}
+
+/** A user changes their own password; the current one is required when there is one (confirmOwnPassword). */
+export async function changeOwnPassword(db: Db, actor: Actor, current: string | undefined, next: string, keepToken?: string, source = 'unknown'): Promise<void> {
+  if (!actor.id) throw new AppError(401, 'unauthorized');
+  await confirmOwnPassword(db, actor, current, source);
   assertPassword(next);
   const hash = await hashPassword(next);
   transaction(db, () => {

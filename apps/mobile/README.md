@@ -10,39 +10,66 @@ on the office Wi-Fi only; on Pro and Business they also reach it from anywhere t
 
 Expo (SDK 58) and React Native, TypeScript. Android first; iOS builds from the same code. It works with the office
 PC on Qasa ERP 1.4.2 or later with the Pro module (the first release whose Settings → Office network → Phones (Qasa
-app) pairs a phone; the routes it calls and the rules below are those of 1.4.1). Version 1.0.2 is offered as a signed
-APK on https://qasaerp.com/phone/ (Google Play later), and the desktop from 1.4.3 offers it too (`PHONE_APP` in
-apps/web/src/pages/Settings.tsx). 1.0.2 no longer sends ML Kit's own usage reports to Google (the codes scanned never
-go to Google; see "Scanning and Google") and tells the office its version; 1.0.1 keeps working (the PC lists it as
-"1.0.1 or older", with a note that a newer one is out); 1.0.0 was built before the required PIN and is not offered.
+app) pairs a phone; the routes it calls and the rules below are those of 1.4.1). Version 1.3.0 is offered as a signed
+APK on https://qasaerp.com/phone/ (Google Play later) and by the desktop (`PHONE_APP` in
+apps/web/src/pages/Settings.tsx). From 1.0.2 on the app no longer sends ML Kit's own usage reports to Google (the codes
+scanned never go to Google; see "Scanning and Google") and tells the office its version; 1.0.1 keeps working (the PC
+lists it as "1.0.1 or older", with a note that a newer one is out); 1.0.0 was built before the required PIN and is not
+offered.
 
 Version 1.1.0 (versionCode 5) adds seven features for the owner, the managers and the staff (the last eight rows
 below). Each shows only when the office PC offers it: the office release that comes with it says in the phone's "who
 am I" what its phone link offers (`phoneLink`: its version, the features, the largest photo it takes). An office on
 1.4.x says nothing of the kind: the phone then offers what 1.0.2 does, and tells the owner and admins on Home that
 Qasa ERP on the office PC needs the latest version for the rest. Phone 1.0.x keeps working with the newer office (its
-routes and answers are unchanged; the new fields are read past). 1.1.0 goes on qasaerp.com/phone/ only with or after
-that office release, so the update the phone asks for exists.
+routes and answers are unchanged; the new fields are read past).
 
-Version 1.2.0 (versionCode 6, not built or released yet) adds one thing to "New item": the item's picture and name
-suggestions looked up by its barcode, and a picture chosen from the phone's gallery. The phone asks only its office
-(`POST /api/items/lookup` with the barcode, through the phone link); the office looks the barcode up in the open
-product databases (Open Food Facts and its sister projects) when its admin has switched that on (Qasa ERP 2.1,
-docs/product-lookup.md). It shows only when the office offers it (`phoneLink.offers` has `itemLookup`) and the user
-may add items; with any other office the screen is as in 1.1.0. Phone 1.1.0 keeps working with the newer office: it
-never calls the new route, and the picture it saves is sent as before (the new `lookupBarcode` field is optional).
+### What 1.3.0 has (versionCode 7, built 2026-12-28 for Qasa ERP 2.1)
 
-What a 1.2.0 build needs before it goes to phones (nothing here was built: the steps of "Build" below, plus):
-- `npx expo prebuild` after `npm install`: 1.2.0 adds one native module, `expo-image-picker` (the gallery, through
-  the system's own picker). Check the manifest the build prints (scripts/check-release-apk.mjs lists the APK's
-  permissions): still only CAMERA, VIBRATE and USE_BIOMETRIC; no storage, media or microphone permission (app.json
-  blocks them, and the plugin is set with `microphonePermission: false`).
-- Add the module to NOTICES.md ("Components", from the release build's dependency tree) once the APK exists.
-- Try on a phone: scan a new product with an office that has the lookup on (picture ticked, names as chips, save,
-  the credit on the office's price checker), with the lookup off, with an office on 2.0 (no lookup shown), without
-  internet at the office ("No picture found"), a photo, a picture from the gallery, removing it.
-- Offer it from the office release that comes with it: `PHONE_APP` in apps/web/src/pages/Settings.tsx (version,
-  size, SHA-256) and qasaerp.com/phone/, as for 1.1.0.
+1.3.0 is the first build after 1.1.0. **1.2.0 was never built or released**: what was made for it goes to phones with
+1.3.0, so a phone goes from 1.1.0 (or 1.0.x) straight to 1.3.0.
+
+- **A restaurant's tables** (Qasa ERP 2.1 on the office PC): the tables, a table's order or one to take away, dishes
+  with notes sent to the kitchen, and what is ready taken to the table (docs/restaurants.md, "Waiters' phones"). Paying,
+  cancelling what the kitchen has, moving and joining tables and deliveries stay at the till. An office offers it to a
+  restaurant or café only.
+- **Counting a shelf at a time** (2.1): what a phone puts into the warehouse's open count goes on top of what the count
+  already has for each item, so two shelves, or two people with a phone each, add up. With an older office the phone's
+  quantity is the item's whole count, as before.
+- **Batches said in words** (2.1): a transfer the office won't post because a batch is short, past its expiry date,
+  another item's or on hold says so, with the line and what is available, in the PC's own words (a batch on hold stops
+  only a transfer to a rep's van; to another warehouse it can still go). A phone chooses no batch and has no way to put
+  one on hold or release it: that is done on the PC.
+- **A new item's picture and names by its barcode**, and a picture chosen from the phone's gallery (made for 1.2.0). The
+  phone asks only its office (`POST /api/items/lookup` with the barcode, through the phone link); the office looks the
+  barcode up in the open product databases (Open Food Facts and its sister projects) when its admin has switched that on
+  (Qasa ERP 2.0 on, docs/product-lookup.md). It shows only when the office offers it (`phoneLink.offers` has
+  `itemLookup`) and the user may add items; with any other office the screen is as in 1.1.0.
+
+Each of these waits for an office that offers it; with an older office the app is as 1.1.0 was, and phone 1.1.0 keeps
+working with the newer office: it calls none of the new routes, sends counts and pictures as before (`add` and
+`lookupBarcode` are optional), and reads past what it doesn't know. A batch refusal it can't put into words shows as
+its general text ("The PC refused the details").
+
+The 1.3.0 build (qasa-erp-mobile-1.3.0.apk, 97,720,037 bytes, SHA-256
+`3fc7418fd9b047ef8ca0d7ccf6656d3e51aa0bbe1d5b15c04c418b791fb83b03`; `scripts/check-release-apk.mjs` says OK) was made as
+"Build" below says. What it needed on top, and what is left before it goes to phones:
+- `npm ci`, then `npx expo prebuild`: since 1.1.0 there is one more native module, `expo-image-picker` (the gallery,
+  through the system's own picker). Look at the permissions scripts/check-release-apk.mjs prints: still only those of
+  1.1.0 (docs/store-compliance.md lists them); no storage, media or microphone permission (app.json blocks them, and the
+  plugin is set with `microphonePermission: false`).
+- NOTICES.md ("Components", the native table) from the release build's dependency tree, once the APK exists.
+- Try on phones, over 1.1.0 (the pairing and what waits to be sent stay) and as a first install:
+  - a new product with an office that has the lookup on (picture ticked, names as chips, save, the credit on the
+    office's price checker), with the lookup off, with an office before 2.0 (no lookup shown), without internet at the
+    office ("No picture found"), a photo, a picture from the gallery, removing it;
+  - a waiter's phone with a restaurant's office: open a table, dishes with a note, send, a ticket on the PC that prints
+    phones' orders, ready and served, leaving a table with dishes picked, losing the Wi-Fi while sending;
+  - one item counted on two shelves by two phones into the same open count;
+  - a transfer to a rep's van of an item whose batch is on hold (refused in words; the PC releases it, and the same
+    transfer goes through), and one of it to another warehouse (it goes through while on hold).
+- Offer it with or after the office release it belongs to (2.1), so the update the phone asks for exists: `PHONE_APP`
+  in apps/web/src/pages/Settings.tsx (version, size, SHA-256; done) and qasaerp.com/phone/, as for 1.1.0.
 
 ## What it does
 
@@ -54,11 +81,13 @@ request again with the user's own permissions):
 | Home: today's sales, the month, cash in the safes, what customers owe, late customers, items running low | the owner (no sign-in at the office), admin, the accountants (preparer, checker, approver) and viewer |
 | Items: by barcode (camera, with the torch) or by name; price, wholesale and shelf (car parts), stock per warehouse | everyone |
 | New item with its photo | stock permission |
-| 1.2 — New item: its picture and name suggestions found by the barcode (the office asks the open product databases, when its admin has switched that on; a name is filled only when tapped, the picture can be unticked), or a picture from the gallery | stock permission, with an office that offers it |
+| 1.3 — New item: its picture and name suggestions found by the barcode (the office asks the open product databases, when its admin has switched that on; a name is filled only when tapped, the picture can be unticked), or a picture from the gallery | stock permission; the lookup with an office that offers `itemLookup` (2.0 on), the gallery with any |
 | Sell: a quick sale sent as a draft invoice, or an order sent as a quote. A sale is Cash or Credit as a whole, one way per sale, as on the desktop's till and invoice (1.4): cash from a walk-in or a named customer, credit only to a chosen customer | sales permission |
 | Customers: balance, statement (this month, 3 months, this year) | sales, the accountants, admin, viewer |
 | Collect: money received from a customer, as a receipt voucher (see below) | the preparer's permission (give a rep both roles: sales and preparer) |
 | Count stock: straight into the warehouse's open count on the PC (stock permission), else a list for the admin in Settings → Office network → Phones | everyone |
+| 1.3 — Count a shelf at a time: what is counted is added to what the open count has for the item | stock permission, with an office that offers `countAdd` (2.1 on) |
+| 1.3 — Tables: a restaurant's room, a table's or a takeaway order, dishes with notes sent to the kitchen, what is ready taken to the table; no paying | `pos` or `sales` permission, with a restaurant's or café's office that offers `waiter` (2.1 on) |
 | 1.1 — Approvals: what waits for approval or to be checked; approve, reject with a reason, check, approve a checked entry or return it, with the office's own actions and rules (separate duties, the period lock); online only; a voucher changed after the phone showed it is refused and shown again; an expense's receipt photo | the owner, and users who approve or check vouchers (`entries.approve`, `entries.check`) |
 | 1.1 — Home's figures: also the customers who owe the most (from an office of 1.4.x: the late customers, as before) | as Home above |
 | 1.1 — Dollar rate: today's rate and the last 7 days; setting today's rate, with the office's range and log as on the desktop's rates, asked first when it is over 5 % from the last | read: everyone; set: the owner and admin only (stricter than on the PC) |
@@ -110,7 +139,20 @@ in secure storage, replaced whole on each write so a crash leaves one good copy 
 own UUID v4 key from the moment it is made, sent with it every time; the office passes it to its API as the
 `x-qasa-idempotency` header and remembers the answer, so a change whose answer was lost and which the phone sends again
 is made once. Without the office (no Wi-Fi, PC off) it waits and goes by itself; a refusal (no permission, a closed
-period) is kept with its reason under More → Waiting to send, to be sent again or deleted.
+period) is kept with its reason under More → Waiting to send, to be sent again or deleted. While the office is
+connected, what waits is tried again by itself: after 3 seconds, then longer each time, up to a minute.
+
+From 1.3 each change belongs to the company and the person it was made for (`Owner` in `src/outbox.ts`), and only
+theirs is sent: the office PC tells a phone its company's own tag (`companyTag` in "who am I", Qasa ERP 2.1 on; before
+that, the PC's key and the company's name), and nothing goes before the office has said who the phone acts as now. A
+phone that its office removed and that is paired with another company, or for another person, keeps the rest apart under
+Waiting to send: whose it is and how many, never what. A sale or a receipt made before the phone had read the safe and
+the dollar's rate is kept without them, and gets them from the office when it is sent.
+
+One PC can keep several companies and open another one at any time, and the link comes back by itself. So every change,
+from the waiting list or from a screen, goes only over a connection in which the office has said which company and which
+person this is, and over no other (`src/known-office.ts`): one that drops takes what was about to be sent with it. When
+it is another company than before, open screens, lists and questions are closed.
 
 From 1.1 expenses, stock transfers and goods that arrived wait there too. An expense's receipt photo waits beside it
 as a file of its own, sealed the same way and bound to its item (a photo moved to another item does not open), and
@@ -134,6 +176,16 @@ there, then run `npm run sync-protocol`; `test/link.test.ts` fails when the two 
   From 1.1, approving, setting the rate, recording an expense and seeing the whole day's close are for those users
   only (the office's phone link allows them only to a phone of the same roles), so every phone that can do them keeps a
   PIN; tests on both sides hold it for every mix of roles.
+- An item's picture (1.3: from the camera or the gallery) is drawn anew on the phone at most 800 px wide as a JPEG,
+  without what the camera wrote into the original (so without the location), and sent only to the office. The gallery
+  opens through the system's own picker: the app has no permission to the phone's photos and gets a copy of the one the
+  user picks, deleted from the app's cache as soon as the small one is made (and swept at every start).
+- A new item's barcode goes to the office only. An office whose admin has switched product pictures on asks the open
+  product databases about that number (docs/product-lookup.md); the app says so when a phone is paired and under About,
+  where it links to the privacy policy in the app's language.
+- A waiter's picked dishes (1.3) are kept in the app's memory only, never in a file or the outbox: leaving the table puts
+  them on the order (not yet sent to the kitchen), and without the link they wait until the table is opened again, as
+  long as the app stays open. Closing the app, or unpairing, forgets them.
 - The app writes nothing to the log (a test checks), stores nothing in plain storage, and connects only to the office
   and the relay (the scanner's brief usage statistics go to Google Play services on the phone: see "Scanning and
   Google").
@@ -235,6 +287,12 @@ export QASA_ANDROID_KEYSTORE_PASSWORD_FILE=$USERPROFILE/.qasa-keys/qasa-mobile-r
 node scripts/check-release-apk.mjs android/app/build/outputs/apk/release/app-release.apk
 ```
 
+Two config plugins of 1.3 change what prebuild writes. `plugins/with-text-width.js` has Android measure text by the
+width it is drawn with (else the last word of an Arabic line could be missing). `plugins/with-print-page-gone.js` has the
+app live on when Android ends the hidden page a PDF is drawn in: it changes one file of the installed expo-print and has
+it compiled from source. Both stop the build with a message when a package they change is not as they know it, or when
+packages were installed again after prebuild.
+
 Without `QASA_ANDROID_KEYSTORE` a release build stops at its first step with a message (from 1.0.2: before, it was
 signed with React Native's public debug key without a word, and phones could never update from such an APK). Only an
 EAS build (`EAS_BUILD=true`, set by EAS, which signs with the credentials it keeps) or a local test build asked for by
@@ -274,7 +332,7 @@ Or with a USB cable and USB debugging on: `adb install -r qasa-erp-mobile-<versi
    Internal testing first (see the checklist below), then Production.
 7. Done in 1.4.2 for the direct download: the desktop's Settings → Office network → Phones (Qasa app) offers the app
    (`PHONE_APP` and `PHONE_APP_READY` in apps/web/src/pages/Settings.tsx, tested by
-   apps/web/src/pages/phones-app.test.tsx); 1.4.3 offers 1.0.2. When the app is in the store, add the Google Play link
+   apps/web/src/pages/phones-app.test.tsx), 1.3.0 today. When the app is in the store, add the Google Play link
    there and on qasaerp.com/phone/.
 
 ### Checklist: the first internal-testing build
@@ -288,11 +346,12 @@ Or with a USB cable and USB debugging on: `adb install -r qasa-erp-mobile-<versi
       (18+), content rating questionnaire, app access: "pairing with a Qasa PC is needed" with how a reviewer
       can test (a Qasa ERP trial on a PC and its Settings → Office network → Phones (Qasa app)).
 - [ ] Testing → Internal testing → a tester list (the owner's and the office's Google accounts) → new release →
-      upload the .aab → release name 1.0.2 (versionCode 3 or higher: EAS counts it up) → roll out.
-- [ ] On a phone: open the opt-in link from the tester list, install from Google Play, and pair it with the released
-      Qasa ERP (1.4.2 or later, no test build needed) with the Pro module, then try: scan, a cash sale, a credit sale
-      (with and without a customer), a receipt with "Vouchers need approval" on and off, a count, the app lock,
-      unpairing — in Arabic, English and Kurdish. On a 1.4.3 PC the phone's line in the list of phones shows 1.0.2.
+      upload the .aab → release name 1.3.0 (versionCode 7 or higher: EAS counts it up) → roll out.
+- [ ] On a phone: open the opt-in link from the tester list, install from Google Play (on one phone over the 1.1.0 APK:
+      it updates in place only when Play signs with the Qasa release key), and pair it with the released Qasa ERP (2.1 or
+      later) with the Pro module, then try: scan, a cash sale, a credit sale (with and without a customer), a receipt with
+      "Vouchers need approval" on and off, a count, the app lock, unpairing, and what "What 1.3.0 has" lists — in Arabic,
+      English and Kurdish. The phone's line in the PC's list of phones shows 1.3.0.
 - [ ] Then Production (or a closed test first), and step 7.
 
 Play Store listing notes:
@@ -305,8 +364,13 @@ Play Store listing notes:
   form is filled in (docs/store-compliance.md). The camera is used for scanning, item photos and (1.1) receipt photos
   only; fingerprint or face only to unlock, handled by the phone. 1.1: receipt photos go only to the customer's own
   office, with the expense (collected for the app's function, not shared); invoices and statements are shared as PDFs
-  only by the user's own action, to the app the user picks.
-- Privacy policy URL: https://qasaerp.com/privacy/
+  only by the user's own action, to the app the user picks. 1.3: a picture chosen from the gallery goes the same way as
+  a photo taken for an item (the system's picker, no storage permission); table orders and shelf counts go only to the
+  office; a new item's barcode may be looked up in open product databases by the office PC, never by the phone, when its
+  admin has switched that on.
+- Privacy policy URL: https://qasaerp.com/privacy/ (Arabic), https://qasaerp.com/en/privacy/ (English),
+  https://qasaerp.com/ku/privacy/ (Kurdish); the app opens the one of its own language. Its text about the phone app must
+  say what 1.3.0 adds before 1.3.0 is offered (docs/store-compliance.md has the wording).
 - Screenshots: pairing, home with the day's figures, scanning, an item card, the sale, a statement (phone, 1080×1920).
 
 iOS: `eas build -p ios --profile production` needs an Apple Developer account (paid yearly) — not planned for now.

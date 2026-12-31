@@ -32,10 +32,12 @@ export function StockDocs() {
   const { plan, permissions } = useData();
   const { data, error } = useLoad(() => api.stockDocs(kind ? { kind } : {}), [kind]);
   const warehouses = useLoad(() => api.warehouses(), []);
+  // (someone limited to a branch sends from their own warehouses to any of the company's)
+  const destinations = useLoad(() => (mayMake ? api.transferDestinations() : Promise.resolve([])), [mayMake]);
   // a transfer needs two warehouses: what is missing is the plan (it allows one) or a second warehouse, and the
   // button leads only where this person can go (transfer-offer.ts)
   const offer = transferOffer({
-    warehouses: (warehouses.data ?? []).filter((w) => w.active).length, planWarehouses: plan?.limits.warehouses,
+    warehouses: warehouses.data?.some((w) => w.active) ? destinations.data?.length ?? 0 : 0, planWarehouses: plan?.limits.warehouses,
     mayOpenPlans: !permissions || permissions.includes('admin'), mayAddWarehouse: may('warehouse')
   });
 
@@ -43,7 +45,7 @@ export function StockDocs() {
     <div className="stack">
       <div className="row">
         {mayMake && <a className="btn primary" href={href('new-stock-doc/opening')}><Icon name="plus" size={16} />{t('newOpeningStock')}</a>}
-        {!mayMake || !warehouses.data ? null
+        {!mayMake || !warehouses.data || !destinations.data ? null
           : offer === 'form' ? <a className="btn" href={href('new-stock-doc/transfer')}><Icon name="swap" size={16} />{t('newTransfer')}</a>
           : offer === 'plan-link' ? <a className="btn" href={href('plans')} title={t('transferNeedsTwo')}><Icon name="swap" size={16} />{t('newTransfer')} <PlanChip plan={lowestPlanAllowing('warehouses', 1)} /></a>
           : offer === 'add-link' ? <a className="btn" href={href('items/warehouses')} title={t('transferNeedsSecond')}><Icon name="swap" size={16} />{t('transferAddWarehouse')}</a>
@@ -117,6 +119,7 @@ export function StockDocEditor({ kind: initialKind, id }: { kind?: StockDocKind;
   const [error, setError] = useState<unknown>(null);
 
   const warehouses = useLoad(() => api.warehouses(), []);
+  const destinations = useLoad(() => (kind === 'transfer' ? api.transferDestinations() : Promise.resolve([])), [kind]);
   const itemsLoad = useLoad(() => api.items({ active: 'true', ...(warehouseId ? { warehouseId } : {}) }), [warehouseId]);
   // items added from the item box of an opening stock (a first opening starts with no items at all), until the list loads again
   const [addedItems, setAddedItems] = useState<ItemView[]>([]);
@@ -126,8 +129,11 @@ export function StockDocEditor({ kind: initialKind, id }: { kind?: StockDocKind;
   useEffect(() => {
     if (warehouseId || !active[0]) return;
     setWarehouseId(active[0].id);
-    if (!toWarehouseId && active[1]) setToWarehouseId(active[1].id);
-  }, [active, warehouseId, toWarehouseId]);
+  }, [active, warehouseId]);
+  // "To" is every other warehouse. When none is chosen, or "From" took the one that was, it is the first of them: what
+  // the box shows is what is sent (with two warehouses there is nothing else to choose in it)
+  const others = (destinations.data ?? []).filter((w) => w.id !== warehouseId);
+  const sendTo = !destinations.data || others.some((w) => w.id === toWarehouseId) ? toWarehouseId : others[0]?.id ?? '';
 
   useEffect(() => {
     if (!id) return;
@@ -167,7 +173,7 @@ export function StockDocEditor({ kind: initialKind, id }: { kind?: StockDocKind;
   function input(): StockDocInput {
     return {
       kind, date, warehouseId, notes,
-      ...(kind === 'transfer' ? { toWarehouseId } : { counterAccountCode: counterAccount }),
+      ...(kind === 'transfer' ? { toWarehouseId: sendTo } : { counterAccountCode: counterAccount }),
       lines: lines.map((r) => ({
         itemId: r.itemId, qtyMilli: (r.unit ? baseQty(itemById.get(r.itemId), r.unit, r.qtyMilli ?? 0) : r.qtyMilli) ?? 0,
         ...(r.unit ? { unit: r.unit, unitQtyMilli: r.qtyMilli ?? 0 } : {}),
@@ -221,8 +227,8 @@ export function StockDocEditor({ kind: initialKind, id }: { kind?: StockDocKind;
           {kind === 'transfer' ? (
             <label className="field">
               <span>{t('toWarehouse')}</span>
-              <select className="input" value={toWarehouseId} onChange={(e) => setToWarehouseId(e.target.value)}>
-                {active.filter((w) => w.id !== warehouseId).map((w) => <option key={w.id} value={w.id}>{i18n.name(w.name)}</option>)}
+              <select className="input" value={sendTo} onChange={(e) => setToWarehouseId(e.target.value)}>
+                {others.map((w) => <option key={w.id} value={w.id}>{i18n.name(w.name)}</option>)}
               </select>
             </label>
           ) : (

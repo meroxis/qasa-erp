@@ -121,6 +121,9 @@ beforeAll(async () => {
   await made(post(`/api/invoices/${sale.id}/post`), 200);
   const saleReturn = await made(post(`/api/invoices/${sale.id}/returns`, { date: today, payment: 'credit', lines: [{ lineNo: 1, qtyMilli: 1_000 }] }));
   const draftSale = await made(post('/api/invoices', invoice('sale', customerId, [{ itemId: teaId, qtyMilli: 1_000, unitPrice: 2_500 }])));
+  // 2.1: a sale with free goods beside the paid ones ("2 + 1"): what the free one cost is a cost
+  const bonusSale = await made(post('/api/invoices', invoice('sale', customerId, [{ itemId: teaId, qtyMilli: 2_000, unitPrice: 2_500 }, { itemId: teaId, qtyMilli: 1_000, unitPrice: 0 }])));
+  await made(post(`/api/invoices/${bonusSale.id}/post`), 200);
   const closedShift = await made(post('/api/pos/shifts', { register: 'Counter 1', cashAccountCode: '1811', warehouseId, openingCash: 50_000 }));
   const tillSale = await made(post(`/api/pos/shifts/${closedShift.id}/sales`, { currency: 'IQD', lines: [{ itemId: teaId, qtyMilli: 3_000, unitPrice: 2_500 }] }));
   await made(post(`/api/pos/shifts/${closedShift.id}/close`, { countedCash: 57_500 }), 200);
@@ -212,6 +215,7 @@ beforeAll(async () => {
   secrets.add(Number((db.prepare('SELECT SUM(value) AS n FROM stock_moves').get() as { n: number }).n));
   secrets.delete(0);
 
+  const batchId = (db.prepare('SELECT id FROM item_batches WHERE item_id = ?').get(medId) as { id: string }).id;
   Object.assign(ids, {
     '/api/entries/:id': entryId, '/api/entries/:id/image': photoEntryId,
     '/api/parties/:id': customerId, '/api/parties/:id/statement': customerId,
@@ -236,7 +240,9 @@ beforeAll(async () => {
     '/api/gold/items/:id': ringId, '/api/gold/docs/:id': goldReceipt.id, '/api/gold/suppliers/:id': supplierId, '/api/gold/slip/:id': sale.id,
     '/api/parties/:id/reminders': customerId, '/api/daily-suppliers/:id/sheet': supplierId, '/api/daily-suppliers/:id/receipts': supplierId,
     '/api/clothing/models/:id': model.id, '/api/clothing/invoices/:id/variants': purchase.id,
-    '/api/restaurant/orders/:id': tableOrder.id, '/api/restaurant/orders/:id/ticket': tableOrder.id
+    '/api/restaurant/orders/:id': tableOrder.id, '/api/restaurant/orders/:id/ticket': tableOrder.id,
+    // 2.1: one batch, where it is and who has it
+    '/api/batches/:id/recall': batchId
   });
   Object.assign(QUERY, {
     '/api/reports/final-accounts': `from=${today.slice(0, 4)}-01-01&to=${today}`,
@@ -254,6 +260,8 @@ beforeAll(async () => {
     '/api/adjustments/counts/open': `warehouseId=${storeId}`,
     '/api/prices': `itemId=${teaId}&partyId=${customerId}`,
     '/api/batches': `itemId=${medId}`,
+    '/api/bonus/supplier-prices': `itemId=${teaId}`,
+    '/api/batches/find': 'q=B-1',
     '/api/batches/report': 'state=all',
     '/api/fuel/attendants': `from=${month}-01&to=${today}`,
     '/api/fuel/reports': `from=${month}-01&to=${today}`,
@@ -267,7 +275,7 @@ beforeAll(async () => {
     item: `/api/items/${teaId}`, syrup: `/api/items/${medId}`,
     sale: `/api/invoices/${sale.id}`, purchase: `/api/invoices/${purchase.id}`, purchases: '/api/invoices?kind=purchase',
     saleReturn: `/api/invoices/${saleReturn.id}`, purchaseReturn: `/api/invoices/${purchaseReturn.id}`,
-    draftSale: `/api/invoices/${draftSale.id}`, tillSale: `/api/invoices/${tillSale.invoice.id}`,
+    draftSale: `/api/invoices/${draftSale.id}`, tillSale: `/api/invoices/${tillSale.invoice.id}`, bonusSale: `/api/invoices/${bonusSale.id}`,
     opening: `/api/stock-docs/${opening.id}`, transfer: `/api/stock-docs/${transfer.id}`,
     adjustment: `/api/adjustments/${adjustment.id}`, count: `/api/adjustments/counts/${count.id}`,
     batches: `/api/batches?itemId=${medId}`, order: `/api/purchase-orders/${order.id}`, entry: `/api/entries/${entryId}`,
@@ -278,7 +286,7 @@ beforeAll(async () => {
   });
   // more than one answer of a route: the other documents, the item lists as the till and the screens ask for them
   EXTRA.push(
-    at.scan!, at.boxScan!, at.search!, at.syrup!, at.purchase!, at.saleReturn!, at.purchaseReturn!, at.draftSale!, at.tillSale!, at.purchases!, at.transfer!,
+    at.scan!, at.boxScan!, at.search!, at.syrup!, at.purchase!, at.saleReturn!, at.purchaseReturn!, at.draftSale!, at.tillSale!, at.bonusSale!, at.purchases!, at.transfer!,
     `/api/stock/reorder?warehouseId=${warehouseId}`, '/api/invoices?kind=sale', '/api/invoices?kind=purchase_return',
     '/api/brief/reports/sales-by-group?by=brand', '/api/brief/reports/aging?type=supplier', `/api/parties/${supplierId}`, at.supplierStatement!,
     '/api/reports/statement?account=35', '/api/entries?type=sale', '/api/batches/report?state=near', '/api/parties?type=supplier', '/api/parties/totals?type=supplier'
@@ -397,7 +405,9 @@ const BOOKS_FIELDS = (): [string, string][] => [
   ['/api/brief', '.cheques.due[].amount'], ['/api/brief', '.cheques.due[].party'], ['/api/brief', '.cheques.dueTotal.IQD'], ['/api/brief', '.cheques.bounced'],
   ['/api/brief/dashboard', '.cheques.due'], ['/api/brief/dashboard', '.cheques.dueTotal.IQD'],
   // a gold shop (1.8): the gold it holds at cost, what its suppliers are owed in gold, and what a receipt from one cost
-  ['/api/gold/stock', '.value'], ['/api/gold/stock', '.byKarat[].piecesValue'], ['/api/gold/suppliers', '[].value'], ['/api/gold/docs', '[].amount']
+  ['/api/gold/stock', '.value'], ['/api/gold/stock', '.byKarat[].piecesValue'], ['/api/gold/suppliers', '[].value'], ['/api/gold/docs', '[].amount'],
+  // 2.1: what goods given free cost, and what each supplier's price came to
+  ['/api/bonus/report', '.given[].cost'], ['/api/bonus/supplier-prices', '.rows[].unitPrice'], ['/api/bonus/supplier-prices', '.rows[].costIqd'], ['/api/bonus/supplier-prices', '.rows[].costPerUnitIqd']
 ];
 
 /**
@@ -411,6 +421,8 @@ const BOOKS_ROUTES = ['/api/entries/', '/api/reports/', '/api/year-end', '/api/f
   '/api/consignment',
   // a gold shop (1.8): its gold at cost, the documents of what it paid and its suppliers' gold
   '/api/gold/stock', '/api/gold/suppliers', '/api/gold/docs',
+  // free quantities given and received, and suppliers' prices after them (2.1)
+  '/api/bonus',
   // the cash delivery drivers hand over (2.0)
   '/api/delivery/handovers'];
 const ADMIN_ROUTES = ['/api/audit', '/api/auth/hello-reset', '/api/auth/recovery-code', '/api/feature-accounts', '/api/branches', '/api/pos/gift-vouchers', '/api/price-checker/devices', '/api/users', '/api/users/till-role'];
@@ -419,6 +431,8 @@ const TILL_ROUTES = ['/api/pos/current', '/api/pos/customer/:id', '/api/pos/disp
 const NOT_THEIRS = [...ADMIN_ROUTES, ...TILL_ROUTES].sort();
 // the pictures of items (2.0.3): for whoever may add items (of these people the storekeeper), as adding one is
 const PICTURE_ROUTES = ['/api/item-pictures/found/:id', '/api/item-pictures/missing', '/api/item-pictures/scan'];
+// a batch's customers with their phones, and where a transfer may go (2.1): for the stock team (of these people the storekeeper)
+const STOCK_ROUTES = ['/api/batches/:id/recall', '/api/batches/find', '/api/warehouses/destinations'];
 const isOneOf = (route: string, list: string[]) => list.some((p) => route === p || route.startsWith(p.endsWith('/') ? p : `${p}/`));
 
 const find = (answers: Answer[], url: string): Answer => {
@@ -450,7 +464,7 @@ describe('cost, stock value and profit, by who asks', () => {
     expect(failed(answers)).toEqual([`404 ${at.shift}`, `404 ${at.fuelShift}`]);
     // refused: the books and what only an admin reads; everything else answers
     // (and of the ageing report the suppliers' side: whom the company owes; the customers' side answers)
-    const expected = [...new Set([...answers.map((a) => a.route).filter((r) => isOneOf(r, BOOKS_ROUTES) || ADMIN_ROUTES.includes(r) || PICTURE_ROUTES.includes(r)), '/api/brief/reports/aging'])].sort();
+    const expected = [...new Set([...answers.map((a) => a.route).filter((r) => isOneOf(r, BOOKS_ROUTES) || ADMIN_ROUTES.includes(r) || PICTURE_ROUTES.includes(r) || STOCK_ROUTES.includes(r)), '/api/brief/reports/aging'])].sort();
     expect(refused(answers)).toEqual(expected);
     expect(answers.filter((a) => a.route === '/api/brief/reports/aging').map((a) => `${a.url.split('?')[1]} ${a.status}`).sort()).toEqual(['type=customer 200', 'type=supplier 403']);
     expect(answers.filter((a) => a.status === 200).length).toBeGreaterThan(70);
@@ -511,7 +525,7 @@ describe('cost, stock value and profit, by who asks', () => {
     for (const who of [keeper, buyer]) {
       const answers = await walk(who);
       expect(failed(answers)).toEqual([]);
-      expect(refused(answers)).toEqual(who === keeper ? NOT_THEIRS : [...NOT_THEIRS, ...PICTURE_ROUTES].sort());
+      expect(refused(answers)).toEqual(who === keeper ? NOT_THEIRS : [...NOT_THEIRS, ...PICTURE_ROUTES, ...STOCK_ROUTES].sort());
       expect(missing(answers, [...COST_FIELDS(), ...BOOKS_FIELDS()])).toEqual([]);
     }
   });
@@ -520,11 +534,24 @@ describe('cost, stock value and profit, by who asks', () => {
     for (const who of [accountant, viewer]) {
       const answers = await walk(who);
       expect(failed(answers)).toEqual([]);
-      expect(refused(answers)).toEqual([...NOT_THEIRS, ...PICTURE_ROUTES].sort());
+      expect(refused(answers)).toEqual([...NOT_THEIRS, ...PICTURE_ROUTES, ...STOCK_ROUTES].sort());
       expect(missing(answers, [...COST_FIELDS(), ...BOOKS_FIELDS()])).toEqual([]);
       // the suppliers' ageing with the rest of the books
       expect(find(answers, '/api/brief/reports/aging?type=supplier').status).toBe(200);
     }
+  });
+
+  it('2.1: the bonus report and the suppliers’ prices are for the books: refused at the till and to a salesperson, read by a viewer', async () => {
+    // someone with the sales role alone (the cashier above has the till's role too)
+    await made(post('/api/users', { username: 'las3', name: 'Las', password: 'las3-pass-123', roles: ['sales'] }));
+    const seller = await signIn('las3', 'las3-pass-123');
+    for (const url of ['/api/bonus/report', `/api/bonus/supplier-prices?itemId=${at.teaId}`, '/api/bonus/supplier-prices?itemId=none']) {
+      for (const who of [cashier, seller]) expect((await get(url, who)).statusCode, url).toBe(403);
+    }
+    expect((await get('/api/bonus/report', viewer)).json().given).toEqual([expect.objectContaining({ itemCode: 'TEA', partyName: 'Raz', qtyMilli: 1_000, cost: expect.any(Number) })]);
+    expect((await get(`/api/bonus/supplier-prices?itemId=${at.teaId}`, viewer)).json().rows).toEqual([
+      expect.objectContaining({ partyName: 'Las', unitPrice: TEA_BOUGHT_AT, paidQtyMilli: 40_000, freeQtyMilli: 0, returnedMilli: 1_000, costPerUnitIqd: TEA_BOUGHT_AT })
+    ]);
   });
 
   it('tells the app who sees what', async () => {

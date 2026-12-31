@@ -12,6 +12,10 @@ export interface ApiKeyView {
 }
 export interface WebhookView {
   id: string; url: string; events: WebEvent[]; active: boolean; lastStatus: number | null; lastDeliveryAt: string | null; createdBy: string; createdAt: string;
+  /** 2.1: this PC can't read its signing secret (the books came from another PC); nothing is sent until a new one is made */
+  needsSecret?: boolean;
+  /** 2.1: its secret was in the company file as given before 2.1: a new one is asked for (it still works until then) */
+  secretWasOpen?: boolean;
 }
 export interface WebApiOverview {
   available: boolean; keys: ApiKeyView[]; webhooks: WebhookView[]; scopes: WebScope[]; events: WebEvent[];
@@ -40,6 +44,8 @@ export const webApiClient = {
   createWebhook: (body: { url: string; events: WebEvent[] }) => request<{ secret: string; view: WebhookView }>('POST', '/api/webapi/webhooks', body),
   updateWebhook: (id: string, body: { url?: string; events?: WebEvent[]; active?: boolean }) => request<WebhookView>('PUT', `/api/webapi/webhooks/${id}`, body),
   deleteWebhook: (id: string) => request<void>('DELETE', `/api/webapi/webhooks/${id}`),
+  /** a new signing secret, shown once: the old one stops counting at once */
+  renewWebhookSecret: (id: string) => request<{ secret: string; view: WebhookView }>('POST', `/api/webapi/webhooks/${id}/secret`, {}),
   testWebhook: (id: string) => request<{ status: number }>('POST', `/api/webapi/webhooks/${id}/test`, {}),
   network: () => request<NetworkForWeb>('GET', '/api/network'),
   /** a new office key for websites (admin): the old one stops opening requests at once */

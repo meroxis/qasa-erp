@@ -1,9 +1,14 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { OutboxItem } from '../src/outbox';
+import { OfficeError } from '../src/answers';
+import { explainWith } from '../src/explain';
+import { LANGS, qty, translate, type Key } from '../src/i18n';
+import { outcomeOf, type OutboxItem } from '../src/outbox';
 import type { OrderDetail } from '../src/staff/api';
 import {
   addStockLine, arrivalBody, arrivalProblem, arrivalWaiting, moreThanThere, receivable, scannedQtyMilli, setStockLine, toComeOf, transferBody, transferProblem,
-  wholeUnits, type StockLine
+  wholeUnits, type StockLine, stockLeftAfter
 } from '../src/staff/stock';
 
 // 1.1: stock moved between warehouses and goods received against an order, from what was scanned
@@ -11,6 +16,61 @@ import {
 const names = (en: string) => ({ ar: en, en, ku: en });
 const charger = { id: 'i-1', code: 'CH1', name: names('Charger'), unit: 'piece', trackStock: true };
 const cable = { id: 'i-2', code: 'CB2', name: names('Cable'), unit: 'piece', trackStock: true };
+
+// 1.3: stock with batches (Qasa ERP 2.1). The phone sends an item and a quantity; which batch goes is the office's work
+describe('goods the office will not move because of their batch', () => {
+  const BATCH_TEXTS: readonly (readonly [string, Key])[] = [
+    ['batch_insufficient', 'errBatchInsufficient'], ['batch_expired', 'errBatchExpired'], ['batch_held', 'errBatchHeld'], ['batch_invalid', 'errBatchInvalid']
+  ];
+  // a detail as the office sends it (packages/server/src/batches.ts), with the item and the batch the texts don't name
+  const detail = (code: string) => ({ code, line: 2, itemId: 'i-1', available: 3000, batch: 'B-7', expiry: '2027-03-31' });
+  const refusal = (...details: unknown[]) => new OfficeError(400, 'validation', details);
+
+  it('says which line, why and how much there is, in each language', () => {
+    for (const lang of LANGS) {
+      const t = (k: Key, v?: Record<string, string | number>) => translate(lang, k, v);
+      const general = t('validation');
+      for (const [code, key] of BATCH_TEXTS) {
+        const text = explainWith(t, refusal({ code: 'schema' }, detail(code)));
+        expect(text, `${code} ${lang}`).toBe(t(key, code === 'batch_invalid' ? { n: 2 } : { n: 2, a: qty(3000) }));
+        expect(text, `${code} ${lang}`).not.toBe(general);
+        expect(text, `${code} ${lang}`).not.toMatch(/[{}]|batch_/);
+        expect(text, `${code} ${lang}`).toContain('2');
+      }
+    }
+  });
+
+  it('is the general text when the office sends no line or no quantity, never a sentence with a gap', () => {
+    const t = (k: Key, v?: Record<string, string | number>) => translate('en', k, v);
+    for (const [code] of BATCH_TEXTS) {
+      expect(explainWith(t, refusal({ code })), code).toBe(t('validation'));
+      expect(explainWith(t, refusal({ code, line: 'two', available: -1 })), code).toBe(t('validation'));
+    }
+  });
+
+  it('is said again under Waiting to send, where a transfer that waited was refused', () => {
+    const t = (k: Key, v?: Record<string, string | number>) => translate('en', k, v);
+    for (const [code] of BATCH_TEXTS) {
+      const outcome = outcomeOf(refusal(detail(code)));
+      if (typeof outcome === 'string') throw new Error(`${code} must be a refusal, not ${outcome}`);
+      expect(outcome.refused).toBe(code);
+      // (the list reads it back from what the outbox kept: refusalOf in screens/more.tsx)
+      expect(explainWith(t, refusal({ ...outcome.detail, code: outcome.refused })), code).toBe(explainWith(t, refusal(detail(code))));
+    }
+  });
+
+  it('is said in the PC\'s own words', () => {
+    // the desktop's texts, when the monorepo is here
+    const file = join(__dirname, '..', '..', 'web', 'src', 'i18n', 'batches.ts');
+    if (!existsSync(file)) return;
+    const source = readFileSync(file, 'utf8');
+    for (const [code, key] of BATCH_TEXTS) {
+      const texts = new RegExp(`^  err_${code}: \\[\\s*'([^']+)',\\s*'([^']+)',\\s*'([^']+)'\\s*\\]`, 'm').exec(source);
+      if (!texts) throw new Error(`err_${code} is not in batches.ts`);
+      expect(LANGS.map((lang) => translate(lang, key)), code).toEqual(texts.slice(1));
+    }
+  });
+});
 
 describe('moving stock between warehouses', () => {
   it('adds a scan to its line (the same item again adds up), counts a box\'s barcode as the box, and takes a line off at zero', () => {
@@ -98,5 +158,13 @@ describe('goods received against a purchase order', () => {
     expect(arrivalWaiting([item({ error: 'po_receipt_pending' })], 'po-1')).toBe(false);
     expect(arrivalWaiting([item({ kind: 'transfer' })], 'po-1')).toBe(false);
     expect(arrivalWaiting([], 'po-1')).toBe(false);
+  });
+});
+
+describe('a transfer once it has gone', () => {
+  it('keeps what was added while it was on its way', () => {
+    const line = (id: string, qtyMilli: number) => ({ item: { id, code: id, name: { ar: '', en: id, ku: '' }, unit: 'piece' }, qtyMilli });
+    expect(stockLeftAfter([line('b', 1000), line('a', 5000)], [line('a', 2000)])).toEqual([line('b', 1000), line('a', 3000)]);
+    expect(stockLeftAfter([line('a', 2000)], [line('a', 2000)])).toEqual([]);
   });
 });

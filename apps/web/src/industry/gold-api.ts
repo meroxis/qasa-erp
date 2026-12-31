@@ -42,7 +42,7 @@ export const goldApi = {
   stock: () => request<{ byKarat: GoldStockRow[]; fineMg: number; value: number }>('GET', '/api/gold/stock'),
   suppliers: () => request<GoldSupplierView[]>('GET', '/api/gold/suppliers'),
   setBasis: (partyId: string, basisKarat: 21 | 24) => request<unknown>('PUT', `/api/gold/suppliers/${partyId}`, { basisKarat }),
-  docs: (f: { kind?: GoldDocKind; status?: GoldDocStatus; partyId?: string } = {}) => request<GoldDocView[]>('GET', '/api/gold/docs' + qs(f)),
+  docs: (f: { kind?: GoldDocKind; status?: GoldDocStatus; partyId?: string; limit?: string } = {}) => request<GoldDocView[]>('GET', '/api/gold/docs' + qs(f)),
   // what books money or stock goes with a key held until the server answers (send-once.ts): a second tap, or a retry
   // after the link dropped, is answered with the first one and books nothing twice
   createDoc: (body: GoldDocInput) => sendOnce<GoldDocView>('POST', '/api/gold/docs', body),

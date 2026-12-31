@@ -8,7 +8,7 @@ import { useI18n, type Key } from '../i18n.ts';
 import { go, href } from '../router.ts';
 import { averageCost, qtyText, unitName } from './Items.tsx';
 import {
-  ADJUSTMENT_REASONS, adjustmentsApi, parseCountText,
+  ADJUSTMENT_REASONS, adjustmentsApi, COUNT_SHEET_HEADINGS, parseCountText,
   type AdjustmentAccounts, type AdjustmentInput, type AdjustmentReason, type AdjustmentView, type CountSheetRow
 } from '../industry/adjustments-api.ts';
 import { worksApi, type JobSummaryView } from '../industry/works-api.ts';
@@ -858,7 +858,7 @@ export function StockCount() {
 
   function exportSheet() {
     downloadCsv(`count-sheet-${date}.csv`, [
-      ['code', 'barcode', 'name', 'books', 'counted'],
+      [...COUNT_SHEET_HEADINGS],
       ...rows.map((r) => [r.code, r.barcode, i18n.name(r.name), bookOf(r) / 1000, ''])
     ]);
   }

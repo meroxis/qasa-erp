@@ -29,6 +29,8 @@ export const BUSINESS_CARDS: readonly BusinessCard[] = [
   { type: 'clothingShop', group: 'shops', pages: ['cw_title', 'pos_title', 'lb_title', 'items', 'of_title'] },
   { type: 'goldShop', group: 'shops', pages: ['gd_title', 'pos_title', 'invoices', 'items'] },
   { type: 'wholesale', group: 'shops', pages: ['ws_title', 'invoices', 'customers', 'po_title', 'purchaseInvoices'] },
+  // 2.1: it has the wholesale and the pharmacy pages of its own (core businessPages)
+  { type: 'medicineWarehouse', group: 'shops', pages: ['ws_title', 'phm_title', 'ex_title', 'po_title', 'customers'] },
   { type: 'restaurant', group: 'shops', pages: ['rs_restaurant', 'pos_title', 'items', 'br_expenses'] },
   { type: 'engineeringWorks', group: 'services', pages: ['ew_jobs', 'qt_title', 'purchaseInvoices', 'br_expenses'] },
   { type: 'electricalSolar', group: 'energy', pages: ['sl_title', 'qt_title', 'items', 'installments'] },

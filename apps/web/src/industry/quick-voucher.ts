@@ -1,5 +1,5 @@
 import { toBase, toWesternDigits, type CurrencyCode } from '@qasa/core';
-import type { EntryView, InvoiceView, Permission, VoucherApprovalState } from '../api.ts';
+import type { AccountView, EntryView, InvoiceView, Permission, VoucherApprovalState } from '../api.ts';
 
 /**
  * 1.4, "Receive payment" and "Pay supplier": what the short form works out before it asks the server (which decides
@@ -24,6 +24,16 @@ export interface QuickVoucherPreset {
    * form opens with what it said, and saving takes the old one back as the new one is made
    */
   again?: { id: string; amount: number; currency: CurrencyCode; rateX100: number; cashAccountCode: string | null; date: string; note: string };
+}
+
+/**
+ * The safe a form starts with: the company's (`main`), or for someone limited to a branch, who is not sent the safes of
+ * the others, the first of their own. The company's would leave the box empty and be refused on saving. Until the
+ * accounts are here, the company's; '' when they have no safe at all.
+ */
+export function ownSafe(accounts: readonly Pick<AccountView, 'code' | 'postable'>[], main: string | null | undefined): string {
+  if (!main || !accounts.length || accounts.some((a) => a.code === main)) return main ?? '';
+  return accounts.find((a) => a.postable && a.code.startsWith('18') && !a.code.startsWith('183'))?.code ?? '';
 }
 
 /**

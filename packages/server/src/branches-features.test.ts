@@ -1,7 +1,7 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { openDatabase, type Db } from './db.ts';
+import { openDatabase, transaction, type Db } from './db.ts';
 import { buildApp } from './app.ts';
 import { resetLoginThrottle } from './auth.ts';
 import { setLicensePublicKeyForTests } from './license.ts';
@@ -79,6 +79,19 @@ afterEach(async () => {
   db.close();
 });
 
+/** `n` more rows like this one, a day newer: written straight into the books, as hundreds of requests are slow */
+function newer(table: string, like: string, n: number, extra: (i: number) => Record<string, string> = () => ({})) {
+  const base = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(like) as Record<string, string | number | null>;
+  const columns = Object.keys(base);
+  const insert = db.prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`);
+  transaction(db, () => {
+    for (let i = 0; i < n; i++) {
+      const row: Record<string, string | number | null> = { ...base, id: `${table}-${i}`, date: '2026-11-11', ...extra(i) };
+      insert.run(...columns.map((c) => row[c] ?? null));
+    }
+  });
+}
+
 describe('branches and the 2.0 features', () => {
   it("consignment: another branch's documents, and a supplier whose goods are elsewhere, are not a limited user's", async () => {
     await made(await put(`/api/consignment/items/${breadId}`, { supplierId, currency: 'IQD', unitCost: 150 }, owner));
@@ -109,6 +122,90 @@ describe('branches and the 2.0 features', () => {
     expect(mine.statusCode, mine.body).toBe(201);
     expect((await get('/api/consignment/docs', sam)).json().map((d: { id: string }) => d.id)).toEqual([mine.json().id]);
     expect((await get(`/api/consignment/docs/${mine.json().id}`, sam)).statusCode).toBe(200);
+  });
+
+  it("consignment documents and wholesale orders of the branch stay listed however many newer ones the head office has (2.1)", async () => {
+    await made(await put(`/api/consignment/items/${breadId}`, { supplierId, currency: 'IQD', unitCost: 150 }, owner));
+    const receipt = (warehouseId: string) => ({ kind: 'receipt', date: '2026-11-10', supplierId, warehouseId, lines: [{ itemId: breadId, qtyMilli: 10_000 }] });
+    const order = (warehouseId: string) => ({ partyId: customerId, warehouseId, date: '2026-11-10', currency: 'IQD', rateX100: 100, lines: [{ itemId: breadId, qtyMilli: 1_000, unitPrice: 250 }] });
+    const doc = (await made(await post('/api/consignment/docs', receipt(erbil), owner))).id;
+    const mine = (await made(await post('/api/wholesale/orders', order(erbil), owner))).id;
+    // the head office's newer ones, written straight into the books
+    newer('consignment_docs', (await made(await post('/api/consignment/docs', receipt(hq), owner))).id, 200);
+    newer('ws_orders', (await made(await post('/api/wholesale/orders', order(hq), owner))).id, 500, (i) => ({ number: `X-${i}` }));
+    const listed = async (url: string) => (await made(await get(url, sam))).map((d: { id: string }) => d.id);
+    expect(await listed('/api/consignment/docs')).toEqual([doc]);
+    expect(await listed('/api/wholesale/orders')).toEqual([mine]);
+  });
+
+  it("settlements, collections, handovers and daily sheets of the branch stay listed however many newer ones the head office has (2.1)", async () => {
+    const listed = async (url: string, h = sam) => (await made(await get(url, h))).map((d: { id: string }) => d.id);
+    const numbered = (i: number) => ({ number: `X-${i}` });
+    // rows of their own: what is tested is the lists, not how each document is made
+    const row = (table: string, values: Record<string, string | number | null>) => {
+      const columns = Object.keys(values);
+      db.prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`).run(...Object.values(values));
+      return values.id as string;
+    };
+    const at = '2026-11-10T08:00:00.000Z';
+    const made_ = { created_by: 'Mer', created_at: at };
+    const hqSupplier = (await made(await post('/api/parties', { type: 'supplier', name: 'Las Trading' }, owner))).id;
+
+    // consignment: the supplier whose goods are all in Erbil, and one with goods at the head office
+    const settlement = (id: string, supplier: string) => row('consignment_settlements', {
+      id, number: id, date: '2026-11-10', supplier_id: supplier, currency: 'IQD', rate_x100: 100, amount: 1_500, book_value: 1_500, status: 'open', ...made_, updated_at: at
+    });
+    for (const [supplier, warehouse] of [[supplierId, erbil], [hqSupplier, erbil], [hqSupplier, hq]] as const) {
+      row('consignment_moves', {
+        id: `${supplier}-${warehouse}`, item_id: breadId, supplier_id: supplier, warehouse_id: warehouse, date: '2026-11-10', kind: 'received', source_type: 'consignment', source_id: 'x',
+        qty_milli: 1_000, value: 150, currency: 'IQD', ccy_value: 150, created_at: at
+      });
+    }
+    const settled = settlement('mine', supplierId);
+    newer('consignment_settlements', settlement('theirs', hqSupplier), 500, numbered);
+    expect(await listed('/api/consignment/settlements')).toEqual([settled]);
+    expect(await listed('/api/consignment/settlements', owner)).toHaveLength(500);
+
+    // wholesale: Erbil's rep and the head office's
+    const rep = async (name: string, code: string, cashAccount: string) => {
+      const van = (await made(await post('/api/warehouses', { code, name: { ar: name, en: name, ku: name } }, owner))).id;
+      const user = (await made(await post('/api/users', { username: name.toLowerCase(), name, roles: ['sales'], password: `${name}-pass-1` }, owner))).id;
+      return { van, id: (await made(await post('/api/wholesale/reps', { userId: user, name, warehouseId: van, loadWarehouseId: hq, cashAccount }, owner))).id as string };
+    };
+    const raz = await rep('Raz', 'VAN1', '1814');
+    const las = await rep('Las', 'VAN2', '1813');
+    const branchId = (await get('/api/branches', owner)).json().branches[0].id;
+    await made(await put(`/api/branches/${branchId}/warehouses`, { warehouseIds: [erbil, raz.van] }, owner));
+    const collection = (id: string, repId: string) => row('ws_collections', { id, number: id, rep_id: repId, party_id: customerId, date: '2026-11-10', currency: 'IQD', rate_x100: 100, amount: 1_000, ...made_ });
+    const handover = (id: string, repId: string, to: string) => row('ws_handovers', { id, number: id, rep_id: repId, date: '2026-11-10', to_account: to, currency: 'IQD', rate_x100: 100, amount: 1_000, ...made_ });
+    const collected = collection('C-mine', raz.id);
+    newer('ws_collections', collection('C-theirs', las.id), 1_000, numbered);
+    const handed = handover('H-mine', raz.id, '1812');
+    // Erbil's rep's cash that went into the head office's safe is the head office's business
+    newer('ws_handovers', handover('H-theirs', raz.id, '1811'), 500, numbered);
+    expect(await listed('/api/wholesale/collections')).toEqual([collected]);
+    expect(await listed(`/api/wholesale/collections?repId=${raz.id}&from=2026-11-01`)).toEqual([collected]);
+    expect(await listed('/api/wholesale/collections', owner)).toHaveLength(1_000);
+    expect(await listed('/api/wholesale/handovers')).toEqual([handed]);
+    expect(await listed('/api/wholesale/handovers', owner)).toHaveLength(500);
+
+    // delivery: a driver with no cash account belongs to no branch
+    const entry = (await made(await post('/api/entries', {
+      date: '2026-11-10', description: 'Handover', currency: 'IQD', rateX100: 100, lines: [{ accountCode: '21', debit: 1_000, credit: 0 }, { accountCode: '42', debit: 0, credit: 1_000 }]
+    }, owner))).id;
+    const driver = async (name: string, cashAccount?: string) => (await made(await post('/api/delivery/drivers', { name, ...(cashAccount ? { cashAccount } : {}) }, owner))).id as string;
+    const handedOver = (id: string, driverId: string) => row('delivery_handovers', { id, driver_id: driverId, entry_id: entry, amount: 1_000, ...made_ });
+    const drivers = [handedOver('D-1', await driver('Raz', '1812')), handedOver('D-2', await driver('Mer'))];
+    newer('delivery_handovers', handedOver('D-3', await driver('Las', '1815')), 200, () => ({ created_at: '2026-11-11T08:00:00.000Z' }));
+    expect((await listed('/api/delivery/handovers')).sort()).toEqual(drivers);
+    expect(await listed('/api/delivery/handovers', owner)).toHaveLength(200);
+
+    // a daily supplier's sheets
+    const sheet = (id: string, warehouse: string) => row('daily_receipts', { id, party_id: supplierId, date: '2026-11-10', warehouse_id: warehouse, ...made_ });
+    const taken = sheet('R-mine', erbil);
+    newer('daily_receipts', sheet('R-theirs', hq), 60);
+    expect(await listed(`/api/daily-suppliers/${supplierId}/receipts`)).toEqual([taken]);
+    expect(await listed(`/api/daily-suppliers/${supplierId}/receipts`, owner)).toHaveLength(60);
   });
 
   it("till returns: another branch's till sale is not found, read back or paid back from this branch's drawer (2.0.1)", async () => {
@@ -154,6 +251,14 @@ describe('branches and the 2.0 features', () => {
     expect((await get('/api/gold/docs', owner)).json()).toHaveLength(2);
     elsewhere(await get('/api/gold/stock', sam));
     elsewhere(await get('/api/gold/suppliers', sam));
+
+    // 2.1: the branch's own stays listed, however many newer ones the head office has
+    const mine = (await made(await post('/api/gold/docs', { ...receipt(erbil), lines: [{ itemId: ring }] }, owner))).id;
+    const base = db.prepare('SELECT * FROM gold_docs WHERE id = ?').get(atHq.id) as Record<string, string | number | null>;
+    const columns = Object.keys(base);
+    const insert = db.prepare(`INSERT INTO gold_docs (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`);
+    transaction(db, () => { for (let i = 0; i < 201; i++) insert.run(...columns.map((c) => (c === 'id' ? `gold-${i}` : c === 'date' ? '2026-11-11' : base[c] ?? null))); });
+    expect((await made(await get('/api/gold/docs?kind=receipt&limit=201', sam))).map((d: { id: string }) => d.id)).toEqual([mine]);
   });
 
   it("wholesale: another branch's rep, van, orders, collections and handovers; cash is handed over to the branch's own safe", async () => {

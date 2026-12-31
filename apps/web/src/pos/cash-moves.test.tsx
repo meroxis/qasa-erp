@@ -72,6 +72,24 @@ describe('the other cash on a till’s safe', () => {
     expect(wrap(<CashMoveList moves={moves} />, 'ku')).toContain('نەقدی تر لەسەر ئەم قاسەیە');
   });
 
+  it('leaves a dash and a note, not a day without sales, on the report of a cashier who closes blind', () => {
+    const hidden = { IQD: 0, USD: 0 };
+    const seen: ShiftReport = {
+      ...report, sales: hidden, expected: hidden, cashMoves: none, blind: true,
+      items: [{ itemId: 'i1', code: 'S', name: { ar: 'شاي', en: 'Tea', ku: 'چا' }, qtyMilli: 2_000, amount: hidden }],
+      invoices: [{ invoiceId: 'v1', number: 'INV-2026-0001', createdAt: '2026-11-22T08:05:00.000Z', partyName: null, total: 0, currency: 'IQD', status: 'posted' }]
+    } as unknown as ShiftReport;
+    for (const lang of ['ar', 'en', 'ku'] as const) {
+      const i18n = i18nOf(lang);
+      const html = wrap(<ShiftPaper r={seen} />, lang);
+      expect(html, lang).toContain(i18n.t('dc_blindSales'));
+      expect(html, lang).not.toContain(`>${i18n.money(0, 'IQD')}<`);
+      expect(html.split('—</').length - 1, lang).toBeGreaterThanOrEqual(5);
+      expect(html, lang).toContain(i18n.money(100_000, 'IQD'));
+    }
+    expect(wrap(<ShiftPaper r={report} />)).not.toContain(i18nOf('en').t('dc_blindSales'));
+  });
+
   it('is on the X/Z report: the two sums above the expected cash and the documents below', () => {
     const html = wrap(<ShiftPaper r={report} />);
     expect(html.indexOf('Other cash out')).toBeGreaterThan(-1);

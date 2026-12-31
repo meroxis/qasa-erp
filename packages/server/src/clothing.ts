@@ -14,7 +14,7 @@ import { createItem, deleteItem, getItem, updateItem, type ItemView } from './it
 import { userBranchLists } from './branches.ts';
 import { createReturn } from './returns.ts';
 import { getShift, requireRunnable, sell, type SaleInput } from './pos.ts';
-import { assertRefundApproved } from './till-settings.ts';
+import { assertRefundApproved, referenceRate } from './till-settings.ts';
 import { getInvoice } from './invoices.ts';
 import { assertSaleInReach } from './till-returns.ts';
 import type { Actor } from './auth.ts';
@@ -374,6 +374,8 @@ export function updateModel(db: Db, id: string, input: ModelUpdate, actor: Actor
     const colorById = new Map(colors.map((c) => [c.id, c]));
     // the names, prices, category and brand follow to the variants that are there (each keeps its code and barcode)
     const priceChange = input.salePrice !== undefined || input.sizePrices !== undefined;
+    // switched off, its sizes go off with it, and switched on again they come back; any other change leaves each as it is
+    const switched = input.active === false || (input.active === true && Number(row.active) !== 1);
     for (const v of rows) {
       const item = getItem(db, v.item_id);
       // a variant an admin removed stays as it was (restored, it follows the model again at its next change)
@@ -382,7 +384,7 @@ export function updateModel(db: Db, id: string, input: ModelUpdate, actor: Actor
       const price = priceChange ? sizePrice({ salePrice, ...(input.sizePrices ? { sizePrices: input.sizePrices } : {}) }, v.size) : item.salePrice;
       updateItem(db, v.item_id, {
         code: item.code, ...(item.barcode ? { barcode: item.barcode } : {}), name: variantNames(n, v.size, color ? names(color) : null), unit: item.unit,
-        salePrice: price, saleCurrency: item.saleCurrency, trackStock: item.trackStock, active: input.active === false ? false : item.active,
+        salePrice: price, saleCurrency: item.saleCurrency, trackStock: item.trackStock, active: switched ? input.active! : item.active,
         categoryId, brandId
       }, actor.name);
     }
@@ -484,9 +486,35 @@ function exchangeOf(db: Db, returnId: string): { returnId: string; saleId: strin
   const rows = db.prepare("SELECT details FROM audit_log WHERE action = 'exchange' AND entity = 'invoice' AND details LIKE ? ORDER BY id DESC LIMIT 5")
     .all(`%${returnId}%`) as { details: string | null }[];
   const made = rows.map((r) => JSON.parse(r.details ?? '{}') as { returnId?: string; saleId?: string | null }).find((d) => d.returnId === returnId);
-  const total = (id: string | null | undefined) => id ? Number((db.prepare('SELECT total FROM invoices WHERE id = ?').get(id) as { total: number } | undefined)?.total ?? 0) : 0;
   const saleId = made?.saleId ?? null;
-  return { returnId, saleId, difference: total(saleId) - total(returnId) };
+  return { returnId, saleId, difference: drawerMoved(db, returnId, saleId) };
+}
+
+/**
+ * What an exchange moved in the drawer, as its return and its sale are in the books: what the cashier takes, or (below 0)
+ * gives. Not the difference of their totals: the cash of each is rounded to the till's step, and what gift vouchers or
+ * points paid of the goods brought back goes back to them, not out of the drawer.
+ */
+function drawerMoved(db: Db, returnId: string, saleId: string | null): number {
+  return Number((db.prepare(`SELECT COALESCE(SUM(l.debit - l.credit), 0) AS moved FROM invoices i JOIN entry_lines l ON l.entry_id = i.entry_id
+                             WHERE i.id IN (?, ?) AND l.account_code = (SELECT r.cash_account FROM invoices r WHERE r.id = ?)`)
+    .get(returnId, saleId ?? returnId, returnId) as { moved: number }).moved);
+}
+
+/**
+ * The new goods are sold in the receipt's currency, and the exchange window has no price to type: what it sends is each
+ * piece's own price in that currency. A price of nothing for a piece that has one, or the very number of its price in the
+ * other currency (a till PC not updated yet, which priced in the currency the till was on), would book wrong money.
+ */
+function assertPiecePrices(db: Db, lines: readonly { itemId: string; unitPrice: number }[], currency: CurrencyCode): void {
+  const own = db.prepare('SELECT name_ar, name_en, name_ku, sale_price, sale_currency FROM items WHERE id = ?');
+  const wrong = lines.flatMap((l, i) => {
+    const it = own.get(l.itemId) as { name_ar: string; name_en: string; name_ku: string; sale_price: number | null; sale_currency: string } | undefined;
+    const price = Number(it?.sale_price ?? 0);
+    return it && price > 0 && (l.unitPrice === 0 || (it.sale_currency !== currency && l.unitPrice === price)) ? [{ code: 'cl_exchange_price', line: i + 1, item: names(it) }] : [];
+  });
+  // (the second is one a window from before this check has words for)
+  if (wrong.length) throw invalid([...wrong, { code: 'price_invalid' }]);
 }
 
 export function exchange(db: Db, shiftId: string, input: ExchangeInput, actor: Actor): { returnId: string; saleId: string | null; difference: number } {
@@ -500,20 +528,20 @@ export function exchange(db: Db, shiftId: string, input: ExchangeInput, actor: A
   // a till sale of this company's till only: the drawer pays back what came into a drawer
   if (!db.prepare('SELECT 1 FROM pos_sales WHERE invoice_id = ?').get(input.invoiceId)) throw conflict('cl_exchange_not_till_sale');
   if (!input.back.length) throw invalid([{ code: 'cl_exchange_nothing_back' }]);
+  if (input.sale) assertPiecePrices(db, input.sale.lines, original.currency);
   return transaction(db, () => {
     assertRefundApproved(db, input.invoiceId, actor, input.approvals, { cashAccount: shift.cashAccountCode, lines: input.back });
     const back = createReturn(db, input.invoiceId, {
       date: todayIso(), payment: 'cash', cashAccountCode: shift.cashAccountCode, notes: 'exchange', lines: input.back
     }, actor.name, actor, { shiftId });
     let saleId: string | null = null;
-    let saleTotal = 0;
     if (input.sale?.lines.length) {
-      const sold = sell(db, shiftId, { ...input.sale, currency: original.currency, ...(original.currency === 'USD' ? { rateX100: input.sale.rateX100 ?? original.rateX100 } : {}) }, actor);
+      // sold today, so at today's rate: at the old receipt's, a dollar that moved since would have it refused
+      const sold = sell(db, shiftId, { ...input.sale, currency: original.currency, ...(original.currency === 'USD' ? { rateX100: input.sale.rateX100 ?? referenceRate(db) } : {}) }, actor);
       saleId = sold.invoice.id;
-      saleTotal = sold.invoice.total;
     }
     audit(db, actor.name, 'exchange', 'invoice', input.invoiceId, { returnId: back.id, saleId, shiftId });
-    return { returnId: back.id, saleId, difference: saleTotal - back.total };
+    return { returnId: back.id, saleId, difference: drawerMoved(db, back.id, saleId) };
   });
 }
 

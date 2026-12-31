@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BUSINESS_FEATURE, BUSINESS_TYPES, PLANS, PRINT_KINDS, USUAL_PAPER, posByBusiness } from '@qasa/core';
 import { RESTAURANT_TEXT } from '../i18n/restaurant.ts';
@@ -8,10 +9,21 @@ import { I18nContext, isKey, makeI18n } from '../i18n.ts';
 import { NAV } from '../nav.ts';
 import { BUSINESS_CARDS } from '../industry/business-cards.ts';
 import { printKindsFor } from '../industry/Printers.tsx';
-import { dinarPriceOf, nextTableName, TicketContent } from './Restaurant.tsx';
+import { DataContext } from '../components.tsx';
+import { DishButton } from './Kitchen.tsx';
+import { BillDialog, BillPaper, dinarPriceOf, newAreaName, nextTableName, RestaurantOrder, TableTile, TicketContent, type RestaurantPeople } from './Restaurant.tsx';
 
 // Restaurants and cafés (2.1) in the app: the texts in the three languages (one for every refusal the server gives),
 // the business type and its plan, the kitchen's own printer, and what the page works out by itself.
+
+// what a page's requests answered, in the order it asks (null: as the app does it, nothing answered yet)
+const answers = vi.hoisted(() => ({ list: null as unknown[] | null }));
+vi.mock('../components.tsx', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../components.tsx')>();
+  const answered = () => ({ data: answers.list!.shift() ?? null, error: null, loading: false, reload: () => {} });
+  return { ...real, useLoad: ((...args: Parameters<typeof real.useLoad>) => (answers.list ? answered() : real.useLoad(...args))) as typeof real.useLoad };
+});
+afterEach(() => { answers.list = null; });
 
 const entries = Object.entries(RESTAURANT_TEXT) as [string, readonly [string, string, string]][];
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
@@ -34,6 +46,21 @@ describe('texts', () => {
     expect(codes.size).toBeGreaterThan(12);
     for (const code of codes) expect(isKey(`err_${code}`), code).toBe(true);
     for (const m of read('./Restaurant.tsx').matchAll(/\bt\('([a-zA-Z0-9_]+)'/g)) expect(isKey(m[1]!), m[1]).toBe(true);
+  });
+});
+
+describe('a table on the floor', () => {
+  it('with another branch\'s order on it is neither free nor to be opened', () => {
+    const table = { id: 't', areaId: 'a', name: '7', seats: 4, sort: 0, active: true, order: null };
+    for (const lang of ['ar', 'en', 'ku'] as const) {
+      const i18n = makeI18n(lang, 'western', () => {}, () => {});
+      const draw = (taken: boolean) => renderToStaticMarkup(<I18nContext.Provider value={i18n}><TableTile table={{ ...table, ...(taken ? { taken: true as const } : {}) }} order={null} now={0} onOpen={() => {}} /></I18nContext.Provider>);
+      expect(draw(true)).toContain(i18n.t('rs_elsewhere'));
+      expect(draw(true)).toMatch(/<button[^>]* disabled=""/);
+      expect(draw(true)).not.toContain(i18n.t('rs_free'));
+      expect(draw(false)).toContain(i18n.t('rs_free'));
+      expect(draw(false)).not.toContain('disabled');
+    }
   });
 });
 
@@ -217,6 +244,128 @@ describe('the sum shown is the sum booked', () => {
   });
 });
 
+// 2.1: the bill followed the screen's language, while the till's receipt follows the customer's
+describe('the bill\u2019s language', () => {
+  const name = (ar: string, en: string, ku: string) => ({ ar, en, ku });
+  const order = {
+    id: 'o', number: '7', kind: 'table' as const, tableId: 't', tableName: '4', areaId: 'a', areaName: null, guests: 2, partyId: 'p', partyName: 'Las', phone: null, address: null, notes: null,
+    status: 'open' as const, warehouseId: 'w', openedBy: 'Mer', openedAt: '2026-12-16T18:00:00Z', closedAt: null, closedBy: null, billPrintedAt: null, tickets: 1, cancelReason: null,
+    total: 3_000, paid: 0, unpaid: 3_000, unsent: 0, ready: 0, sales: [],
+    lines: [{
+      id: 'l', lineNo: 1, itemId: 'i', code: 'TEA', name: name('شاي', 'Tea', 'چا'), qtyMilli: 3_000, unitPrice: 1_000, amount: 3_000, note: null, ticket: 1, sentAt: null, voided: null,
+      paidMilli: 0, unpaidMilli: 3_000, addedBy: 'Mer', station: 'kitchen' as const, readyAt: null, servedAt: null
+    }]
+  };
+  const sums = { gross: 3_000, offerTotal: 0, offers: [], discount: 0, total: 3_000, cash: 3_000 };
+  const draw = (node: ReactNode, screen: 'ar' | 'en' | 'ku') => renderToStaticMarkup(
+    <DataContext.Provider value={{ accounts: [], settings: { companyName: name('مقهى لاس', 'Las Café', 'کافێی لاس') }, plan: { features: [] }, online: true } as never}>
+      <I18nContext.Provider value={makeI18n(screen, 'western', () => {}, () => {})}>{node}</I18nContext.Provider>
+    </DataContext.Provider>
+  );
+  const bill = (lang: 'ar' | 'en' | 'ku', screen: 'ar' | 'en' | 'ku' = 'ar') => draw(<BillPaper order={order as never} people={1} sums={sums} lang={lang} />, screen);
+
+  it('is the paper\u2019s own, every text on it, whatever the screen is in', () => {
+    const ku = bill('ku');
+    expect(ku).toContain('<div class="rs-bill-host" dir="rtl" lang="ckb">');
+    for (const text of ['کافێی لاس', RESTAURANT_TEXT.rs_bill[2], 'مێزی 4', 'چا', RESTAURANT_TEXT.rs_billNotReceipt[2]]) expect(ku, text).toContain(text);
+    expect(ku).not.toContain(RESTAURANT_TEXT.rs_billNotReceipt[0]);
+    const en = bill('en');
+    expect(en).toContain('<div class="rs-bill-host" dir="ltr" lang="en">');
+    for (const text of ['Las Café', 'BILL', 'Table 4', 'Tea', 'Not a receipt']) expect(en, text).toContain(text);
+    expect(bill('ar', 'en')).toContain('<div class="rs-bill-host" dir="rtl" lang="ar">');
+    // no sum changes with the language
+    for (const lang of ['ar', 'en', 'ku'] as const) expect(bill(lang)).toContain(makeI18n(lang, 'western', () => {}, () => {}).money(3_000, 'IQD'));
+  });
+
+  it('starts at the customer\u2019s language, else the screen\u2019s, and can be changed before printing', () => {
+    const picked = (partyLang: 'ar' | 'en' | 'ku' | null | undefined) => {
+      answers.list = [null];
+      const html = draw(<BillDialog order={{ ...order, ...(partyLang === undefined ? {} : { partyLang }) } as never} cashier={false} onClose={() => {}} />, 'ar');
+      expect(html).toContain(`<span>${RESTAURANT_TEXT.rs_billLang[0]}</span><select class="input">`);
+      return /<option value="(\w+)" selected="">/.exec(html)?.[1];
+    };
+    expect(picked('ku')).toBe('ku');
+    expect(picked('en')).toBe('en');
+    // no customer, none saved, or an office PC from before 2.1, which does not say
+    expect(picked(null)).toBe('ar');
+    expect(picked(undefined)).toBe('ar');
+    // the bill takes the one picked, and the kitchen's tickets stay in the staff's
+    expect(read('./Restaurant.tsx')).toContain('{p && <Bill order={order} people={people} sums={p} lang={lang} />}');
+    expect(read('../industry/KitchenQueue.tsx')).not.toContain('paperLangFor');
+  });
+
+  it('is named with the word the bill has in each language', () => {
+    expect(RESTAURANT_TEXT.rs_billLang).toEqual(['لغة الحساب', 'Bill language', 'زمانی حیساب']);
+    expect(RESTAURANT_TEXT.rs_printBill[0]).toContain('الحساب');
+    expect(RESTAURANT_TEXT.rs_printBill[2]).toContain('حیساب');
+  });
+});
+
+describe('the restaurant\u2019s screens (2.1)', () => {
+  const css = read('../styles.css').replace(/\r\n/g, '\n');
+  const draw = (node: ReactNode, lang: 'ar' | 'en' | 'ku' = 'en') => renderToStaticMarkup(
+    <DataContext.Provider value={{ accounts: [], settings: { defaultRateX100: 142_000 }, plan: { features: ['restaurant'] }, online: true } as never}>
+      <I18nContext.Provider value={makeI18n(lang, 'western', () => {}, () => {})}>{node}</I18nContext.Provider>
+    </DataContext.Provider>
+  );
+  const everyone: RestaurantPeople = { admin: true, waiter: true, cashier: true, supervisor: true, stock: true };
+  const greens = (unsent: number, who = everyone) => {
+    const line = { id: 'l', lineNo: 1, itemId: 'i', code: 'TEA', name: { ar: 'شاي', en: 'Tea', ku: 'چا' }, qtyMilli: 1_000, unitPrice: 1_000, amount: 1_000, note: null, ticket: unsent ? null : 1, sentAt: null, voided: null, paidMilli: 0, unpaidMilli: 1_000, addedBy: 'Mer', station: null, readyAt: null, servedAt: null };
+    answers.list = [{
+      id: 'o', number: '7', kind: 'table', tableId: 't', tableName: '4', areaId: 'a', areaName: null, guests: 2, partyId: null, partyName: null, phone: null, address: null, notes: null, status: 'open',
+      warehouseId: 'w', openedBy: 'Mer', openedAt: '2026-12-16T18:00:00Z', closedAt: null, closedBy: null, billPrintedAt: null, tickets: 1, cancelReason: null, partyLang: null,
+      total: 1_000, paid: 0, unpaid: 1_000, unsent, ready: 0, lines: [line], sales: []
+    }, [], []];
+    const html = draw(<RestaurantOrder id="o" who={who} />);
+    return [...html.matchAll(/<button [^>]*class="([^"]*)"[^>]*>(.*?)<\/button>/g)].filter((m) => m[1]!.split(' ').includes('primary')).map((m) => m[2]!.replace(/<[^>]*>/g, ''));
+  };
+
+  it('have one green button at a time: send what the kitchen does not have, then pay', () => {
+    expect(greens(1)).toEqual(['Send to the kitchen (1)']);
+    expect(greens(0)).toEqual(['Pay all']);
+    // a waiter who takes no money has none once everything is sent
+    expect(greens(0, { ...everyone, cashier: false })).toEqual([]);
+  });
+
+  it('name a new area in each language\u2019s own word', () => {
+    expect(newAreaName(3)).toEqual({ ar: 'القسم 3', en: 'Area 3', ku: 'بەش 3' });
+    expect(read('./Restaurant.tsx')).toContain('restaurantApi.saveArea(null, { name: newAreaName(areas.length + 1) })');
+  });
+
+  it('say which dish is open, not by its colour alone', () => {
+    const dish = (open: boolean) => draw(<DishButton name="Kebab" parts={open ? 2 : null} open={open} onOpen={() => {}} />);
+    expect(dish(true)).toContain('class="rs-dish on" aria-pressed="true"');
+    expect(dish(false)).toContain('class="rs-dish" aria-pressed="false"');
+    expect(css).toContain('.rs-dish.on { background: var(--accent-soft); color: var(--ink); }');
+    expect(read('./Kitchen.tsx')).toContain('open={dishId === d.id}');
+  });
+
+  it('keep words inside a table\u2019s tile and a kitchen card\u2019s head, and join Arabic letters on a ticket', () => {
+    expect(css).toContain('.rs-table .chip { white-space: normal; text-align: center; max-inline-size: 100%; }');
+    expect(css.indexOf('\n.rs-table .chip {')).toBeGreaterThan(css.indexOf('\n.chip {'));
+    expect(/\n\.rs-kticket-head \{[^}]*\}/.exec(css)?.[0]).toContain('flex-wrap: wrap;');
+    expect(css).toContain('\n.rs-kticket .rs-ticket-note {');
+    // letter-spacing on the restaurant's paper and screens is English's alone
+    const spaced = [...css.matchAll(/\n *(\.rs-[^{]*)\{([^}]*)\}/g)].filter((m) => /letter-spacing/.test(m[2]!)).map((m) => m[1]!.trim());
+    expect(spaced).toEqual(['.rs-ticket-head:lang(en)']);
+  });
+
+  it('keep the order beside a long menu, with its lines scrolling inside themselves', () => {
+    const wide = /\n@media screen and \(min-width: 901px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+    expect(wide).toMatch(/\.rs-order > \.rs-ticket \{\s*position: sticky; inset-block-start: 0; overflow: auto;\s*max-block-size: calc\(100dvh - /);
+    // (the list alone would give way to everything else in the card: it keeps its height, and the card scrolls)
+    expect(wide).toMatch(/\.rs-order \.rs-lines \{ flex-shrink: 0; max-height: max\(160px, calc\(100dvh - \d+px\)\); \}/);
+    // after the usual rule for the lines, or that one would win; one column below 901 px, where nothing is pinned
+    expect(css.indexOf('\n@media screen and (min-width: 901px) {')).toBeGreaterThan(css.indexOf('\n.rs-lines {'));
+    expect(css).toContain('@media (max-width: 900px) { .rs-order { grid-template-columns: 1fr; } }');
+  });
+
+  it('call the printers what the app calls them in Kurdish', () => {
+    for (const [key, [, , ku]] of entries) expect(ku, key).not.toContain('پرینتەر');
+    expect(RESTAURANT_TEXT.rs_kitchenHint[2]).toContain('چاپکەرەکان');
+  });
+});
+
 describe('what the pages reach', () => {
   const page = read('./Restaurant.tsx');
   it('closed orders of today from the room, to open one again', () => {
@@ -234,7 +383,7 @@ describe('what the pages reach', () => {
     const win = (text: string) => text.split('\n').filter((l) => l.includes('بردنەوە'));
     expect(win(read('../i18n/restaurant.ts'))).toEqual([]);
     expect(win(read('../../../mobile/src/staff/i18n.ts'))).toEqual([]);
-    for (const v of ['2.1.0', '2.1.0-beta.1']) expect(win(read(`../../../desktop/release-notes/${v}.md`)), v).toEqual([]);
+    expect(win(read('../../../desktop/release-notes/2.1.0.md'))).toEqual([]);
   });
   it('never shows a raw error on the kitchen screen', () => {
     expect(read('./Kitchen.tsx')).not.toContain('e.message');

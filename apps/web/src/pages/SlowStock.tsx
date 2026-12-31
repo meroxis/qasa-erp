@@ -5,6 +5,7 @@ import { ErrorBox, Icon, downloadCsv, useData, useLoad } from '../components.tsx
 import { useI18n } from '../i18n.ts';
 import { go } from '../router.ts';
 import { printDocument } from '../industry/printing.ts';
+import { MoreRows, useRowsShown } from '../industry/LongList.tsx';
 import { categoriesApi } from '../industry/categories-api.ts';
 import { supermarketReportsApi, type SlowMode, type SlowStockRowView } from '../industry/supermarket-reports-api.ts';
 
@@ -46,6 +47,7 @@ export function SlowStock({ date }: { date: string }) {
     [date, days, mode, coverDays, warehouseId, categoryId, includeNew]
   );
   const rows = data?.rows ?? [];
+  const list = useRowsShown(rows, { reset: data });
   const withValue = books && data?.total.value !== undefined;
   const catName = (r: SlowStockRowView) => (r.categoryName ? i18n.name(r.categoryName) : '');
   // parents first, each followed by its subcategories
@@ -115,7 +117,7 @@ export function SlowStock({ date }: { date: string }) {
                 {mode === 'slow' && <th className="amount">{t('smr_coverDays')}</th>}
               </tr></thead>
               <tbody>
-                {rows.map((r) => (
+                {list.shown.map((r) => (
                   <tr key={r.itemId} className="click" onClick={() => go(`item/${r.itemId}`)}>
                     <td><span className="tree-code">{i18n.digitsOf(r.code)}</span></td>
                     <td>{i18n.name(r.name)}</td>
@@ -128,6 +130,7 @@ export function SlowStock({ date }: { date: string }) {
                     {mode === 'slow' && <td className="amount">{r.coverDays === null ? '—' : i18n.int(r.coverDays)}</td>}
                   </tr>
                 ))}
+                <MoreRows hidden={list.hidden} columns={7 + (withValue ? 1 : 0) + (mode === 'slow' ? 1 : 0)} onMore={list.more} onAll={list.all} />
               </tbody>
             </table>
           )}

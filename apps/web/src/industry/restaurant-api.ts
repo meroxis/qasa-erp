@@ -1,4 +1,4 @@
-import type { Names, RsOrderKind, RsStation, RsTicketMode } from '@qasa/core';
+import type { Lang, Names, RsOrderKind, RsStation, RsTicketMode } from '@qasa/core';
 import { qs, request, requestQuietly, type InvoiceView } from '../api.ts';
 import type { ShiftView } from './pos-api.ts';
 import { sendOnce } from './send-once.ts';
@@ -21,16 +21,20 @@ export interface OrderSummary {
   billPrintedAt: string | null; tickets: number; cancelReason: string | null; total: number; paid: number; unpaid: number; unsent: number; ready: number; lineCount?: number;
   /** a cashier who closes blind: a closed order's sums are left out (zero) */
   blind?: true;
+  /** the customer's own language, for the bill (null: no customer, or none saved; absent from an older office PC) */
+  partyLang?: Lang | null;
 }
 export interface OrderView extends OrderSummary {
   lines: OrderLineView[];
   sales: { invoiceId: string; number: string | null; status: string; total: number }[];
 }
+/** A table as it is now. `taken`: an order of another branch's is open on it, which isn't this user's to see. */
+export type FloorTable = TableView & { order: OrderSummary | null; taken?: true };
 export interface FloorView {
   available: boolean;
   /** how many areas there are, those switched off too */
   rooms: number;
-  areas: (AreaView & { tables: (TableView & { order: OrderSummary | null })[] })[];
+  areas: (AreaView & { tables: FloorTable[] })[];
   orders: OrderSummary[];
 }
 export interface TicketView {

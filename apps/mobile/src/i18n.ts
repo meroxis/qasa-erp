@@ -8,6 +8,9 @@ export const isRtl = (lang: Lang) => lang !== 'en';
 /** Each language's own name, for the language switch. */
 export const LANG_NAMES: Record<Lang, string> = { ar: 'العربية', en: 'English', ku: 'کوردی' };
 
+/** The website's privacy policy in the app's language (Arabic is the site's own; English and Kurdish have a folder each). */
+export const privacyUrl = (lang: Lang) => `https://qasaerp.com/${lang === 'ar' ? '' : `${lang}/`}privacy/`;
+
 const BASE = {
   appName: ['قاصة ERP', 'Qasa ERP', 'قاسە ERP'],
   welcome: ['امسح، اعرف السعر والمخزون، وبِع واستلم — من هاتفك.', 'Scan, check prices and stock, sell and collect — from your phone.', 'بارکۆد بخوێنەوە، نرخ و ماوەی کۆگا ببینە، بفرۆشە و پارە وەربگرە — لە مۆبایلەکەتەوە.'],
@@ -26,10 +29,12 @@ const BASE = {
     'From then on the phone connects by itself: on the office Wi-Fi, or from anywhere through Qasa Relay when the PC has it on.',
     'دواتر مۆبایلەکە خۆی پەیوەندی دەکات: لەسەر وایفایی نووسینگە، یان لە هەر شوێنێکەوە لە ڕێگەی Qasa Relay ئەگەر لەسەر کۆمپیوتەرەکە چالاک بێت.'
   ],
+  // not "nothing goes to anyone else": an office whose admin switched product pictures on asks the open databases about
+  // the barcode of an item being added (packages/server/src/product-lookup.ts), so that is said where it matters
   pairPrivacy: [
-    'الاتصال مشفّر من هذا الهاتف إلى حاسوبك، ولا يصل شيء إلى أي جهة أخرى.',
-    'The link is encrypted from this phone to your PC. Nothing goes to anyone else.',
-    'پەیوەندییەکە لەم مۆبایلەوە تا کۆمپیوتەرەکەت شفرەکراوە، و هیچ شتێک ناگاتە هیچ لایەنێکی تر.'
+    'الاتصال مشفّر من هذا الهاتف إلى حاسوب المكتب، وما تُدخله يصل إليه وحده. وإن فعّل المدير صور المواد، يسأل حاسوب المكتب قواعد بيانات المنتجات المفتوحة عن باركود المادة التي تضيفها، ولا يرسل غيره.',
+    'The link is encrypted from this phone to your office PC, and what you enter goes only there. If your admin has switched on product pictures, the office PC asks open product databases about the barcode of an item you add, and sends nothing else.',
+    'پەیوەندییەکە لەم مۆبایلەوە تا کۆمپیوتەری نووسینگە شفرەکراوە، و ئەوەی دەینووسیت تەنها دەگاتە ئەوێ. ئەگەر بەڕێوەبەر وێنەی کاڵاکانی چالاک کردبێت، کۆمپیوتەری نووسینگە بارکۆدی ئەو کاڵایەی زیادی دەکەیت لە بنکەدراوە کراوەکانی بەرهەمەکان دەپرسێت و هیچی تر نانێرێت.'
   ],
   pair: ['امسح رمز الربط', 'Scan the pairing code', 'کۆدی بەستنەوە بخوێنەوە'],
   pairing: ['جارٍ الربط…', 'Pairing…', 'بەستنەوە دەکرێت…'],
@@ -78,7 +83,8 @@ const BASE = {
   invoicesN: ['{n} فاتورة', '{n} invoices', '{n} پسوولە'],
   vsLastWeek: ['اليوم نفسه من الأسبوع الماضي: {v}', 'Same day last week: {v}', 'هەمان ڕۆژی هەفتەی ڕابردوو: {v}'],
   monthSales: ['مبيعات الشهر', 'This month\'s sales', 'فرۆشتنی ئەم مانگە'],
-  cashTotal: ['النقد في الصناديق', 'Cash in the safes', 'پارەی ناو قاسەکان'],
+  // the safes and the banks together, in the PC's words (apps/web/src/i18n/brief.ts)
+  cashTotal: ['النقد في القاصات والمصارف', 'Cash in safes and banks', 'پارەی نەقد لە قاسە و بانکەکان'],
   receivables: ['ديون الزبائن', 'Customers owe', 'قەرزی کڕیاران'],
   lateCustomers: ['زبائن متأخرون (أكثر من 30 يوماً)', 'Late customers (over 30 days)', 'کڕیارانی دواکەوتوو (زیاتر لە 30 ڕۆژ)'],
   daysLate: ['{n} يوماً', '{n} days', '{n} ڕۆژ'],
@@ -151,6 +157,7 @@ const BASE = {
   orderSent: ['أُرسلت الطلبية كعرض سعر. يحوّلها المكتب إلى فاتورة عند التسليم.', 'The order was sent as a quote. The office turns it into an invoice on delivery.', 'داواکارییەکە وەک عەرزی نرخ نێردرا. نووسینگە لە کاتی ڕادەستکردن دەیکاتە پسوولە.'],
   orderNeedsCustomer: ['الطلبية تحتاج زبوناً.', 'An order needs a customer.', 'داواکاری پێویستی بە کڕیارە.'],
   oneCurrency: ['البيع الواحد بعملة واحدة: تُرسل مواد {c} وحدها.', 'One sale is in one currency: the {c} items go on their own.', 'هەر فرۆشتنێک بە یەک دراوە: کاڵاکانی {c} بە تەنها دەنێردرێن.'],
+  saleWaits: ['لم يُرسل بعد، الزبون {c}: {a}', 'Still to be sent, for {c}: {a}', 'هێشتا نەنێردراوە، بۆ {c}: {a}'],
   emptyCart: ['إفراغ البيع', 'Empty the sale', 'بەتاڵکردنەوەی فرۆشتن'],
   linesN: ['{n} سطر', '{n} lines', '{n} دێڕ'],
   phoneNote: ['من تطبيق قاصة على الهاتف', 'From the Qasa phone app', 'لە ئەپی قاسەی مۆبایلەوە'],
@@ -216,11 +223,16 @@ const BASE = {
 
   // ——— outbox ———
   outbox: ['بانتظار الإرسال', 'Waiting to send', 'چاوەڕێی ناردن'],
-  outboxEmpty: ['أُرسل كل شيء.', 'Everything has been sent.', 'هەموو شتێک نێردرا.'],
+  outboxEmpty: ['لا شيء بانتظار الإرسال.', 'Nothing is waiting to be sent.', 'هیچ شتێک چاوەڕێی ناردن نییە.'],
   queued: ['محفوظ على الهاتف، يُرسل عند الاتصال ({n})', 'Kept on the phone, sent when connected ({n})', 'لەسەر مۆبایل پاشەکەوتە، کاتی پەیوەندی دەنێردرێت ({n})'],
   queuedOne: ['محفوظ على الهاتف، يُرسل وحده عند الاتصال.', 'Kept on the phone; it goes by itself once connected.', 'لەسەر مۆبایل پاشەکەوتە؛ کاتی پەیوەندی خۆی دەنێردرێت.'],
   sendNow: ['أرسل الآن', 'Send now', 'ئێستا بنێرە'],
   refusedBy: ['رفضه الحاسوب: {r}', 'Refused by the PC: {r}', 'کۆمپیوتەرەکە ڕەتی کردەوە: {r}'],
+  refusedApart: [
+    '{w}: رفضه الحاسوب، وبقي وحده في «بانتظار الإرسال».\n{r}',
+    '{w}: refused by the PC, and kept apart under Waiting to send.\n{r}',
+    '{w}: کۆمپیوتەرەکە ڕەتی کردەوە، و بە جیا لە «چاوەڕێی ناردن» ماوەتەوە.\n{r}'
+  ],
   refusedN: ['رفض الحاسوب {n} — افتحها لمعرفة السبب.', 'The PC refused {n} — open them to see why.', 'کۆمپیوتەرەکە {n} دانەی ڕەتکردەوە — بیانکەرەوە بۆ زانینی هۆکار.'],
   deleteItem: ['حذف من الهاتف', 'Delete from the phone', 'سڕینەوە لە مۆبایل'],
   deleteConfirm: ['حذف هذا من الهاتف؟ لم يصل إلى المكتب ولا يمكن استرجاعه.', 'Delete this from the phone? It has not reached the office, and it can\'t be brought back.', 'ئەمە لە مۆبایل بسڕدرێتەوە؟ نەگەیشتووەتە نووسینگە و ناگەڕێندرێتەوە.'],
@@ -259,9 +271,9 @@ const BASE = {
   owner: ['المالك', 'The owner', 'خاوەن'],
   privacy: ['سياسة الخصوصية', 'Privacy policy', 'سیاسەتی تایبەتێتی'],
   credits: [
-    'الخطوط: Noto Sans Arabic © The Noto Project Authors، وIBM Plex Sans © IBM Corp.، بترخيص SIL Open Font License 1.1.',
+    'الخطوط: Noto Sans Arabic © The Noto Project Authors، وIBM Plex Sans © IBM Corp.\u200E، بترخيص SIL Open Font License 1.1.',
     'Fonts: Noto Sans Arabic © The Noto Project Authors and IBM Plex Sans © IBM Corp., under the SIL Open Font License 1.1.',
-    'فۆنتەکان: Noto Sans Arabic © The Noto Project Authors و IBM Plex Sans © IBM Corp.، بە مۆڵەتی SIL Open Font License 1.1.'
+    'فۆنتەکان: Noto Sans Arabic © The Noto Project Authors و IBM Plex Sans © IBM Corp.\u200E، بە مۆڵەتی SIL Open Font License 1.1.'
   ],
   unpair: ['فك الربط بهذا الحاسوب', 'Unpair from this PC', 'هەڵوەشاندنەوەی بەستنەوە'],
   unpairConfirm: [
@@ -272,16 +284,17 @@ const BASE = {
   unpairQueued: ['انتباه: {n} لم تُرسل بعد وستُحذف.', 'Careful: {n} not sent yet will be deleted.', 'ئاگاداربە: {n} هێشتا نەنێردراون و دەسڕدرێنەوە.'],
 
   // ——— app lock ———
+  // (a Kurdish text that begins with "PIN" begins with a right-to-left mark: else the whole line is laid out left to right)
   security: ['قفل التطبيق', 'App lock', 'قفڵی ئەپ'],
-  securityHelp: ['رمز PIN يحمي التطبيق إن وقع الهاتف في يد غيرك.', 'A PIN keeps the app closed if the phone is in someone else\'s hands.', 'PIN ئەپەکە دەپارێزێت ئەگەر مۆبایلەکە کەوتە دەستی کەسێکی تر.'],
+  securityHelp: ['رمز PIN يحمي التطبيق إن وقع الهاتف في يد غيرك.', 'A PIN keeps the app closed if the phone is in someone else\'s hands.', '\u200FPIN ئەپەکە دەپارێزێت ئەگەر مۆبایلەکە کەوتە دەستی کەسێکی تر.'],
   setPin: ['تعيين رمز PIN', 'Set a PIN', 'دانانی PIN'],
   changePin: ['تغيير رمز PIN', 'Change the PIN', 'گۆڕینی PIN'],
   removePin: ['إيقاف رمز PIN', 'Turn the PIN off', 'ناچالاککردنی PIN'],
-  newPin: ['رمز PIN جديد (4 إلى 8 أرقام)', 'New PIN (4 to 8 digits)', 'PIN ی نوێ (4 تا 8 ژمارە)'],
+  newPin: ['رمز PIN جديد (4 إلى 8 أرقام)', 'New PIN (4 to 8 digits)', '\u200FPIN ی نوێ (4 تا 8 ژمارە)'],
   confirmPin: ['أعد إدخاله', 'Enter it again', 'دووبارە بینووسەوە'],
   pinMismatch: ['الرمزان غير متطابقين.', 'The two PINs are not the same.', 'هەردوو PIN وەک یەک نین.'],
   pinWeak: ['سهل التخمين. اختر رمزاً آخر.', 'Too easy to guess. Choose another.', 'زۆر ئاسانە بۆ تەخمین. یەکێکی تر هەڵبژێرە.'],
-  pinSet: ['تم تعيين رمز PIN', 'The PIN is set', 'PIN دانرا'],
+  pinSet: ['تم تعيين رمز PIN', 'The PIN is set', '\u200FPIN دانرا'],
   // a phone that acts as an admin or sees the company's figures keeps a PIN: asked for before anything else, never turned off
   pinRequired: ['هذا الهاتف يعرض أرقام الشركة، فيحتاج رمز PIN يحميه إن ضاع أو أخذه أحد.', 'This phone shows the company\'s figures, so it needs a PIN that protects it if it is lost or taken.', 'ئەم مۆبایلە ژمارەکانی کۆمپانیا پیشان دەدات، بۆیە پێویستی بە PIN ێکە کە بیپارێزێت ئەگەر ون بوو یان کەسێک بردی.'],
   biometric: ['البصمة أو الوجه', 'Fingerprint or face', 'پەنجەمۆر یان ڕوخسار'],
@@ -290,12 +303,12 @@ const BASE = {
   lockNow: ['فوراً', 'At once', 'دەستبەجێ'],
   lock1m: ['دقيقة', '1 minute', '1 خولەک'],
   lock5m: ['5 دقائق', '5 minutes', '5 خولەک'],
-  lockTitle: ['أدخل رمز PIN', 'Enter your PIN', 'PIN بنووسە'],
-  lockWrong: ['رمز PIN غير صحيح.', 'Wrong PIN.', 'PIN هەڵەیە.'],
+  lockTitle: ['أدخل رمز PIN', 'Enter your PIN', '\u200FPIN بنووسە'],
+  lockWrong: ['رمز PIN غير صحيح.', 'Wrong PIN.', '\u200FPIN هەڵەیە.'],
   lockWait: ['محاولات كثيرة. حاول بعد {s} ثانية.', 'Too many tries. Try again in {s} seconds.', 'هەوڵی زۆر. دوای {s} چرکە هەوڵ بدەرەوە.'],
   useBiometric: ['استخدم البصمة أو الوجه', 'Use fingerprint or face', 'پەنجەمۆر یان ڕوخسار بەکاربهێنە'],
   unlockPrompt: ['افتح قاصة', 'Unlock Qasa', 'قاسە بکەرەوە'],
-  forgotPin: ['نسيت رمز PIN؟', 'Forgot the PIN?', 'PIN لەبیرت چووە؟'],
+  forgotPin: ['نسيت رمز PIN؟', 'Forgot the PIN?', '\u200FPIN لەبیرت چووە؟'],
   forgotPinConfirm: [
     'سيُفك ربط الهاتف ويُمسح كل ما يحفظه، ومنه ما لم يُرسل بعد. اربطه من جديد من الحاسوب.',
     'This unpairs the phone and wipes everything it keeps, including anything not sent yet. Pair it again from the PC.',
@@ -325,6 +338,7 @@ const BASE = {
   phoneRefused: ['لا يقبل حاسوب المكتب هذا من هذا الهاتف.', 'The office PC doesn\'t take this from this phone.', 'کۆمپیوتەری نووسینگە ئەمە لەم مۆبایلەوە وەرناگرێت.'],
   tooLarge: ['هذا أكبر من أن يُعرض على الهاتف. افتحه على الحاسوب.', 'This is too much to show on a phone. Open it on the PC.', 'ئەمە زۆرە بۆ پیشاندان لەسەر مۆبایل. لەسەر کۆمپیوتەر بیکەرەوە.'],
   officeUpdate: ['حدّث قاصة على حاسوب المكتب إلى آخر إصدار لتستخدم من الهاتف: {f}', 'Update Qasa ERP on the office PC to the latest version to use from the phone: {f}', 'قاسە لەسەر کۆمپیوتەری نووسینگە بۆ دوایین وەشان نوێ بکەرەوە بۆ ئەوەی لە مۆبایلەوە ئەمانە بەکاربهێنیت: {f}'],
+  stillMaking: ['ما زال حاسوب المكتب يعمل على هذا. أعد المحاولة بعد لحظات.', 'The office PC is still working on this. Try again in a moment.', 'کۆمپیوتەری نووسینگە هێشتا کار لەسەر ئەمە دەکات. کەمێکی تر هەوڵ بدەرەوە.'],
   needsOnline: ['يحتاج هذا اتصالاً بحاسوب المكتب.', 'This needs a connection to the office PC.', 'ئەمە پێویستی بە پەیوەندی لەگەڵ کۆمپیوتەری نووسینگە هەیە.'],
   today: ['اليوم', 'Today', 'ئەمڕۆ'],
   yesterday: ['أمس', 'Yesterday', 'دوێنێ'],
@@ -352,8 +366,27 @@ export const TEXT_PARTS: Record<string, Record<string, readonly [string, string,
 export type Key = keyof typeof T;
 export const KEYS = Object.keys(T) as Key[];
 
+/** English for exactly one of what a text counts ("1 line", not "1 lines"); Arabic and Kurdish write the same for both. */
+export const ONE_EN: Partial<Record<Key, string>> = {
+  linesN: '{n} line',
+  invoicesN: '{n} invoice',
+  daysLate: '{n} day',
+  dayLowStock: '{n} item at its reorder level or out',
+  refusedN: 'The PC refused {n} — open it to see why.',
+  receiptsSentWaiting: 'Receipts that were waiting were sent; {n} of them counts once approved on the PC. See Waiting to send.',
+  receiptsSentPosted: '{n} receipt that was waiting was sent and posted.',
+  expSentN: '{n} expense that was waiting has been sent. See Waiting to send.',
+  mvConfirm: 'Move {n} line from {f} to {t}?',
+  rsGuestsN: '{n} guest',
+  othersText: '{n} not sent yet, made on this phone while it was paired for: {w}. It goes by itself once the phone is paired there again for the same person, and never from here.',
+  othersConfirm: 'Delete {n} from the phone? It has not reached any office, and can’t be brought back.',
+  errExpenseTooOld: 'This expense is dated more than {d} day ago. Enter it on the PC.',
+  lockWait: 'Too many tries. Try again in {s} second.'
+};
+
 export function translate(lang: Lang, key: Key, vars?: Record<string, string | number>): string {
-  let text: string = T[key][LANGS.indexOf(lang)] ?? T[key][1];
+  const one = lang === 'en' && Number(vars?.n ?? vars?.s ?? vars?.d) === 1 ? ONE_EN[key] : undefined;
+  let text: string = one ?? T[key][LANGS.indexOf(lang)] ?? T[key][1];
   for (const [k, v] of Object.entries(vars ?? {})) text = text.replace(`{${k}}`, String(v));
   return text;
 }
@@ -364,10 +397,16 @@ export function nameIn(lang: Lang, names: { ar?: string; en?: string; ku?: strin
   return names[lang] || names.ar || names.en || names.ku || '';
 }
 
+/** The company's name in the app's language; from an office that doesn't send the three names, the one it gave when paired. */
+export const companyName = (lang: Lang, names: Parameters<typeof nameIn>[1], paired: string | undefined): string => nameIn(lang, names) || paired || '';
+
 // ——— numbers as the desktop shows them: Western digits, grouped, the sign and "$" kept with the digits ———
 
 /** Left-to-right isolate: "$1,500.00" keeps its "$" on the left inside Arabic and Kurdish text. */
 export const ltr = (text: string) => `⁦${text}⁩`;
+
+/** A phone number kept on one line: no-break spaces between its groups of digits. */
+export const onePhone = (phone: string) => phone.trim().replace(/\s+/g, '\u00A0');
 
 const group = (whole: string) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 

@@ -7,6 +7,30 @@ export const STAFF_T = {
   // ——— what waits in the outbox ———
   kindExpense: ['مصروف', 'Expense', 'خەرجی'],
   kindTransfer: ['مناقلة', 'Transfer', 'گواستنەوە'],
+  // (made while the phone was paired for another company or person)
+  othersTitle: ['لشركة أو لشخص آخر', 'For another company or person', 'بۆ کۆمپانیا یان کەسێکی تر'],
+  othersText: [
+    '{n} لم تُرسل بعد، سُجّلت على هذا الهاتف حين كان مربوطاً لـ: {w}. تُرسل وحدها إذا رُبط الهاتف هناك من جديد للشخص نفسه، ولا تُرسل من هنا أبداً.',
+    '{n} not sent yet, made on this phone while it was paired for: {w}. They go by themselves once the phone is paired there again for the same person, and never from here.',
+    '{n} هێشتا نەنێردراون؛ لەم مۆبایلە تۆمار کراون کاتێک بەسترابووەوە بە: {w}. کاتێک مۆبایلەکە دووبارە بۆ هەمان کەس لەوێ ببەسترێتەوە خۆیان دەنێردرێن، و هەرگیز لێرەوە نانێردرێن.'
+  ],
+  othersDelete: ['حذفها', 'Delete them', 'سڕینەوەیان'],
+  othersConfirm: [
+    'حذف {n} من الهاتف؟ لم تصل إلى أي مكتب ولا يمكن استرجاعها.',
+    'Delete {n} from the phone? They have not reached any office, and can’t be brought back.',
+    '{n} لە مۆبایل بسڕدرێنەوە؟ نەگەیشتوونەتە هیچ نووسینگەیەک و ناگەڕێندرێنەوە.'
+  ],
+  // (a count kept while it isn't known whether the warehouse has one open)
+  countAsList: [
+    'تصل إلى الحاسوب قائمةً منفصلة (الإعدادات ← شبكة المكتب ← الهواتف)، لا داخل جرد مفتوح.',
+    'It reaches the PC as a list of its own (Settings → Office network → Phones), not inside an open count.',
+    'وەک لیستێکی جیا دەگاتە کۆمپیوتەر (ڕێکخستنەکان ← تۆڕی نووسینگە ← مۆبایلەکان)، نەک لەناو جەردێکی کراوەدا.'
+  ],
+  countOverList: [
+    'انتهى الجرد المفتوح على الحاسوب قبل وصول هذه الكميات: وصلت قائمةً منفصلة (الإعدادات ← شبكة المكتب ← الهواتف).',
+    'The open count was finished on the PC before this got there: it is there as a list of its own (Settings → Office network → Phones).',
+    'جەردە کراوەکە لەسەر کۆمپیوتەر تەواو کرا پێش ئەوەی ئەم بڕانە بگەن: وەک لیستێکی جیا گەیشتن (ڕێکخستنەکان ← تۆڕی نووسینگە ← مۆبایلەکان).'
+  ],
   kindArrival: ['استلام بضاعة', 'Goods received', 'وەرگرتنی کاڵا'],
 
   // ——— an expense with the photo of its receipt ———
@@ -41,12 +65,14 @@ export const STAFF_T = {
 
   // ——— a customer's invoice or statement as a PDF ———
   shrInvoices: ['الفواتير', 'Invoices', 'پسوولەکان'],
+  shrBlind: ['الإغلاق أعمى: مبالغ المبيعات مخفية هنا.', 'Blind close: the sales amounts are hidden here.', 'داخستنی کوێر: بڕی پارەی فرۆشتنەکان لێرە شاردراوەتەوە.'],
   shrNoInvoices: ['لا فواتير مرحّلة لهذا الزبون في آخر 3 أشهر.', 'No posted invoices for this customer in the last 3 months.', 'هیچ پسوولەیەکی پۆستکراو بۆ ئەم کڕیارە لە 3 مانگی ڕابردوودا نییە.'],
   shrSendPdf: ['إرسال كملف PDF', 'Send as PDF', 'ناردن وەک PDF'],
   shrHow: ['يُنشأ ملف PDF على هذا الهاتف، ثم تختار واتساب (أو تطبيقاً آخر) والمحادثة. لا يُرسل شيء دون ضغطتك.', 'A PDF is made on this phone; then you pick WhatsApp (or another app) and the chat. Nothing is sent without your tap.', 'فایلێکی PDF لەسەر ئەم مۆبایلە دروست دەکرێت؛ پاشان واتسئاپ (یان ئەپێکی تر) و گفتوگۆکە هەڵدەبژێریت. هیچ شتێک بەبێ لێدانی تۆ نانێردرێت.'],
   shrLang: ['لغة الملف', 'Language of the file', 'زمانی فایلەکە'],
   shrMaking: ['جارٍ إنشاء ملف PDF…', 'Making the PDF…', 'فایلی PDF دروست دەکرێت…'],
   shrFailed: ['تعذّر إنشاء ملف PDF.', 'Couldn’t make the PDF.', 'نەتوانرا فایلی PDF دروست بکرێت.'],
+  shrTooLong: ['استغرق إنشاء ملف PDF وقتاً طويلاً فتوقف. حاول مجدداً.', 'Making the PDF took too long and was stopped. Try again.', 'دروستکردنی فایلی PDF زۆری خایاند و وەستێنرا. دووبارە هەوڵ بدەرەوە.'],
   shrOpenChat: ['فتح محادثة الزبون مع رسالة', 'Open the customer’s chat with a message', 'کردنەوەی گفتوگۆی کڕیار لەگەڵ نامەیەک'],
   shrNoNumber: ['لا يوجد لهذا الزبون رقم موبايل صالح لواتساب.', 'This customer has no mobile number WhatsApp can use.', 'ئەم کڕیارە ژمارەی مۆبایلی دروستی بۆ واتسئاپ نییە.'],
   shrMsgInvoice: ['فاتورة رقم {n} بتاريخ {d}', 'Invoice {n} of {d}', 'پسوولەی ژمارە {n} لە بەرواری {d}'],
@@ -60,6 +86,8 @@ export const STAFF_T = {
   pdfStatement: ['كشف حساب', 'Account statement', 'کەشفی هەژمار'],
   pdfNumber: ['الرقم', 'Number', 'ژمارە'],
   pdfItem: ['المادة', 'Item', 'کاڵا'],
+  pdfBatch: ['الوجبة', 'Batch', 'وەجبە'],
+  pdfExpiry: ['تاريخ الانتهاء', 'Expiry date', 'بەرواری بەسەرچوون'],
   pdfSubtotal: ['المجموع قبل الخصم', 'Subtotal', 'کۆ پێش داشکاندن'],
   pdfDiscount: ['الخصم', 'Discount', 'داشکاندن'],
   pdfPaid: ['المدفوع', 'Paid', 'دراو'],
@@ -112,6 +140,8 @@ export const STAFF_T = {
   rcvAlreadyQueued: ['ما وصل لهذا الأمر بانتظار الإرسال. أرسله أولاً.', 'What arrived for this order is already waiting to be sent. Send it first.', 'ئەوەی بۆ ئەم داواکارییە گەیشتووە چاوەڕێی ناردنە. سەرەتا بینێرە.'],
 
   // ——— the office's refusals (src/staff/errors.ts) ———
+  errBranchForbidden: ['هذا خارج فروعك.', 'That’s outside your branches.', 'ئەمە لە دەرەوەی لقەکانی تۆیە.'],
+  errItemInvalid: ['هذه المادة موقوفة عن الاستعمال أو محذوفة على الحاسوب.', 'This item is switched off or removed on the PC.', 'ئەم کاڵایە لەسەر کۆمپیوتەر ناچالاک کراوە یان سڕاوەتەوە.'],
   errPhotoInvalid: ['هذه ليست صورة JPEG صالحة.', 'That isn’t a valid JPEG photo.', 'ئەمە وێنەیەکی JPEG ی دروست نییە.'],
   errPhotoTooLarge: ['الصورة كبيرة جداً (الحد 400 كيلوبايت).', 'The photo is too large (400 KB at most).', 'وێنەکە زۆر گەورەیە (زۆرترین 400 کیلۆبایت).'],
   errDateFuture: ['لا يمكن التسجيل ليوم لم يأتِ بعد.', 'You can’t record this for a day that hasn’t come yet.', 'ناتوانیت ئەمە بۆ ڕۆژێک تۆمار بکەیت کە هێشتا نەهاتووە.'],
@@ -122,13 +152,19 @@ export const STAFF_T = {
   errItemNotStock: ['السطر {n}: الخدمات لا تُنقل في المخزن', 'Line {n}: services don’t move in stock', 'ڕیزی {n}: خزمەتگوزاری لە کۆگادا ناگوازرێتەوە'],
   errPoPending: ['لهذا الأمر فاتورة استلام مسودة؛ تُرحَّل أو تُحذف أولاً', 'This order has a draft receiving invoice; it is posted or deleted first', 'ئەم داواکارییە پسوولەی وەرگرتنی ڕەشنووسی هەیە؛ سەرەتا پۆست دەکرێت یان دەسڕدرێتەوە'],
   errPoOver: ['الكمية أكثر من المتبقي في أمر الشراء', 'More than is still to come on the order', 'بڕەکە زیاترە لەوەی لە داواکاریی کڕیندا ماوە'],
+  // batches, in the PC's own words (apps/web/src/i18n/batches.ts: err_batch_*; a test compares them)
+  errBatchInsufficient: ['السطر {n}: لا تكفي الكمية في الوجبة (المتوفر {a}).', 'Line {n}: not enough in the batch ({a} available).', 'ڕیزی {n}: بڕی وەجبەکە بەس نییە ({a} هەیە).'],
+  errBatchExpired: ['السطر {n}: المتوفر من غير المنتهي {a} فقط؛ الباقي منتهي الصلاحية.', 'Line {n}: only {a} is within its expiry date; the rest has expired.', 'ڕیزی {n}: تەنها {a} بەسەرنەچووە؛ ئەوانی تر بەسەرچوون.'],
+  errBatchInvalid: ['السطر {n}: الوجبة ليست لهذه المادة.', 'Line {n}: that batch isn’t this item’s.', 'ڕیزی {n}: ئەو وەجبەیە هی ئەم کاڵایە نییە.'],
+  errBatchHeld: ['السطر {n}: إحدى وجبات هذه المادة موقوفة. المتوفر من دونها {a}.', 'Line {n}: a batch of this item is on hold. {a} is available without it.', 'ڕیزی {n}: وەجبەیەکی ئەم کاڵایە ڕاگیراوە. بەبێ ئەو {a} هەیە.'],
 
   // ——— phone app 1.3: a restaurant's waiter ———
   rsTables: ['الطاولات', 'Tables', 'مێزەکان'],
   rsNoRoom: ['لا طاولات بعد: يُعِدّها المدير في صفحة المطعم على الحاسوب.', 'No tables yet: an admin sets them up on the Restaurant page on the PC.', 'هێشتا هیچ مێزێک نییە: بەڕێوەبەر لە پەڕەی چێشتخانە لەسەر کۆمپیوتەر دایدەنێت.'],
   rsNoPlan: ['اشتراك الشركة لا يشمل المطاعم الآن: يمكنك القراءة فقط.', 'The company’s plan doesn’t include restaurants now: you can only look.', 'بەشداریی کۆمپانیاکە ئێستا چێشتخانە ناگرێتەوە: تەنها دەتوانیت بیبینیت.'],
-  rsFamily: ['قسم العوائل', 'Family section', 'بەشی خێزانی'],
+  rsFamily: ['قسم العوائل', 'Family section', 'بەشی خێزانان'],
   rsFree: ['متاحة', 'Free', 'بەتاڵ'],
+  rsElsewhere: ['لفرع آخر', 'Another branch', 'هی لقێکی تر'],
   rsMinutes: ['{n} د', '{n} min', '{n} خولەک'],
   rsReadyN: ['{n} جاهز', '{n} ready', '{n} ئامادەیە'],
   rsUnsentN: ['{n} لم تُرسل', '{n} not sent', '{n} نەنێردراوە'],
@@ -138,7 +174,8 @@ export const STAFF_T = {
   rsOpen: ['فتح', 'Open', 'کردنەوە'],
   rsTakeaway: ['سفري جديد', 'New takeaway', 'سەفەریی نوێ'],
   rsTakeaways: ['سفري', 'Takeaway', 'سەفەری'],
-  rsTakeawayN: ['سفري #{n}', 'Takeaway #{n}', 'سەفەری #{n}'],
+  // (a left-to-right mark before the #: after an Arabic word it would stand on the other side of its number)
+  rsTakeawayN: ['سفري \u200E#{n}', 'Takeaway #{n}', 'سەفەری \u200E#{n}'],
   rsOrder: ['الطلب', 'Order', 'داواکاری'],
   rsTable: ['طاولة {t}', 'Table {t}', 'مێزی {t}'],
   rsClosed: ['دُفع هذا الطلب أو أُغلق.', 'This order is paid or closed.', 'ئەم داواکارییە پارەی دراوە یان داخراوە.'],

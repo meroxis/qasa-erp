@@ -16,6 +16,8 @@ export interface AppData {
   online: boolean;
   /** false for someone limited to branches: no links to the trial balance, final accounts or account statements */
   companyBooks?: boolean;
+  /** limited to some branches: a customer's or supplier's balance the server gives them is those branches' part of it only */
+  branchLimited?: boolean;
   /**
    * 1.4: false for someone the server sends no cost to (purchase prices, average cost, stock value, a sale's cost), and
    * for someone it sends neither the books nor profit to (a cashier): those columns and tiles are not shown
@@ -295,6 +297,16 @@ const PATHS: Record<string, string> = {
   download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
   chevron: 'm9 18 6-6-6-6',
   undo: 'M3 7v6h6M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13',
+  // 2.1: the tools of the print editor, drawn in-house
+  redo: 'M21 7v6h-6M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13',
+  trash: 'M4 7h16M10 3h4M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M10 11v6M14 11v6',
+  copy: 'M9 9h11v12H9ZM5 15H4V3h11v2',
+  line: 'M3 12h18',
+  arrowUp: 'M12 20V4M5 11l7-7 7 7',
+  arrowDown: 'M12 4v16M5 13l7 7 7-7',
+  alignLeft: 'M3 5h18M3 10h11M3 15h18M3 20h11',
+  alignCenter: 'M3 5h18M6.5 10h11M3 15h18M6.5 20h11',
+  alignRight: 'M3 5h18M10 10h11M3 15h18M10 20h11',
   edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z',
   cart: 'M8 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2M19 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12',
   truck: 'M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2M15 18H9M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14M9 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0M19 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
@@ -512,7 +524,7 @@ export function comboRows(options: readonly PickOption[], query: string, opts: {
   return q && found.length === 0 ? [add] : [...rows, add];
 }
 
-export function SearchCombo({ value, options, onChange, placeholder, ariaLabel, invalid, emptyLabel, add, inputRef }: {
+export function SearchCombo({ value, options, onChange, placeholder, ariaLabel, invalid, emptyLabel, add, inputRef, onQuery }: {
   value: string;
   options: PickOption[];
   onChange(id: string): void;
@@ -525,6 +537,8 @@ export function SearchCombo({ value, options, onChange, placeholder, ariaLabel, 
   add?: ComboAdd | undefined;
   /** The box itself, for a page that puts the cursor in it. */
   inputRef?: RefObject<HTMLInputElement | null> | undefined;
+  /** What is being typed, for a page whose options are only the newest: it looks for older ones and adds them. */
+  onQuery?: ((typed: string) => void) | undefined;
 }) {
   const i18n = useI18n();
   const listId = useId();
@@ -564,7 +578,7 @@ export function SearchCombo({ value, options, onChange, placeholder, ariaLabel, 
         value={open ? query : selected ? `${selected.code} — ${selected.label}` : ''}
         onFocus={() => { setOpen(true); setQuery(''); setActive(0); }}
         onBlur={() => window.setTimeout(() => setOpen(false), 150)}
-        onChange={(e) => { setQuery(e.target.value); setActive(0); setOpen(true); }}
+        onChange={(e) => { setQuery(e.target.value); setActive(0); setOpen(true); onQuery?.(e.target.value); }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, matches.length - 1)); }
           // with an "add" row at the end, Up from the first row reaches it
@@ -628,7 +642,7 @@ export function SplitButton({ choices, current, onRun, disabled, busyLabel, menu
     if (!open || typeof document === 'undefined') return;
     const outside = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setOpen(false); arrow.current?.focus(); return; }
+      if (e.key === 'Escape') { setOpen(false); arrow.current?.focus({ preventScroll: true }); return; }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       const items = [...(box.current?.querySelectorAll<HTMLButtonElement>('.menu-item') ?? [])];
       if (!items.length) return;

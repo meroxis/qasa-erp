@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { todayIso, type CurrencyCode } from '@qasa/core';
 import { api, type EntryView, type VoucherInput } from '../api.ts';
+import { ownSafe } from '../industry/quick-voucher.ts';
 import { sendOnce } from '../industry/send-once.ts';
 import { briefApi, EXPENSE_CATEGORIES, type ExpenseCategory } from '../industry/brief-api.ts';
 import { AccountCombo, AmountInput, ErrorBox, Icon, Modal, StatusChip, useData, useLoad, useMay, usePageNav, useToast } from '../components.tsx';
@@ -35,7 +36,9 @@ export function Expenses() {
   const [category, setCategory] = useState<ExpenseCategory | null>(null);
   const [amount, setAmount] = useState<number | null>(null);
   const [currency, setCurrency] = useState<CurrencyCode>('IQD');
-  const [cash, setCash] = useState(() => settings?.postingAccounts.cash ?? '1811');
+  const [cash, setCash] = useState(() => ownSafe(accounts, settings?.postingAccounts.cash ?? '1811'));
+  // (a page opened before the accounts are here)
+  useEffect(() => { setCash((c) => ownSafe(accounts, c)); }, [accounts]);
   const [date, setDate] = useState(todayIso());
   const [note, setNote] = useState('');
   const [error, setError] = useState<unknown>(null);
@@ -114,7 +117,7 @@ export function Expenses() {
         <div className="grid-2" style={{ alignItems: 'end' }}>
           <div className="field">
             <span>{t('br_paidFrom')}</span>
-            {cashAccounts.length > 1
+            {cashAccounts.length > 1 || !cash
               ? <AccountCombo value={cash} onChange={setCash} filter={(a) => a.postable && a.code.startsWith('18')} ariaLabel={t('br_paidFrom')} />
               : <div className="input" aria-readonly="true">{cashAccounts[0] ? i18n.name(cashAccounts[0].name) : cash}</div>}
           </div>

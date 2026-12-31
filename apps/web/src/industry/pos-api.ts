@@ -1,5 +1,5 @@
 import type { CurrencyCode, Names, UnitCode } from '@qasa/core';
-import { qs, request, type InvoiceView, type SendOptions } from '../api.ts';
+import { qs, request, type ControlledAtPost, type InvoiceView, type SendOptions } from '../api.ts';
 import { sendOnce } from './send-once.ts';
 
 /** Point of sale (every plan): shifts on a register, and cash sales posted at once. */
@@ -80,6 +80,12 @@ export interface SaleInput {
   approvals?: string[];
   /** 2.0: gift vouchers that pay part of the sale */
   vouchers?: { code: string; amount: number }[];
+  /**
+   * 2.1: who each controlled medicine on the sale goes to (`lineNo`: the line's place in `lines`, 1 on). Only on a sale
+   * sent live: the till adds it as it sends (offline-till.ts payTillSale), and a sale kept on this PC never has it, so
+   * no patient's name is written to the till PC's disk. The server refuses it together with `offline`.
+   */
+  controlled?: ControlledAtPost[];
   /** qtyMilli in base units, or unit + unitQtyMilli: the quantity in one of the item's units, priced per that unit */
   lines: (({ itemId: string; qtyMilli: number; unitPrice: number } | { itemId: string; unit: UnitCode; unitQtyMilli: number; unitPrice: number }) & { batchId?: string })[];
 }
@@ -94,6 +100,8 @@ export interface TillView {
 export interface TillInput { name: string; cashAccountCode: string; warehouseId: string; drawer?: 'off' | 'cash'; customerDisplay?: boolean; active?: boolean }
 export interface TillSummaryRow {
   tillId: string | null; register: string; shifts: number; sales: Money2; count: number; methods: Record<string, number>; difference: Money2; noSale: number;
+  /** the sums are left out: this user closes blind (an older server doesn't say) */
+  blind?: true;
 }
 export type PosAccounts = Partial<Record<'card' | 'fib' | 'zaincash' | 'qi', string>>;
 

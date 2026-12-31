@@ -625,9 +625,19 @@ describe('the release notes of 1.4.0 (kept as shipped)', () => {
     expect(section('en')).toContain('**Company logo on printed papers (paid plans):** adding or changing the logo is part of Starter, Pro and Business. A logo saved before 1.4 keeps printing on every plan.');
     expect(section('ar')).toContain('**شعار الشركة على المطبوعات (الخطط المدفوعة):** إضافة الشعار أو تغييره من مزايا Starter وPro وBusiness. والشعار المحفوظ قبل 1.4 يبقى يُطبع في كل الخطط.');
     expect(section('ku')).toContain('**لۆگۆی کۆمپانیا لەسەر چاپکراوەکان (پلانەکانی بە پارە):** زیادکردن یان گۆڕینی لۆگۆ بەشێکە لە Starter، Pro و Business. ئەو لۆگۆیەی پێش 1.4 پاشەکەوت کراوە لە هەموو پلانەکاندا هەر چاپ دەکرێت.');
-    expect(store['en-us'].description).toContain('and your logo (paid plans). Choose a design for each document from a gallery with a live preview (standard, modern with lines, classic ledger, modern, half page A5 or an 80 mm thermal receipt)');
+    expect(store['en-us'].description).toContain('and your logo (paid plans). Choose a design for each document from a gallery with a live preview (standard, modern with lines, classic ledger, modern, half page A5, an 80 mm thermal receipt or a shop receipt with a table), or arrange the paper yourself');
     expect(store.ar.description).toContain('وشعارك (الخطط المدفوعة). اختر تصميماً لكل مستند من معرض بمعاينة مباشرة');
     expect(store['ku-arab'].description).toContain('و لۆگۆکەت (پلانەکانی بە پارە). بۆ هەر بەڵگەیەک دیزاینێک لە پێشانگایەک بە پێشبینینی ڕاستەوخۆ هەڵبژێرە');
+    // 2.1: the shop receipt, and the paper arranged by hand
+    expect(words).toContain("pd_g_shopReceipt: ['إيصال محل بجدول', 'Shop receipt with a table', 'وەسڵی دوکان بە خشتە']");
+    expect(store.ar.description).toContain('إيصال محل بجدول)، أو رتّب الورقة بنفسك');
+    expect(store['ku-arab'].description).toContain('وەسڵی دوکان بە خشتە)، یان خۆت پەڕەکە ڕیز بکە');
+    const notes21 = read('apps/desktop/release-notes/2.1.0.md');
+    for (const name of ['Edit on the paper', 'تعديل على الورقة', 'دەستکاری لەسەر پەڕە']) {
+      expect(notes21).toContain(`**${name}**`);
+      expect(read('apps/web/src/i18n/print-editor.ts')).toContain(`'${name}'`);
+    }
+    for (const L of Object.values(store)) expect(L.releaseNotes.length).toBeLessThanOrEqual(1500);
     for (const lang of ['en-us', 'ar', 'ku-arab'] as const) {
       expect(store[lang].features.filter((f) => /logo|شعار|لۆگۆ/.test(f)).every((f) => /\((paid plans|الخطط المدفوعة|پلانەکانی بە پارە)\)$/.test(f)), lang).toBe(true);
     }
@@ -1187,7 +1197,7 @@ describe('the release notes of 1.4.3 (never released on its own: What\'s new sho
   it('upgrades no company file in 1.4.3, so it has no "Before you update" warning', () => {
     // why: 1.4.3 adds no migration; 1.4.2 and 1.4.3 open the same company file (schema 14; 15, the receipt photos,
     // comes with the next release, whose notes say so; 16, the petrol station, with a later one)
-    expect(read('packages/server/src/db.ts')).toMatch(/\{ sql: V14, mysql: \{ tables: true, steps: \(\) => V14_MYSQL_STEPS \} \},?\n( {2}\{ sql: V15, mysql: \{ tables: true, steps: \(\) => V15_MYSQL_STEPS \} \},?\n)?( {2}\{ sql: V16, mysql: \{ tables: true, steps: \(\) => V16_MYSQL_STEPS \} \},?\n( {2}\{ sql: V17, mysql: \{ tables: true, steps: \(\) => V17_MYSQL_STEPS \} \},?\n( {2}\{ sql: V18, mysql: \{ tables: true, steps: \(\) => V18_MYSQL_STEPS \} \},?\n( {2}\{ sql: V19, mysql: \{ tables: true, steps: \(\) => V19_MYSQL_STEPS \}, data: keepFeatureAccounts \},?\n( {2}\{ sql: V20, mysql: 'tables' \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V21, mysql: \{ tables: true, steps: \(\) => V21_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V23, mysql: \{ tables: true, steps: \(\) => V23_MYSQL_STEPS \} \}\n)?)?)?)?)?)?)?)?\];/);
+    expect(read('packages/server/src/db.ts')).toMatch(/\{ sql: V14, mysql: \{ tables: true, steps: \(\) => V14_MYSQL_STEPS \} \},?\n( {2}\{ sql: V15, mysql: \{ tables: true, steps: \(\) => V15_MYSQL_STEPS \} \},?\n)?( {2}\{ sql: V16, mysql: \{ tables: true, steps: \(\) => V16_MYSQL_STEPS \} \},?\n( {2}\{ sql: V17, mysql: \{ tables: true, steps: \(\) => V17_MYSQL_STEPS \} \},?\n( {2}\{ sql: V18, mysql: \{ tables: true, steps: \(\) => V18_MYSQL_STEPS \} \},?\n( {2}\{ sql: V19, mysql: \{ tables: true, steps: \(\) => V19_MYSQL_STEPS \}, data: keepFeatureAccounts \},?\n( {2}\{ sql: V20, mysql: 'tables' \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V21, mysql: \{ tables: true, steps: \(\) => V21_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V23, mysql: \{ tables: true, steps: \(\) => V23_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V24, mysql: \{ tables: true, steps: \(\) => V24_MYSQL_STEPS \} \}\n)?)?)?)?)?)?)?)?)?\];/);
     expect(notes).not.toMatch(/Before you update|قبل التحديث|پێش نوێکردنەوە/);
   });
 
@@ -1234,8 +1244,8 @@ describe('the release notes of 1.4.3 (never released on its own: What\'s new sho
   });
 
   it('offers phone app 1.0.2, and says plainly what goes to Google: never the codes scanned, maybe the scanner\'s statistics', () => {
-    // (Settings offers 1.1.0 from 1.5.0, with the office's phone link that has its features; 1.0.2 was 1.4.3's; 1.2.0 and
-    // 1.3.0 (2.1) are app.json's next builds, not offered yet)
+    // (Settings offers 1.1.0 from 1.5.0 and 1.3.0 from 2.1, each with the office's phone link that has its features; 1.0.2
+    // was 1.4.3's; 1.2.0 was never built)
     const mobile = JSON.parse(read('apps/mobile/app.json')) as { expo: { version: string } };
     expect(['1.0.2', '1.1.0', '1.2.0', '1.3.0']).toContain(mobile.expo.version);
     for (const lang of ['ar', 'en', 'ku'] as const) expect(section(lang), lang).toMatch(/1\.0\.2[\s\S]*SHA-256/);
@@ -1346,7 +1356,7 @@ describe('the release notes of 1.5.0 (kept as shipped; the Store "What\'s new" o
   it('says first that the company file is upgraded to 15, which 1.4.3 and earlier (a Store copy on 1.4.2 too) cannot open', () => {
     // why: 1.5.0 adds migration 15 (entry_images, the receipt photos, and entries' revision), and an app refuses a newer file
     const db = read('packages/server/src/db.ts');
-    expect(db).toMatch(/\{ sql: V15, mysql: \{ tables: true, steps: \(\) => V15_MYSQL_STEPS \} \},?\n( {2}\{ sql: V16, mysql: \{ tables: true, steps: \(\) => V16_MYSQL_STEPS \} \},?\n( {2}\{ sql: V17, mysql: \{ tables: true, steps: \(\) => V17_MYSQL_STEPS \} \},?\n( {2}\{ sql: V18, mysql: \{ tables: true, steps: \(\) => V18_MYSQL_STEPS \} \},?\n( {2}\{ sql: V19, mysql: \{ tables: true, steps: \(\) => V19_MYSQL_STEPS \}, data: keepFeatureAccounts \},?\n( {2}\{ sql: V20, mysql: 'tables' \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V21, mysql: \{ tables: true, steps: \(\) => V21_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V23, mysql: \{ tables: true, steps: \(\) => V23_MYSQL_STEPS \} \}\n)?)?)?)?)?)?)?)?\];/);
+    expect(db).toMatch(/\{ sql: V15, mysql: \{ tables: true, steps: \(\) => V15_MYSQL_STEPS \} \},?\n( {2}\{ sql: V16, mysql: \{ tables: true, steps: \(\) => V16_MYSQL_STEPS \} \},?\n( {2}\{ sql: V17, mysql: \{ tables: true, steps: \(\) => V17_MYSQL_STEPS \} \},?\n( {2}\{ sql: V18, mysql: \{ tables: true, steps: \(\) => V18_MYSQL_STEPS \} \},?\n( {2}\{ sql: V19, mysql: \{ tables: true, steps: \(\) => V19_MYSQL_STEPS \}, data: keepFeatureAccounts \},?\n( {2}\{ sql: V20, mysql: 'tables' \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V21, mysql: \{ tables: true, steps: \(\) => V21_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V23, mysql: \{ tables: true, steps: \(\) => V23_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V24, mysql: \{ tables: true, steps: \(\) => V24_MYSQL_STEPS \} \}\n)?)?)?)?)?)?)?)?)?\];/);
     expect(db).toContain('ALTER TABLE entries ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;');
     expect(db).toContain('export const SCHEMA_VERSION = MIGRATIONS.length;');
     expect(db).toContain('CREATE TABLE entry_images (');
@@ -1358,13 +1368,12 @@ describe('the release notes of 1.5.0 (kept as shipped; the Store "What\'s new" o
     expect(section('ku')).toContain('قاسە ERP 1.4.3 و وەشانەکانی پێشتر فایلێک ناکەنەوە کە 1.5.0 بەرزی کردبێتەوە');
   });
 
-  it('offers phone app 1.1.0 as Settings does and app.json has it, and says truly that a phone on 1.0.x keeps working without the new features', () => {
+  it('offered phone app 1.1.0 (from 2.1 Settings offers 1.3.0, as app.json has it), and says truly that a phone on 1.0.x keeps working without the new features', () => {
     const mobile = JSON.parse(read('apps/mobile/app.json')) as { expo: { version: string; android: { versionCode: number } } };
-    // app.json is at the build Settings offers or ahead of it (1.2.0, code 6, is written but not built yet: Settings
-    // offers a newer phone app only from the office release that comes with it)
+    // Settings offers a newer phone app only from the office release that comes with it, and what it offers is app.json's
     expect(mobile.expo.version).toMatch(/^1\.[1-9]\d*\.\d+$/);
     expect(mobile.expo.android.versionCode).toBeGreaterThanOrEqual(5);
-    expect(read('apps/web/src/pages/Settings.tsx')).toContain("version: '1.1.0',");
+    expect(read('apps/web/src/pages/Settings.tsx')).toContain(`version: '${mobile.expo.version}',`);
     for (const lang of ['ar', 'en', 'ku'] as const) expect(section(lang), lang).toMatch(/1\.1\.0[\s\S]*SHA-256/);
     expect(section('en')).toContain('A phone still on 1.0.x keeps working with 1.5.0 as before, without the new features.');
     expect(section('en')).toContain('1.1 installs over 1.0.x and the phone stays paired');
@@ -1488,7 +1497,7 @@ describe('the release notes of 1.5.1 (kept as shipped: the menu, first on GitHub
   });
 
   it('has the same short Changed section in each language, and no Before you update: the company file stays on schema 15', () => {
-    expect(read('packages/server/src/db.ts')).toMatch(/\{ sql: V15, mysql: \{ tables: true, steps: \(\) => V15_MYSQL_STEPS \} \},?\n( {2}\{ sql: V16, mysql: \{ tables: true, steps: \(\) => V16_MYSQL_STEPS \} \},?\n( {2}\{ sql: V17, mysql: \{ tables: true, steps: \(\) => V17_MYSQL_STEPS \} \},?\n( {2}\{ sql: V18, mysql: \{ tables: true, steps: \(\) => V18_MYSQL_STEPS \} \},?\n( {2}\{ sql: V19, mysql: \{ tables: true, steps: \(\) => V19_MYSQL_STEPS \}, data: keepFeatureAccounts \},?\n( {2}\{ sql: V20, mysql: 'tables' \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V21, mysql: \{ tables: true, steps: \(\) => V21_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V23, mysql: \{ tables: true, steps: \(\) => V23_MYSQL_STEPS \} \}\n)?)?)?)?)?)?)?)?\];/);
+    expect(read('packages/server/src/db.ts')).toMatch(/\{ sql: V15, mysql: \{ tables: true, steps: \(\) => V15_MYSQL_STEPS \} \},?\n( {2}\{ sql: V16, mysql: \{ tables: true, steps: \(\) => V16_MYSQL_STEPS \} \},?\n( {2}\{ sql: V17, mysql: \{ tables: true, steps: \(\) => V17_MYSQL_STEPS \} \},?\n( {2}\{ sql: V18, mysql: \{ tables: true, steps: \(\) => V18_MYSQL_STEPS \} \},?\n( {2}\{ sql: V19, mysql: \{ tables: true, steps: \(\) => V19_MYSQL_STEPS \}, data: keepFeatureAccounts \},?\n( {2}\{ sql: V20, mysql: 'tables' \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V21, mysql: \{ tables: true, steps: \(\) => V21_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V23, mysql: \{ tables: true, steps: \(\) => V23_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V24, mysql: \{ tables: true, steps: \(\) => V24_MYSQL_STEPS \} \}\n)?)?)?)?)?)?)?)?)?\];/);
     expect(section('en')).toMatch(/\n### Changed\n- \*\*One menu group open at a time:\*\*[^\n]+\n$/);
     expect(section('ar')).toMatch(/\n### ما تغيّر\n- \*\*مجموعة واحدة مفتوحة في القائمة:\*\*[^\n]+\n$/);
     expect(section('ku')).toMatch(/\n### گۆڕاوەکان\n- \*\*یەک گرووپی کراوە لە لیستدا:\*\*[^\n]+\n$/);
@@ -1539,7 +1548,7 @@ describe('the release notes of 1.5.2 (kept as shipped: on GitHub only; the Store
   });
 
   it('has the same sections in each language, Before you update first, and upgrades no company file (schema 15)', () => {
-    expect(read('packages/server/src/db.ts')).toMatch(/\{ sql: V15, mysql: \{ tables: true, steps: \(\) => V15_MYSQL_STEPS \} \},?\n( {2}\{ sql: V16, mysql: \{ tables: true, steps: \(\) => V16_MYSQL_STEPS \} \},?\n( {2}\{ sql: V17, mysql: \{ tables: true, steps: \(\) => V17_MYSQL_STEPS \} \},?\n( {2}\{ sql: V18, mysql: \{ tables: true, steps: \(\) => V18_MYSQL_STEPS \} \},?\n( {2}\{ sql: V19, mysql: \{ tables: true, steps: \(\) => V19_MYSQL_STEPS \}, data: keepFeatureAccounts \},?\n( {2}\{ sql: V20, mysql: 'tables' \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V21, mysql: \{ tables: true, steps: \(\) => V21_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V23, mysql: \{ tables: true, steps: \(\) => V23_MYSQL_STEPS \} \}\n)?)?)?)?)?)?)?)?\];/);
+    expect(read('packages/server/src/db.ts')).toMatch(/\{ sql: V15, mysql: \{ tables: true, steps: \(\) => V15_MYSQL_STEPS \} \},?\n( {2}\{ sql: V16, mysql: \{ tables: true, steps: \(\) => V16_MYSQL_STEPS \} \},?\n( {2}\{ sql: V17, mysql: \{ tables: true, steps: \(\) => V17_MYSQL_STEPS \} \},?\n( {2}\{ sql: V18, mysql: \{ tables: true, steps: \(\) => V18_MYSQL_STEPS \} \},?\n( {2}\{ sql: V19, mysql: \{ tables: true, steps: \(\) => V19_MYSQL_STEPS \}, data: keepFeatureAccounts \},?\n( {2}\{ sql: V20, mysql: 'tables' \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V21, mysql: \{ tables: true, steps: \(\) => V21_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V23, mysql: \{ tables: true, steps: \(\) => V23_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V24, mysql: \{ tables: true, steps: \(\) => V24_MYSQL_STEPS \} \}\n)?)?)?)?)?)?)?)?)?\];/);
     const heads = (lang: 'ar' | 'en' | 'ku') => section(lang).split('\n').filter((l) => l.startsWith('### '));
     expect(heads('en')).toEqual(['### Before you update', '### Licences from 0.1.8', '### New', '### Changed', '### Fixed']);
     expect(heads('ar')).toEqual(['### قبل التحديث', '### تراخيص الإصدار 0.1.8', '### الجديد', '### ما تغيّر', '### الإصلاحات']);
@@ -1644,7 +1653,7 @@ describe('the release notes of 1.6.0 (kept as shipped: the petrol station, the t
   it('says first that the company file goes to schema 16, to back up and to update the office server PC with every PC', () => {
     // schema 16 (the petrol station's tables) is the last migration, and a copy of the file is kept before it runs
     const db = read('packages/server/src/db.ts');
-    expect(db).toMatch(/\{ sql: V16, mysql: \{ tables: true, steps: \(\) => V16_MYSQL_STEPS \} \},?\n( {2}\{ sql: V17, mysql: \{ tables: true, steps: \(\) => V17_MYSQL_STEPS \} \},?\n( {2}\{ sql: V18, mysql: \{ tables: true, steps: \(\) => V18_MYSQL_STEPS \} \},?\n( {2}\{ sql: V19, mysql: \{ tables: true, steps: \(\) => V19_MYSQL_STEPS \}, data: keepFeatureAccounts \},?\n( {2}\{ sql: V20, mysql: 'tables' \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V21, mysql: \{ tables: true, steps: \(\) => V21_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V23, mysql: \{ tables: true, steps: \(\) => V23_MYSQL_STEPS \} \}\n)?)?)?)?)?)?)?\];/);
+    expect(db).toMatch(/\{ sql: V16, mysql: \{ tables: true, steps: \(\) => V16_MYSQL_STEPS \} \},?\n( {2}\{ sql: V17, mysql: \{ tables: true, steps: \(\) => V17_MYSQL_STEPS \} \},?\n( {2}\{ sql: V18, mysql: \{ tables: true, steps: \(\) => V18_MYSQL_STEPS \} \},?\n( {2}\{ sql: V19, mysql: \{ tables: true, steps: \(\) => V19_MYSQL_STEPS \}, data: keepFeatureAccounts \},?\n( {2}\{ sql: V20, mysql: 'tables' \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V21, mysql: \{ tables: true, steps: \(\) => V21_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V23, mysql: \{ tables: true, steps: \(\) => V23_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V24, mysql: \{ tables: true, steps: \(\) => V24_MYSQL_STEPS \} \}\n)?)?)?)?)?)?)?)?\];/);
     expect(db).toContain('-before-update-v');
     // the number the notes name is the number of migrations (19: migration-v19.test.ts)
     expect(db).toContain('export const SCHEMA_VERSION = MIGRATIONS.length;');
@@ -1780,7 +1789,7 @@ describe('the release notes of 2.0.0 (kept as shipped: the new till, gold, whole
 
   it('says first that the company file goes to schema 22, to back up and to update the office server PC with every PC', () => {
     const db = read('packages/server/src/db.ts');
-    expect(db).toMatch(/\{ sql: V18, mysql: \{ tables: true, steps: \(\) => V18_MYSQL_STEPS \} \},\n {2}\{ sql: V19, mysql: \{ tables: true, steps: \(\) => V19_MYSQL_STEPS \}, data: keepFeatureAccounts \},?\n( {2}\{ sql: V20, mysql: 'tables' \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V21, mysql: \{ tables: true, steps: \(\) => V21_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V23, mysql: \{ tables: true, steps: \(\) => V23_MYSQL_STEPS \} \}\n)?)?)?)?\];/);
+    expect(db).toMatch(/\{ sql: V18, mysql: \{ tables: true, steps: \(\) => V18_MYSQL_STEPS \} \},\n {2}\{ sql: V19, mysql: \{ tables: true, steps: \(\) => V19_MYSQL_STEPS \}, data: keepFeatureAccounts \},?\n( {2}\{ sql: V20, mysql: 'tables' \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V21, mysql: \{ tables: true, steps: \(\) => V21_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V22, mysql: \{ tables: true, steps: \(\) => V22_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V23, mysql: \{ tables: true, steps: \(\) => V23_MYSQL_STEPS \} \},?\n( {2}\/\/ .*\n)?( {2}\{ sql: V24, mysql: \{ tables: true, steps: \(\) => V24_MYSQL_STEPS \} \}\n)?)?)?)?)?\];/);
     expect(db).toContain('-before-update-v');
     expect(before('en')).toContain('**The company file is upgraded to a new version (22) the first time 2.0.0 opens it.** Take a backup first (**Settings → Backups**)');
     expect(before('en')).toContain('Qasa ERP 1.6.0 and earlier cannot open a file that 2.0.0 has upgraded');
@@ -2399,31 +2408,29 @@ describe('the release checklist (docs/releasing.md) and the handoff notes (docs/
   });
 });
 
-describe('the release notes of this version (2.1.0: restaurants and cafés, recipes, waiters\' phones, counting a shelf at a time; schema 23)', () => {
-  // the app's number: 2.1.0, or one of its betas (2.1.0-beta.N). The 2.1.0 notes are kept ready while a beta is out
+describe('the release notes of this version (2.1.0: restaurants and cafés, medicine warehouses, waiters\' phones, counting a shelf at a time; schema 24)', () => {
   const appVersion = (JSON.parse(read('apps/desktop/package.json')) as { version: string }).version;
-  const version = appVersion.split('-')[0]!;
-  const files = [`apps/desktop/release-notes/${version}.md`, ...(appVersion.includes('-') ? [`apps/desktop/release-notes/${appVersion}.md`] : [])];
+  const version = '2.1.0';
+  const files = [`apps/desktop/release-notes/${version}.md`];
   const sectionOf = (notes: string, lang: 'ar' | 'en' | 'ku') => new RegExp(`^::: ${lang}\\n([\\s\\S]*?)^:::$`, 'm').exec(notes)?.[1] ?? '';
 
-  it('is 2.1.0 (or its beta), the same in the app, the core and the lock file, with notes in Arabic, English and Kurdish', () => {
-    expect(version).toBe('2.1.0');
-    expect(appVersion).toMatch(/^2\.1\.0(-beta\.[1-9]\d?)?$/);
+  it('is 2.1.0, the same in the app, the core and the lock file, with notes in Arabic, English and Kurdish', () => {
+    expect(appVersion).toBe(version);
     expect(read('packages/core/src/version.ts')).toContain(`APP_VERSION = '${appVersion}'`);
     const lock = JSON.parse(read('package-lock.json')) as { packages: Record<string, { version?: string }> };
     expect(lock.packages['apps/desktop']?.version).toBe(appVersion);
     for (const file of files) for (const lang of ['ar', 'en', 'ku'] as const) expect(sectionOf(read(file), lang).trim().length, `${file} ${lang}`).toBeGreaterThan(1500);
   });
 
-  it('has the same sections in each language, and says first that the company file goes to schema 23', () => {
+  it('has the same sections in each language, and says first that the company file goes to schema 24', () => {
     for (const file of files) {
       const notes = read(file);
       const heads = (lang: 'ar' | 'en' | 'ku') => sectionOf(notes, lang).split('\n').filter((l) => l.startsWith('### ')).length;
       expect(heads('ar'), file).toBe(heads('en'));
       expect(heads('ku'), file).toBe(heads('en'));
-      for (const lang of ['ar', 'en', 'ku'] as const) expect(sectionOf(notes, lang).split('\n### ')[0], `${file} ${lang}`).toContain('(23)');
+      for (const lang of ['ar', 'en', 'ku'] as const) expect(sectionOf(notes, lang).split('\n### ')[0], `${file} ${lang}`).toContain('(24)');
     }
-    expect(read('packages/server/src/migration-v23.test.ts')).toContain('expect(SCHEMA_VERSION).toBe(23)');
+    expect(read('packages/server/src/migration-v24.test.ts')).toContain('expect(SCHEMA_VERSION).toBe(24)');
   });
 
   it('names what is new in the words of the app, and phone app 1.3 for the phone features', () => {
@@ -2431,6 +2438,13 @@ describe('the release notes of this version (2.1.0: restaurants and cafés, reci
     expect(sectionOf(notes, 'en')).toContain('Restaurants and cafés');
     expect(sectionOf(notes, 'ar')).toContain('المطاعم والمقاهي');
     expect(sectionOf(notes, 'ku')).toContain('چێشتخانە و کافێ');
+    for (const [lang, words] of Object.entries({
+      en: ['Medicine warehouses', 'Batch recall', '10 + 2', 'Supplier prices', 'Website API', '**Settings → Backups**'],
+      ar: ['مذاخر الأدوية', 'سحب وجبة', '10 + 2', 'أسعار المجهزين', 'ربط المواقع الإلكترونية', '**الإعدادات ← النسخ الاحتياطية**'],
+      ku: ['کۆگای دەرمان', 'کێشانەوەی وەجبە', '10 + 2', 'نرخی دابینکەران', 'بەستنەوەی ماڵپەڕ', '**ڕێکخستنەکان ← باکئەپەکان**']
+    })) for (const w of words) expect(sectionOf(notes, lang as 'ar'), `${lang}: ${w}`).toContain(w);
+    // the website's changelog takes no list inside a list
+    expect(notes).not.toMatch(/^\s+- /m);
     for (const lang of ['ar', 'en', 'ku'] as const) expect(sectionOf(notes, lang), lang).toContain('1.3');
     expect(JSON.parse(read('apps/mobile/app.json')).expo.version).toBe('1.3.0');
   });
@@ -2443,10 +2457,9 @@ describe('the release notes of this version (2.1.0: restaurants and cafés, reci
     }
   });
 
-  it('has release-day steps: 2.0.0 first, a beta, phone app 1.3.0, then 2.1.0', () => {
+  it('has release-day steps: everything on one day, phone app 1.3.0, and no beta', () => {
     const day = read('docs/releasing.md').split(/^(?=## )/m).find((d) => d.startsWith('## Release day for 2.1.0 ')) ?? '';
-    expect(day).toContain('**2.1.0 first.**'.replace('2.1.0', '2.0.0'));
-    expect(day).toContain('`2.1.0-beta.1` sorts above every `2.0.0-beta.N`');
+    expect(day).toContain('no beta, no tag, no Store package, no website');
     expect(day).toContain('**The phone app 1.3.0**');
   });
 });

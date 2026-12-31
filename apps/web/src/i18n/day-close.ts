@@ -26,6 +26,14 @@ export const DAY_CLOSE_TEXT = {
     'Only the registers you opened yourself are shown here, with the sales and new debts of their shifts and the receipts you made.',
     'لێرە تەنها ئەو کاشێرانە دەردەکەون کە خۆت کردووتەتەوە، لەگەڵ فرۆشتن و قەرزە نوێیەکانی شەفتەکانیان و ئەو سەنەدانەی وەرگرتن کە خۆت دروستت کردوون.'
   ],
+  // someone who closes blind (Settings → Tills): the server leaves these sums out, and the pages say so instead of zero.
+  // The first is about an open shift (also in the message to the owner), the second about sales anywhere else
+  dc_blindNote: [
+    'الإغلاق أعمى: مبيعات الوردية المفتوحة وديونها الجديدة ونقدها المتوقع لا تظهر هنا حتى تُغلق.',
+    'Blind close: the sales, new debts and expected cash of the open shift are not shown here until it is closed.',
+    'داخستنی کوێر: فرۆشتن و قەرزە نوێیەکان و پارەی چاوەڕوانکراوی شەفتە کراوەکە لێرە دەرناکەون تا دادەخرێت.'
+  ],
+  dc_blindSales: ['الإغلاق أعمى: مبالغ المبيعات مخفية هنا.', 'Blind close: the sales amounts are hidden here.', 'داخستنی کوێر: بڕی پارەی فرۆشتنەکان لێرە شاردراوەتەوە.'],
   dc_stillOpen: ['لا تزال مفتوحة', 'Still open', 'هێشتا کراوەیە'],
   dc_drawers: ['الأدراج المغلقة: المتوقع والمعدود', 'Closed drawers: expected and counted', 'چەکمەجە داخراوەکان: چاوەڕوانکراو و ژمێردراو'],
   dc_short: ['نقص', 'Short', 'کەم'],

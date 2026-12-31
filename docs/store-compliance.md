@@ -1,7 +1,8 @@
 # Store compliance answers
 
-> Note for Meroxis: these answers match what the software does as of 7 November 2026, and what is
-> said of the Free plan's registration and of item pictures what 2.0.3 does. Re-check them whenever a release
+> Note for Meroxis: the Microsoft Store answers match what the software does as of 7 November 2026, and what is
+> said of the Free plan's registration and of item pictures what 2.0.3 does. The Google Play section was brought up to
+> date on 28 December 2026 for phone app 1.3.0 with Qasa ERP 2.1 (neither released yet). Re-check them whenever a release
 > changes what the app sends, and have a lawyer licensed in Iraq review the public policies before publishing. The
 > public texts are on qasaerp.com: `/privacy/`, `/terms/`, `/eula/`, `/refunds/`, `/acceptable-use/`, `/data/`,
 > `/third-party/` (and the same under `/en/` and `/ku/`).
@@ -75,16 +76,28 @@ policies don't apply).
 
 ## Google Play (Qasa phone app, package `iq.qasaerp.mobile`)
 
-The phone app is not in 1.0 (owner decision): nothing is submitted to Google Play for 1.0. Keep this section for its
-later release.
+The phone app is not in 1.0 (owner decision), and nothing has been submitted to Google Play since: phones get it as a
+signed APK from qasaerp.com/phone/ (1.3.0 with Qasa ERP 2.1; 1.1.0 before it, and 1.2.0 was never built or released).
+Keep this section for the day it goes to Google Play; the answers are 1.3.0's.
 
-**Privacy policy URL:** https://qasaerp.com/en/privacy/ (section "The Qasa phone app").
+**Privacy policy URL:** https://qasaerp.com/en/privacy/ (Arabic: https://qasaerp.com/privacy/, Kurdish:
+https://qasaerp.com/ku/privacy/), section "The Qasa phone app". The app opens the one of its own language. Its text must
+be brought up to date before 1.3.0 is offered: see "The privacy policy's paragraph for phone app 1.3" below.
+
+**What phone app 1.3 adds to what 1.1 handled:**
+
+| What | Where it goes | What stays on the phone |
+|---|---|---|
+| An item's picture chosen from the gallery (as one taken with the camera since 1.0) | The user's own office PC, with the item. It is drawn anew on the phone (a JPEG at most 800 px wide), without the location or anything else the camera wrote into the original | Nothing: the copy the system's picker gives the app and the small one are deleted once read, and swept at every start |
+| A new item's barcode, to find its picture and names | The user's own office PC. The office PC, not the phone, asks open product databases about it when its admin has switched that on: only the barcode number (`docs/product-lookup.md`) | Nothing |
+| A restaurant's table orders: the dishes, their notes and the number of guests | The user's own office PC | Dishes picked and not on the order yet: in the app's memory only, gone when the app is closed or unpaired |
+| A count of one shelf, added to the warehouse's open count | The user's own office PC | As every count: encrypted in the outbox until it reaches the office |
 
 **Data safety form:**
 
 | Question | Answer |
 |---|---|
-| Does your app collect or share any of the required user data types? | **No data collected by the developer.** The app sends the user's data only to the user's own office PC (their own Qasa ERP), end-to-end encrypted, directly or through the Qasa Relay which can't read it. Google's definition of "collection" covers data sent off the device to the developer or third parties; data sent to the user's own server under their control is not collected by Meroxis. If Google's reviewer disagrees, declare: Photos (item photos; from 1.1 also the photos of expense receipts, sent with the expense to the user's own office), App activity (scans) — "collected, not shared, processed ephemerally: No, required: No, purpose: App functionality". Files and docs (1.1: an invoice or a statement made as a PDF on the phone) are shared only by the user's own action, to the app the user picks in Android's share sheet; nothing is uploaded by the app. **Google ML Kit** (the barcode scanner, run on the phone) is the one exception the form must cover: the codes scanned never go to Google, and ML Kit's own direct usage reports to Google are removed from 1.0.2, but Google Play services may still receive brief scanner usage statistics from it (see the next rows). Declare those as Google's guidance for ML Kit says at the time the form is filled in. |
+| Does your app collect or share any of the required user data types? | **No data collected by the developer.** The app sends the user's data only to the user's own office PC (their own Qasa ERP), end-to-end encrypted, directly or through the Qasa Relay which can't read it. Google's definition of "collection" covers data sent off the device to the developer or third parties; data sent to the user's own server under their control is not collected by Meroxis. If Google's reviewer disagrees, declare: Photos (item photos, taken with the camera or, from 1.3, chosen from the gallery; from 1.1 also the photos of expense receipts, sent with the expense to the user's own office), App activity (scans) — "collected, not shared, processed ephemerally: No, required: No, purpose: App functionality". Files and docs (1.1: an invoice or a statement made as a PDF on the phone) are shared only by the user's own action, to the app the user picks in Android's share sheet; nothing is uploaded by the app. A new item's barcode may be looked up in open product databases by the user's own office PC, never by the phone, when the office's admin has switched that on (from 1.3); it is a product's number, not the user's data. **Google ML Kit** (the barcode scanner, run on the phone) is the one exception the form must cover: the codes scanned never go to Google, and ML Kit's own direct usage reports to Google are removed from 1.0.2, but Google Play services may still receive brief scanner usage statistics from it (see the next rows). Declare those as Google's guidance for ML Kit says at the time the form is filled in. |
 | Is all data encrypted in transit? | Yes (own end-to-end encryption: X25519 + ChaCha20-Poly1305) |
 | Can users request that data be deleted? | Yes — data lives in the user's own Qasa ERP; unpairing deletes the keys on the phone, and queued items are deleted with the app |
 | Ads | None |
@@ -95,16 +108,52 @@ later release.
 
 | Permission | Why | When requested |
 |---|---|---|
-| `CAMERA` | Scan barcodes and the pairing QR code; take item photos when the user chooses "Add photo", and (1.1) the photo of an expense's paper receipt | When the user opens the scanner or the photo step |
+| `CAMERA` | Scan barcodes and the pairing QR code; take an item's photo when the user presses "Take a photo", and (1.1) the photo of an expense's paper receipt | When the user opens the scanner or the photo step |
 | `INTERNET` | Connect to the office PC (Wi-Fi or the relay) | Install time (normal permission) |
 | `VIBRATE` | Short vibration when a code is scanned | Install time (normal permission) |
 | `USE_BIOMETRIC` | Unlock the app lock with a fingerprint or the face, when the user turns it on; the phone checks it, the app gets only yes or no | Install time (normal permission) |
 | `USE_FINGERPRINT` | The same unlock on older Android versions (declared with `USE_BIOMETRIC` by expo-local-authentication) | Install time (normal permission) |
 | `ACCESS_NETWORK_STATE` | Declared by Google's data transport library (transport-runtime), which ML Kit brings in; the app's own code does not read the network state | Install time (normal permission) |
 
-No location, contacts, microphone, storage or background permissions. (The APK also lists
+No location, contacts, microphone, storage, photo or background permissions. Choosing a picture from the gallery (1.3)
+needs none: it opens Android's own picker, which gives the app only the picture the user picks (`app.json` blocks the
+storage permissions the picker's module would declare for old Android versions; the release check prints the permissions
+of the APK that was built: compare them with this table before each release). (The APK also lists
 `iq.qasaerp.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, a signature permission AndroidX declares for the app's
 own use: only apps signed with the Qasa release key could hold it, and the user is never asked for it.)
+
+**The privacy policy's paragraph for phone app 1.3** (draft for the website, `/privacy/`, `/en/privacy/` and
+`/ku/privacy/`; not published: Meroxis approves it, and it goes live with or before 1.3.0). Today's paragraph says that
+nothing the user enters or scans is sent to anyone else. That stays true of the phone, but an office whose admin has
+switched product pictures on asks open product databases about a new item's barcode, so the paragraph's first sentence
+is replaced by these, and the rest of it stays:
+
+- العربية: «يتصل الموبايل بحاسوب مكتبك فقط (مباشرة عبر Wi-Fi أو عبر خادم الترحيل، مشفّراً من طرف إلى طرف)، ولا يصل إلينا شيء
+  مما تُدخله أو تمسحه. وإن فعّل مدير مكتبك صور المواد، يسأل حاسوب المكتب، لا الموبايل، قواعد بيانات المنتجات المفتوحة
+  (Open Food Facts ومشاريعه الشقيقة) عن باركود المادة الجديدة: يُرسَل رقم الباركود وحده. وصورة المادة، التي تلتقطها أو
+  تختارها من معرض الصور (الإصدار 1.3)، تذهب إلى حاسوب مكتبك فقط بعد أن يعيد الهاتف رسمها أصغر، بلا موقع ولا بيانات أخرى من
+  الصورة الأصلية؛ ولا يطلب التطبيق إذناً للوصول إلى صورك، بل يستلم الصورة التي تختارها وحدها. وطلبات الطاولات في المطعم
+  (الإصدار 1.3) تذهب إلى حاسوب مكتبك فقط، وما اخترته ولم يُضف إلى الطلب بعد يبقى في ذاكرة التطبيق ويزول بإغلاقه.»
+- English: "The phone talks only to your own office PC (directly on your Wi-Fi, or through the relay, end-to-end
+  encrypted); nothing you enter or scan is sent to us. If your office's admin has switched on product pictures, the office
+  PC, not the phone, asks open product databases (Open Food Facts and its sister projects) about a new item's barcode: only
+  the barcode number is sent. An item's picture, taken with the camera or chosen from your gallery (version 1.3), goes only
+  to your office PC, after the phone has drawn it again smaller, without the location or anything else from the original;
+  the app asks for no permission to your photos and gets only the picture you pick. A restaurant's table orders (version
+  1.3) go only to your office PC, and dishes picked but not on the order yet stay in the app's memory and are gone when it
+  is closed."
+- کوردی: «مۆبایلەکە تەنها لەگەڵ کۆمپیوتەری نووسینگەی خۆت قسە دەکات (ڕاستەوخۆ لەسەر Wi-Fi، یان بە سێرڤەری گواستنەوەدا،
+  شفرەکراو لە مۆبایلەکەوە تا کۆمپیوتەری نووسینگە)، و هیچ شتێک لەوەی دەینووسیت یان دەیخوێنیتەوە بۆ ئێمە نانێردرێت. ئەگەر بەڕێوەبەری نووسینگەکەت
+  وێنەی کاڵاکانی چالاک کردبێت، کۆمپیوتەری نووسینگە، نەک مۆبایلەکە، بارکۆدی کاڵای نوێ لە بنکەدراوە کراوەکانی بەرهەمەکان
+  (Open Food Facts و پڕۆژە خوشکەکانی) دەپرسێت: تەنها ژمارەی بارکۆدەکە دەنێردرێت. وێنەی کاڵا، کە بە کامێرا دەیگریت یان لە
+  گالەری هەڵیدەبژێریت (وەشانی 1.3)، تەنها دەچێتە کۆمپیوتەری نووسینگەکەت دوای ئەوەی مۆبایلەکە بە بچووکتری دروستی دەکاتەوە،
+  بەبێ شوێن یان هیچ زانیارییەکی تری وێنە ڕەسەنەکە؛ ئەپەکە داوای مۆڵەتی وێنەکانت ناکات و تەنها ئەو وێنەیەی هەڵیدەبژێریت
+  وەردەگرێت. داواکاریی مێزەکانی چێشتخانە (وەشانی 1.3) تەنها دەچێتە کۆمپیوتەری نووسینگەکەت، و ئەوەی هەڵتبژاردووە و هێشتا
+  نەچووەتە سەر داواکارییەکە لە بیرگەی ئەپەکەدا دەمێنێتەوە و بە داخستنی ئەپەکە نامێنێت.»
+
+The sentence on what waits on the phone (sales, orders, receipts, counts …) stays as it is: a table's picked dishes are
+not among them. The table on `/data/` (row "Phone app (Android)") needs the same three things: items' pictures from the
+gallery (without location data), a restaurant's table orders, and the barcode an office may look up.
 
 **Content rating questionnaire:** Utility / productivity; no violence, sexual content, gambling, or user-generated
 content shared with others; no purchases in the app → expected rating: Everyone / PEGI 3.

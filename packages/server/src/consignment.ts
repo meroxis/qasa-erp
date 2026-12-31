@@ -16,6 +16,7 @@ import { addStockMove, stockOf } from './items.ts';
 import { resolveLines } from './item-units.ts';
 import { preparerOf } from './quick-vouchers.ts';
 import { seesBooks, type Actor } from './auth.ts';
+import { inWarehousesSql, supplierInWarehousesSql, userBranchLists } from './branches.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 import { onceOnly } from './idempotency.ts';
 import { featureAccount } from './feature-accounts.ts';
@@ -534,12 +535,16 @@ export interface ConsignmentDocSummary {
   warehouseId: string; currency: CurrencyCode; lineCount: number;
 }
 
-export function listConsignmentDocs(db: Db, f: { supplierId?: string | undefined; kind?: ConsignmentDocKind | undefined; status?: ConsignmentDocStatus | undefined; limit?: number | undefined } = {}): ConsignmentDocSummary[] {
+/** `warehouses`: a user limited to branches gets the documents of theirs only. */
+export function listConsignmentDocs(db: Db, f: {
+  supplierId?: string | undefined; kind?: ConsignmentDocKind | undefined; status?: ConsignmentDocStatus | undefined; limit?: number | undefined; warehouses?: readonly string[] | null | undefined
+} = {}): ConsignmentDocSummary[] {
   const where: string[] = [];
   const params: (string | number)[] = [];
   if (f.supplierId) { where.push('d.supplier_id = ?'); params.push(f.supplierId); }
   if (f.kind) { where.push('d.kind = ?'); params.push(f.kind); }
   if (f.status) { where.push('d.status = ?'); params.push(f.status); }
+  if (f.warehouses) { where.push(inWarehousesSql('d.warehouse_id', f.warehouses)); params.push(...f.warehouses); }
   const limit = Math.min(Math.max(f.limit ?? 200, 1), 1000);
   const rows = db.prepare(`SELECT d.id, d.kind, d.number, d.date, d.status, d.supplier_id, d.warehouse_id, d.currency, p.name AS supplier_name,
                                   (SELECT COUNT(*) FROM consignment_doc_lines l WHERE l.doc_id = d.id) AS line_count
@@ -887,9 +892,14 @@ export function getSettlement(db: Db, id: string): SettlementView {
   };
 }
 
-export function listSettlements(db: Db, f: { supplierId?: string | undefined } = {}): Omit<SettlementView, 'lines'>[] {
-  const rows = db.prepare(`SELECT id FROM consignment_settlements ${f.supplierId ? 'WHERE supplier_id = ?' : ''} ORDER BY date DESC, created_at DESC LIMIT 500`)
-    .all(...(f.supplierId ? [f.supplierId] : [])) as { id: string }[];
+/** `warehouses`: a user limited to branches gets the settlements of the suppliers whose goods are all in theirs. */
+export function listSettlements(db: Db, f: { supplierId?: string | undefined; warehouses?: readonly string[] | null | undefined } = {}): Omit<SettlementView, 'lines'>[] {
+  const where: string[] = [];
+  const params: string[] = [];
+  if (f.supplierId) { where.push('supplier_id = ?'); params.push(f.supplierId); }
+  if (f.warehouses) { where.push(supplierInWarehousesSql('supplier_id', f.warehouses)); params.push(...f.warehouses); }
+  const rows = db.prepare(`SELECT id FROM consignment_settlements ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY date DESC, created_at DESC LIMIT 500`)
+    .all(...params) as { id: string }[];
   return rows.map((r) => { const { lines: _lines, ...rest } = getSettlement(db, r.id); return rest; });
 }
 
@@ -1139,7 +1149,7 @@ export const consignmentApi: ApiExtension = {
             supplierId: id.optional(), kind: z.enum(['receipt', 'return']).optional(), status: z.enum(['draft', 'posted', 'cancelled']).optional(),
             limit: z.coerce.number().int().min(1).max(1000).optional()
           }), req.query);
-          return listConsignmentDocs(db, f);
+          return listConsignmentDocs(db, { ...f, warehouses: userBranchLists(db, actor(req))?.warehouses });
         }
       },
       { method: 'GET', path: '/api/consignment/docs/:id', handler: async (req) => { readable(actor(req)); return getConsignmentDoc(db, parse(idParam, req.params).id); } },
@@ -1178,7 +1188,7 @@ export const consignmentApi: ApiExtension = {
       },
       {
         method: 'GET', path: '/api/consignment/settlements',
-        handler: async (req) => { readable(actor(req)); return listSettlements(db, parse(z.object({ supplierId: id.optional() }), req.query)); }
+        handler: async (req) => { readable(actor(req)); return listSettlements(db, { ...parse(z.object({ supplierId: id.optional() }), req.query), warehouses: userBranchLists(db, actor(req))?.warehouses }); }
       },
       {
         method: 'GET', path: '/api/consignment/settlements/preview',

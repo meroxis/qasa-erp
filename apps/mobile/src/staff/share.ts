@@ -21,7 +21,7 @@ export function whatsappNumber(phone: string | null | undefined): string | null 
   // an Iraqi number that is no mobile (a landline): WhatsApp has none
   if (d.startsWith('964')) return null;
   // another country's number written in full
-  if (/^[1-9]\d{9,14}$/.test(d) && phone.trim().startsWith('+')) return d;
+  if (/^[1-9]\d{9,14}$/.test(d) && western.replace(/[^\d+]/g, '').startsWith('+')) return d;
   return null;
 }
 
@@ -73,6 +73,27 @@ export function pdfRef(text: string): string {
     .slice(0, 64)
     .replace(/[^A-Za-z0-9]+$/, '');
   return clean || 'document';
+}
+
+/** Making a PDF took longer than PDF_LIMIT_MS. */
+export class PdfTooLate extends Error {}
+
+/**
+ * How long the phone's print engine may take over a PDF. It says nothing when the page it draws in dies, so without an
+ * end the screen would wait for ever; a long statement on a slow phone is done well within it.
+ */
+export const PDF_LIMIT_MS = 45_000;
+
+/** The work's result within `ms`, or PdfTooLate. A result that comes after that goes to `late` only, to be thrown away. */
+export function inTime<T>(work: Promise<T>, ms: number, late: (result: T) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let over = false;
+    const timer = setTimeout(() => { over = true; reject(new PdfTooLate('pdf_too_late')); }, ms);
+    work.then(
+      (result) => { if (over) { late(result); return; } clearTimeout(timer); resolve(result); },
+      (error: unknown) => { clearTimeout(timer); reject(error instanceof Error ? error : new Error(String(error))); }
+    );
+  });
 }
 
 /**

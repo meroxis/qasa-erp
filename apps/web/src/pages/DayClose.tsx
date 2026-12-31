@@ -36,6 +36,15 @@ export function differenceOf(d: Money2): { key: Key; color: string } {
 }
 
 /**
+ * Whose figures the server left out because their cashier closes blind (an open shift's sales, new debts and expected
+ * cash arrive as zeros): 'some' of the registers, or 'all', and then none of the day's sales is known.
+ */
+export function blindShifts(c: Pick<DayCloseView, 'registers'>): 'none' | 'some' | 'all' {
+  if (!c.registers.some((r) => r.blind)) return 'none';
+  return c.registers.every((r) => r.blind) ? 'all' : 'some';
+}
+
+/**
  * The short WhatsApp version of the close, in the language of `i18n`. `text`: the amounts as the company chose to see
  * them (amountTextOf), so the message carries the ≈ figures the page shows; dinar only (as before) when left out.
  */
@@ -43,11 +52,12 @@ export function dayCloseText(i18n: I18n, c: DayCloseView, text: AmountText = amo
   const on = { date: c.date };
   const { t } = i18n;
   const company = i18n.name(c.company);
+  const blind = blindShifts(c);
   const lines = [
     `*${t('dc_title')}${company ? ` — ${company}` : ''}*`,
     i18n.date(c.date),
     '',
-    `💰 ${t('dc_netSales')}: ${text(c.sales.net, on)} (${t('br_invoicesCount', { n: i18n.int(c.sales.invoices) })})`
+    `💰 ${t('dc_netSales')}: ${blind === 'all' ? '—' : `${text(c.sales.net, on)} (${t('br_invoicesCount', { n: i18n.int(c.sales.invoices) })})`}`
   ];
   if (c.sales.returns) lines.push(`↩️ ${t('dc_returns')}: ${text(c.sales.returns, on)}`);
   if (c.methods.length) {
@@ -61,10 +71,11 @@ export function dayCloseText(i18n: I18n, c: DayCloseView, text: AmountText = amo
   }
   const open = c.registers.filter((r) => r.status === 'open').length;
   if (open) lines.push(`⏳ ${t('dc_stillOpen')}: ${i18n.int(open)}`);
+  if (blind !== 'none') lines.push(t('dc_blindNote'));
   // the expenses (and the money in and out below) are not sent to someone who may not read the books
   lines.push('');
   if (c.expenses) lines.push(`📉 ${t('dc_expenses')}: ${text(c.expenses.total, on)}`);
-  lines.push(`✅ ${t('dc_debtsCollected')}: ${text(c.debts.collected, on)}   📝 ${t('dc_debtsNew')}: ${text(c.debts.added, on)}`);
+  lines.push(`✅ ${t('dc_debtsCollected')}: ${text(c.debts.collected, on)}   📝 ${t('dc_debtsNew')}: ${blind === 'all' ? '—' : text(c.debts.added, on)}`);
   if (c.lowStock.count) lines.push(`📦 ${t('dc_lowStockCount', { n: i18n.int(c.lowStock.count) })}`);
   if (c.topItems.length) {
     lines.push('', `⭐ ${t('dc_topItems')}:`);
@@ -84,14 +95,19 @@ export function dayCloseRows(i18n: I18n, c: DayCloseView): (string | number)[][]
   const usd = (cents: number) => cents / 100;
   const rows: (string | number)[][] = [[t('dc_csvSection'), t('dc_csvItem'), t('dc_csvCount'), t('dc_amount')]];
   rows.push([t('dc_title'), c.date, '', '']);
-  rows.push([t('dc_sales'), t('dc_sales'), c.sales.invoices, iqd(c.sales.gross)]);
-  rows.push([t('dc_sales'), t('dc_returns'), c.sales.returnsCount, -iqd(c.sales.returns)]);
-  rows.push([t('dc_sales'), t('dc_netSales'), '', iqd(c.sales.net)]);
+  const blind = blindShifts(c);
+  if (blind !== 'none') rows.push([t('dc_title'), t('dc_blindNote'), '', '']);
+  if (blind === 'all') rows.push([t('dc_sales'), t('dc_netSales'), '', '—']);
+  else {
+    rows.push([t('dc_sales'), t('dc_sales'), c.sales.invoices, iqd(c.sales.gross)]);
+    rows.push([t('dc_sales'), t('dc_returns'), c.sales.returnsCount, -iqd(c.sales.returns)]);
+    rows.push([t('dc_sales'), t('dc_netSales'), '', iqd(c.sales.net)]);
+  }
   for (const m of c.methods) rows.push([t('dc_byMethod'), methodLabel(i18n, m.method), m.invoices, iqd(m.amount)]);
   for (const r of c.refunds) rows.push([t('dc_refunds'), methodLabel(i18n, r.method), '', -iqd(r.amount)]);
   for (const r of c.registers) {
     const label = `${r.register} (${r.number})`;
-    rows.push([t('dc_registers'), `${label} — ${t('pos_expected')} IQD`, r.count, iqd(r.expected.IQD)]);
+    rows.push([t('dc_registers'), `${label} — ${t('pos_expected')} IQD`, r.count, r.blind ? '—' : iqd(r.expected.IQD)]);
     if (r.expected.USD || r.counted?.USD) rows.push([t('dc_registers'), `${label} — ${t('pos_expected')} USD`, '', usd(r.expected.USD)]);
     // 2.0: the other cash on the register's safe (in what it expects), document by document
     for (const l of r.cashMoves?.lines ?? []) {
@@ -154,6 +170,7 @@ export function DayClose() {
   const letterhead = useLetterhead();
   const methodTotal = c ? c.methods.reduce((s, m) => s + m.amount, 0) : 0;
   const drawerDiff = c?.drawers ? differenceOf(c.drawers.difference) : null;
+  const blind = c ? blindShifts(c) : 'none';
 
   return (
     <div className="stack" style={{ maxWidth: 1100, marginInline: 'auto', width: '100%' }}>
@@ -179,10 +196,11 @@ export function DayClose() {
             <span className="muted">{i18n.name(c.company) && <span className={letterhead ? 'no-print' : undefined}>{i18n.name(c.company)} · </span>}{i18n.date(c.date)}</span>
           </header>
           {ownOnly && <p className="muted small" style={{ margin: 0 }}>{t('dc_ownShifts')}</p>}
+          {blind !== 'none' && <div className="alert info small">{t('dc_blindNote')}</div>}
 
           <div className="grid-4">
-            <Stat icon="trend" label={t('dc_netSales')} value={<Amount value={c.sales.net} date={c.date} />} color="var(--accent, #1D5FD1)"
-              sub={<>{t('br_invoicesCount', { n: i18n.int(c.sales.invoices) })}{c.sales.returns ? <> · {t('dc_returns')}: <span className="num"><Amount value={c.sales.returns} date={c.date} inline /></span></> : null}</>} />
+            <Stat icon="trend" label={t('dc_netSales')} value={blind === 'all' ? '—' : <Amount value={c.sales.net} date={c.date} />} color="var(--accent, #1D5FD1)"
+              sub={blind === 'all' ? undefined : <>{t('br_invoicesCount', { n: i18n.int(c.sales.invoices) })}{c.sales.returns ? <> · {t('dc_returns')}: <span className="num"><Amount value={c.sales.returns} date={c.date} inline /></span></> : null}</>} />
             <Stat icon="wallet" tone="violet" label={t('pos_expected')} value={c.drawers ? <Amount value={c.drawers.expected} date={c.date} /> : '—'}
               sub={c.drawers ? <>{t('pos_counted')}: <span className="num"><Amount value={c.drawers.counted} date={c.date} inline /></span></> : t(drawersNote(c))} />
             <Stat icon="scale" tone="violet" label={t('pos_difference')} value={c.drawers ? <Amount value={c.drawers.difference} date={c.date} /> : '—'} color={drawerDiff?.color}
@@ -192,7 +210,7 @@ export function DayClose() {
           <DualRateHint date={c.date} />
 
           <div className="grid-2" style={{ alignItems: 'start' }}>
-            <Section title={t('dc_byMethod')} icon="wallet" tone="violet" empty={!c.methods.length && !c.refunds.length}>
+            <Section title={t('dc_byMethod')} icon="wallet" tone="violet" empty={!c.methods.length && !c.refunds.length} emptyText={blind === 'all' ? '—' : undefined}>
               <div className="table-wrap">
                 <table className="table">
                   <thead><tr><th>{t('dc_method')}</th><th className="num">{t('dc_invoices')}</th><th className="num">{t('dc_amount')}</th></tr></thead>
@@ -233,7 +251,7 @@ export function DayClose() {
                             <span className="small muted" style={{ display: 'block' }}><span className="ltr">{r.number}</span> · {r.openedBy}</span>
                             {cashMoveSums(i18n, r.cashMoves).map((row) => <span key={row.key} className="small muted" style={{ display: 'block' }}>{row.label}: <span className="num">{row.value}</span></span>)}
                           </td>
-                          <MoneyCell>{moneyBoth(i18n, r.expected)}</MoneyCell>
+                          <MoneyCell>{r.blind ? '—' : moneyBoth(i18n, r.expected)}</MoneyCell>
                           <MoneyCell>{r.counted ? moneyBoth(i18n, r.counted) : <span className="chip info">{t('dc_stillOpen')}</span>}</MoneyCell>
                           <MoneyCell color={d?.color}>{r.difference ? moneyBoth(i18n, r.difference) : '—'}</MoneyCell>
                         </tr>
@@ -263,12 +281,12 @@ export function DayClose() {
               </ul>
             </Section>}
 
-            <Section title={t('dc_debts')} icon="contact" empty={!c.debts.collectedRows.length && !c.debts.addedRows.length}>
+            <Section title={t('dc_debts')} icon="contact" empty={!c.debts.collectedRows.length && !c.debts.addedRows.length} emptyText={blind === 'all' ? '—' : undefined}>
               <div className="grid-2" style={{ padding: '0 16px 12px', gap: 16 }}>
                 {([['dc_debtsCollected', c.debts.collected, c.debts.collectedRows, good], ['dc_debtsNew', c.debts.added, c.debts.addedRows, undefined]] as const).map(([key, total, rows, color]) => (
                   <div key={key}>
                     <div className="small muted">{t(key)}</div>
-                    <div className="num" style={{ fontSize: 20, fontWeight: 700, color }}><Amount value={total} date={c.date} /></div>
+                    <div className="num" style={{ fontSize: 20, fontWeight: 700, color }}>{key === 'dc_debtsNew' && blind === 'all' ? '—' : <Amount value={total} date={c.date} />}</div>
                     <ul style={{ ...listStyle, padding: 0 }}>
                       {rows.slice(0, 8).map((r) => (
                         <li key={r.partyId} style={itemStyle}>
@@ -282,7 +300,7 @@ export function DayClose() {
               </div>
             </Section>
 
-            <Section title={t('dc_topItems')} icon="star" empty={!c.topItems.length}>
+            <Section title={t('dc_topItems')} icon="star" empty={!c.topItems.length} emptyText={blind === 'all' ? '—' : undefined}>
               <ul style={listStyle}>
                 {c.topItems.map((it, n) => (
                   <li key={it.itemId} style={itemStyle}>

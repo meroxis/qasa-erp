@@ -4,6 +4,7 @@ import { addDays, todayIso } from '@qasa/core';
 import { openDatabase, type Db } from './db.ts';
 import { buildApp } from './app.ts';
 import { briefApi, dailyBrief, dashboard } from './brief.ts';
+import { createItem } from './items.ts';
 
 let db: Db;
 let app: FastifyInstance;
@@ -258,6 +259,23 @@ describe('reports', () => {
     expect(branch.salesMonth).toBe(0);
     expect(branch.profitMonth).toBeNull();
     expect(branch.months.every((m) => m.profit === null)).toBe(true);
+  });
+
+  it('every item sold is in the sales by item, however many: the rows add up to the sales by category', async () => {
+    const ids = Array.from({ length: 520 }, (_, i) => createItem(db, {
+      code: `S-${String(i + 1).padStart(3, '0')}`, name: { ar: `مادة ${i + 1}`, en: `Item ${i + 1}`, ku: `کاڵا ${i + 1}` }, unit: 'service', salePrice: 0, saleCurrency: 'IQD', trackStock: false
+    }, 'Mer').id);
+    for (let at = 0; at < ids.length; at += 130) {
+      await invoice({ kind: 'sale', date: DAY, payment: 'cash', cashAccountCode: '1811', lines: ids.slice(at, at + 130).map((itemId, i) => ({ itemId, qtyMilli: 1000, unitPrice: 1_000 + (at + i) * 10 })) });
+    }
+    const { rows } = (await get(`/api/brief/reports/sales-by-item?from=${DAY}&to=${DAY}`)).json() as { rows: { code: string; sales: number; profit: number }[] };
+    expect(rows).toHaveLength(520);
+    // best sellers first, and the weakest is there too
+    expect(rows[0]!.code).toBe('S-520');
+    expect(rows.at(-1)).toMatchObject({ code: 'S-001', sales: 1_000 });
+    const byGroup = (await get(`/api/brief/reports/sales-by-group?by=category&from=${DAY}&to=${DAY}`)).json();
+    expect(rows.reduce((t, r) => t + r.sales, 0)).toBe(byGroup.total.sales);
+    expect(rows.reduce((t, r) => t + r.profit, 0)).toBe(byGroup.total.profit);
   });
 
   it('takes sale returns off the sales', async () => {

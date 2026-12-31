@@ -13,7 +13,9 @@ import { refusalMessages, RefusedSaleLines, useRefusedItems } from '../industry/
  * office server must be there). A refused one says why, for a person to fix the cause and send it again. A sale
  * refused for want of a supervisor (2.0: sold below the list price, or with a discount over the limit, while the till
  * was cut off) is approved here: a supervisor types their PIN for that very receipt, and the sale is sent again as it
- * was kept (the server takes it with both names in the audit log); or an admin discards it.
+ * was kept (the server takes it with both names in the audit log); or an admin discards it. 2.1: the same approval
+ * books a kept sale whose stock is a batch put on hold since (stopped goods): the list and the PIN window say that it
+ * is about the hold, not about a price, before the PIN is typed.
  */
 
 /** What a supervisor approves of a kept sale the server refused: its shift, its receipt reference, and what it is worth. */
@@ -27,6 +29,17 @@ export function supervisorReview(entry: OutboxEntry): { shiftId: string; referen
   const gross = body.lines.reduce((sum, l) => sum + Math.round(((l.unitQtyMilli ?? l.qtyMilli ?? 1000) * l.unitPrice) / 1000), 0);
   return { shiftId, reference, amount: Math.max(0, gross - (body.discount ?? 0)) };
 }
+
+/**
+ * 2.1: whether the approval a refused kept sale waits for is about a batch on hold: its goods left the shop while the
+ * till was cut off, and the batch they come from has been stopped. The server says so beside the code (reason
+ * 'batch_held'); without it the approval is about a price or a discount, as before.
+ */
+export function heldReview(entry: Pick<OutboxEntry, 'error'>): boolean {
+  const details = entry.error?.code === 'validation' && Array.isArray(entry.error.details) ? entry.error.details as { code?: unknown; reason?: unknown }[] : [];
+  return details.some((d) => d?.code === 'pos_offline_supervisor' && d.reason === 'batch_held');
+}
+
 export function OutboxPage({ admin }: { admin: boolean }) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -74,7 +87,9 @@ export function OutboxPage({ admin }: { admin: boolean }) {
       {reviewing && supervisorReview(reviewing) && (() => {
         const what = supervisorReview(reviewing)!;
         return (
-          <PinDialog shiftId={what.shiftId} action="offline_sale" detail={`${what.reference} — ${i18n.money(reviewing.summary.total, reviewing.summary.currency)}`}
+          <PinDialog shiftId={what.shiftId} action="offline_sale"
+            // (the window shows this line above the PIN, and the approval keeps it: a hold is named before the PIN is typed)
+            detail={`${what.reference} — ${i18n.money(reviewing.summary.total, reviewing.summary.currency)}${heldReview(reviewing) ? ` — ${t('ob_supervisorHeld')}` : ''}`}
             what={{ reference: what.reference, amount: what.amount }}
             onDone={(ok) => {
               const entry = reviewing;
@@ -131,7 +146,9 @@ export function OutboxRow({ entry, items, state, who, admin, onSend, onDiscard, 
             <RefusedSaleLines entry={entry} items={items} links={admin} />
           </>
         ) : !mine ? t('ob_otherUser', { u: entry.user.name }) : ''}
-        {refused && supervisorReview(entry) && <div className="muted">{t('ob_supervisorHint')}</div>}
+        {refused && supervisorReview(entry) && (heldReview(entry)
+          ? <div className="alert warn small" role="note">{t('ob_supervisorHeldHint')}</div>
+          : <div className="muted">{t('ob_supervisorHint')}</div>)}
       </td>
       <td>
         <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>

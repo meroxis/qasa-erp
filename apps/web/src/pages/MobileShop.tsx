@@ -7,6 +7,7 @@ import {
   mobileApi, OPEN_REPAIR, type MobileSummary, type RepairFilter, type RepairInput, type RepairStatus, type RepairView, type SerialLookup,
   type SerialStatus, type SerialView
 } from '../industry/mobile-api.ts';
+import { ownSafe } from '../industry/quick-voucher.ts';
 import { go, href } from '../router.ts';
 import { printDocument } from '../industry/printing.ts';
 import { CompanyLine, CompanyPrintFooter, PaperLetterhead } from '../industry/PrintDocument.tsx';
@@ -407,10 +408,10 @@ function AssignModal({ onClose, onDone }: { onClose(): void; onDone(n: number): 
   );
 }
 
-function TradeInModal({ onClose, onDone }: { onClose(): void; onDone(): void }) {
+export function TradeInModal({ onClose, onDone }: { onClose(): void; onDone(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings } = useData();
+  const { accounts, settings } = useData();
   const phones = usePhones(i18n);
   const customers = useCustomers();
   const [date, setDate] = useState(todayIso());
@@ -419,7 +420,7 @@ function TradeInModal({ onClose, onDone }: { onClose(): void; onDone(): void }) 
   const [serial, setSerial] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>('IQD');
   const [price, setPrice] = useState<number | null>(null);
-  const [cashAccount, setCashAccount] = useState(settings?.postingAccounts.cash ?? '');
+  const [cashAccount, setCashAccount] = useState(ownSafe(accounts, settings?.postingAccounts.cash));
   const [rate, setRate] = useState(String(rateFromX100(settings?.defaultRateX100 ?? 142000)));
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
@@ -718,14 +719,14 @@ export function RepairDetail({ id }: { id: string }) {
   );
 }
 
-function DeliverModal({ repair: r, onClose, onDone }: { repair: RepairView; onClose(): void; onDone(): void }) {
+export function DeliverModal({ repair: r, onClose, onDone }: { repair: RepairView; onClose(): void; onDone(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings } = useData();
+  const { accounts, settings } = useData();
   const [date, setDate] = useState(todayIso());
   const [amount, setAmount] = useState<number | null>(r.warranty?.active ? 0 : r.estimate);
   const [payment, setPayment] = useState<'cash' | 'credit'>('cash');
-  const [cashAccount, setCashAccount] = useState(settings?.postingAccounts.cash ?? '');
+  const [cashAccount, setCashAccount] = useState(ownSafe(accounts, settings?.postingAccounts.cash));
   const [rate, setRate] = useState(String(rateFromX100(settings?.defaultRateX100 ?? 142000)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);

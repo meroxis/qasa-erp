@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Statement } from '../src/api';
 import { money, qty, translate } from '../src/i18n';
 import type { InvoiceDetail } from '../src/staff/api';
-import { accentOf, CSP, DEFAULT_ACCENT, esc, invoiceHtml, logoUrl, rateText, statementHtml, type PdfLook } from '../src/staff/pdf';
+import { accentOf, batchesShown, CSP, DEFAULT_ACCENT, esc, invoiceHtml, logoUrl, rateText, statementHtml, type PdfLook } from '../src/staff/pdf';
 
 // 1.1: a customer's invoice or statement as the page the phone prints to a PDF
 
@@ -35,6 +35,25 @@ describe('the page of a PDF', () => {
     expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="${CSP}">`);
     expect(CSP).toBe("default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:");
     expect(html).not.toMatch(/<script|https?:\/\/(?!qasaerp)|src="http|url\(http/i);
+  });
+
+  it('names the batches of a line when the paper of the PC does: by its design, else for a medicine warehouse', () => {
+    const batches = [{ number: 'L-1"<b>', expiry: '2027-05-31', qtyMilli: 8_000 }, { number: '', expiry: '2027-06-30', qtyMilli: 2_000 }, { number: '', expiry: null, qtyMilli: 1_000 }];
+    const inv = invoice({ lines: [{ ...invoice().lines[0]!, batches }] });
+    // (without the invisible marks that keep a number left to right)
+    const html = invoiceHtml('en', look({ batches: true }), inv, null).replace(/[\u2066-\u2069]/g, '');
+    expect(html).toContain('<small>Batch: <bdi>L-1&quot;&lt;b&gt;</bdi> · Expiry date: <bdi>31/05/2027</bdi> · <bdi>8 piece</bdi></small>');
+    expect(html).toContain('<small>Expiry date: <bdi>30/06/2027</bdi> · <bdi>2 piece</bdi></small>');
+    expect(html.match(/<small>/g)).toHaveLength(2);
+    expect(invoiceHtml('en', look(), inv, null)).not.toContain('L-1');
+    const design = (show: object) => ({ show }) as unknown as PdfLook['design'];
+    expect(batchesShown(null, ['medicineWarehouse'])).toBe(true);
+    expect(batchesShown(null, ['pharmacy'])).toBe(false);
+    expect(batchesShown(null, null)).toBe(false);
+    expect(batchesShown(design({ batch: false }), ['medicineWarehouse'])).toBe(false);
+    expect(batchesShown(design({ batch: true }), ['trade'])).toBe(true);
+    // a design saved before the switch existed prints as it did
+    expect(batchesShown(design({}), ['medicineWarehouse'])).toBe(false);
   });
 
   it('reads right to left in Arabic and Kurdish, left to right in English', () => {

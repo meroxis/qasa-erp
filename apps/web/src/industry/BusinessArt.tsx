@@ -53,6 +53,19 @@ const ART: Partial<Record<BusinessType, ReactNode>> = {
     <circle {...S} cx="18" cy="46" r="4" />
     <circle {...S} cx="46" cy="46" r="4" />
   </>,
+  // a warehouse roof over a carton with a capsule on it
+  medicineWarehouse: <>
+    <rect {...SOFT} x="17" y="28" width="30" height="26" rx="2" />
+    <path {...S} d="M8 54V23l24-12 24 12v31M8 54h48" />
+    <path {...S} d="M17 54V30a2 2 0 0 1 2-2h26a2 2 0 0 1 2 2v24M17 35h30M29 28v7h6v-7" />
+    <path {...S} d="M27 41h10a3.5 3.5 0 0 1 0 7H27a3.5 3.5 0 0 1 0-7zM32 41v7" />
+  </>,
+  // a cup on its saucer, with its steam
+  restaurant: <>
+    <path {...SOFT} d="M14 26h30v10a12 12 0 0 1-12 12h-6a12 12 0 0 1-12-12z" />
+    <path {...S} d="M14 26h30v10a12 12 0 0 1-12 12h-6a12 12 0 0 1-12-12zM44 29h4a6 6 0 0 1 0 12h-5M10 54h38" />
+    <path {...S} d="M22 19c-2-3 2-4 0-7M29 19c-2-3 2-4 0-7M36 19c-2-3 2-4 0-7" />
+  </>,
   // a shirt
   clothingShop: <>
     <path {...SOFT} d="M22 12l-12 8 5 9 5-3v26h24V26l5 3 5-9-12-8c-1.5 4-5 6-10 6s-8.5-2-10-6z" />

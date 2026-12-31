@@ -3,11 +3,12 @@ import { Linking, View } from 'react-native';
 import { today } from '../../api';
 import { LANG_NAMES, LANGS, nameIn, type Lang } from '../../i18n';
 import { space } from '../../theme';
-import { Banner, Button, Card, Chip, ErrorState, Screen, Section, Skeleton, Txt, useApp, useLook } from '../../ui';
+import { Button, Card, Chip, ErrorState, Screen, Section, Skeleton, Txt, useApp, useLook, useNotice } from '../../ui';
 import { useLoad } from '../../use-load';
+import { useSending } from '../../use-sending';
 import { pdfFonts, sharePdf } from '../../staff/files';
-import { invoiceHtml, statementHtml, type PdfLook } from '../../staff/pdf';
-import { invoiceMessage, pdfRef, statementMessage, whatsappLink, whatsappNumber } from '../../staff/share';
+import { batchesShown, invoiceHtml, statementHtml, type PdfLook } from '../../staff/pdf';
+import { invoiceMessage, PdfTooLate, pdfRef, statementMessage, whatsappLink, whatsappNumber } from '../../staff/share';
 
 /**
  * Sending a customer their invoice or statement: a PDF made on this phone from what the office sent, in the language
@@ -29,8 +30,8 @@ export function ShareScreen({ doc, id, from }: { doc: 'invoice' | 'statement'; i
     return { settings, profile, designs, invoice: null, statement, name: customer.name, phone: customer.phone, partyLang: LANGS.includes(partyLang as Lang) ? partyLang as Lang : null };
   }, [doc, id, from ?? null]);
   const [fileLang, setFileLang] = useState<Lang | null>(null);
-  const [busy, setBusy] = useState<'pdf' | 'chat' | null>(null);
-  const [message, setMessage] = useState<{ kind: 'bad' | 'warn'; text: string } | null>(null);
+  const { busy, doing, sending } = useSending<'pdf' | 'chat'>();
+  const [message, setMessage] = useNotice();
   const back = () => nav({ type: 'back' });
   const title = doc === 'invoice' ? t('pdfSaleInvoice') : t('pdfStatement');
   if (load.loading) return <Screen title={title} onBack={back}><Skeleton rows={4} /></Screen>;
@@ -41,11 +42,10 @@ export function ShareScreen({ doc, id, from }: { doc: 'invoice' | 'statement'; i
   const until = data.statement?.to ?? today();
   const hasNumber = !!whatsappNumber(data.phone);
 
-  async function makePdf() {
-    setBusy('pdf');
+  const makePdf = () => sending(async () => {
     setMessage(null);
     try {
-      const look: PdfLook = { company, profile: data.profile, design: data.designs?.sale ?? null, fonts: await pdfFonts() };
+      const look: PdfLook = { company, profile: data.profile, design: data.designs?.sale ?? null, batches: batchesShown(data.designs?.sale ?? null, data.settings.businessTypes), fonts: await pdfFonts() };
       if (data.invoice) {
         const qr = await api.invoiceQr(id, lang).catch(() => null);
         await sharePdf(invoiceHtml(lang, look, data.invoice, qr), pdfRef(data.invoice.number ?? 'invoice'), t('shrSendPdf'));
@@ -53,15 +53,12 @@ export function ShareScreen({ doc, id, from }: { doc: 'invoice' | 'statement'; i
         const s = data.statement;
         await sharePdf(statementHtml(lang, look, s, { from: s.from ?? from ?? null, to: until }), pdfRef(`${s.party.code}-${until}`), t('shrSendPdf'));
       }
-    } catch {
-      setMessage({ kind: 'bad', text: t('shrFailed') });
-    } finally {
-      setBusy(null);
+    } catch (e) {
+      setMessage({ kind: 'bad', text: e instanceof PdfTooLate ? t('shrTooLong') : t('shrFailed') });
     }
-  }
+  }, 'pdf');
 
-  async function openChat() {
-    setBusy('chat');
+  const openChat = () => sending(async () => {
     setMessage(null);
     try {
       const text = data.invoice
@@ -73,13 +70,11 @@ export function ShareScreen({ doc, id, from }: { doc: 'invoice' | 'statement'; i
       else await Linking.openURL(link);
     } catch (e) {
       setMessage({ kind: 'bad', text: explain(e) });
-    } finally {
-      setBusy(null);
     }
-  }
+  }, 'chat');
 
   return (
-    <Screen title={title} subtitle={data.name} onBack={back}>
+    <Screen title={title} subtitle={data.name} onBack={back} notice={message}>
       <Card>
         <Txt v="bodyStrong">{data.invoice ? data.invoice.number ?? title : data.name}</Txt>
         <Txt v="caption" tone="ink2">{t('shrHow')}</Txt>
@@ -89,11 +84,10 @@ export function ShareScreen({ doc, id, from }: { doc: 'invoice' | 'statement'; i
           {LANGS.map((l) => <Chip key={l} label={LANG_NAMES[l]} on={lang === l} onPress={() => setFileLang(l)} />)}
         </View>
       </Section>
-      <Button icon="share" label={busy === 'pdf' ? t('shrMaking') : t('shrSendPdf')} busy={busy === 'pdf'} disabled={busy !== null} onPress={() => void makePdf()} />
+      <Button icon="share" label={doing === 'pdf' ? t('shrMaking') : t('shrSendPdf')} busy={doing === 'pdf'} disabled={busy} onPress={() => void makePdf()} />
       {hasNumber
-        ? <Button kind="secondary" icon="send" label={t('shrOpenChat')} busy={busy === 'chat'} disabled={busy !== null} onPress={() => void openChat()} />
+        ? <Button kind="secondary" icon="send" label={t('shrOpenChat')} busy={doing === 'chat'} disabled={busy} onPress={() => void openChat()} />
         : <Txt v="caption" tone="ink3">{t('shrNoNumber')}</Txt>}
-      {message && <Banner kind={message.kind} text={message.text} />}
     </Screen>
   );
 }

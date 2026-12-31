@@ -7,7 +7,7 @@ import { href } from '../router.ts';
 import { useRatePrefill } from './fx-prefill.ts';
 import { holdKey, type HeldKey } from './outbox.ts';
 import {
-  amountAfterCurrency, amountInIqd, balanceAfter, boardRateFills, formBalance, formBalanceAfter, formBalanceDual, invoiceNote, invoicePrefill, mayQuickVoucher, overInvoice, parseRateText,
+  amountAfterCurrency, amountInIqd, balanceAfter, boardRateFills, formBalance, formBalanceAfter, formBalanceDual, invoiceNote, invoicePrefill, mayQuickVoucher, overInvoice, ownSafe, parseRateText,
   quickNotice, quickOutcome,
   type QuickKind, type QuickVoucherPreset
 } from './quick-voucher.ts';
@@ -47,7 +47,7 @@ export function QuickVoucherForm({ kind, preset, onClose, onDone }: { kind: Quic
   const i18n = useI18n();
   const { t } = i18n;
   const toast = useToast();
-  const { settings, reloadAccounts } = useData();
+  const { accounts, settings, reloadAccounts } = useData();
   const partyType = kind === 'receipt' ? 'customer' : 'supplier';
   const [partyId, setPartyId] = useState(preset.partyId ?? '');
   const again = preset.again;
@@ -59,7 +59,7 @@ export function QuickVoucherForm({ kind, preset, onClose, onDone }: { kind: Quic
   const [rateText, setRateText] = useState(() => String(rateFromX100(
     again?.currency === 'USD' ? again.rateX100 : preset.invoice?.currency === 'USD' ? preset.invoice.rateX100 : settings?.defaultRateX100 ?? 142000
   )));
-  const [cashAccount, setCashAccount] = useState(again?.cashAccountCode || (settings?.postingAccounts.cash ?? ''));
+  const [cashAccount, setCashAccount] = useState(again?.cashAccountCode || ownSafe(accounts, settings?.postingAccounts.cash));
   const [date, setDate] = useState(again?.date ?? todayIso());
   // the rate board's rate for the voucher's date, as in the header and on the voucher screen, until a rate is typed
   const ratePrefill = useRatePrefill({ active: boardRateFills(preset), currency, date, setRateText });

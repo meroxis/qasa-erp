@@ -4,6 +4,7 @@ import { AccountCombo, AmountInput, ErrorBox, Icon, useData, useLoad } from '../
 import { useI18n } from '../i18n.ts';
 import { href } from '../router.ts';
 import { posApi, tillsApi, type Money2, type ShiftView, type TillView } from '../industry/pos-api.ts';
+import { ownSafe } from '../industry/quick-voucher.ts';
 import { setThisTill, thisTill } from '../industry/till.ts';
 import { money2, remember, remembered, shiftTime } from './shared.ts';
 
@@ -12,9 +13,11 @@ import { money2, remember, remembered, shiftTime } from './shared.ts';
 export function OpenShift({ onOpened }: { onOpened(): void }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { settings } = useData();
+  const { accounts, settings } = useData();
   const [register, setRegister] = useState(remembered() || t('pos_defaultRegister'));
-  const [cashAccount, setCashAccount] = useState(settings?.postingAccounts.cash ?? '1811');
+  const [cashAccount, setCashAccount] = useState(ownSafe(accounts, settings?.postingAccounts.cash ?? '1811'));
+  // (a page opened before the accounts are here)
+  useEffect(() => { setCashAccount((c) => ownSafe(accounts, c)); }, [accounts]);
   const [warehouseId, setWarehouseId] = useState('');
   const [opening, setOpening] = useState<number | null>(0);
   const [busy, setBusy] = useState(false);
@@ -77,7 +80,7 @@ export function OpenShift({ onOpened }: { onOpened(): void }) {
         </div>
         <ErrorBox error={error} />
         <div className="row">
-          <button type="button" className="btn primary pos-touch" disabled={busy || (!till && !warehouseId) || !!till?.openShiftId} onClick={() => void open()}>
+          <button type="button" className="btn primary pos-touch" disabled={busy || (!till && (!warehouseId || !cashAccount)) || !!till?.openShiftId} onClick={() => void open()}>
             <Icon name="wallet" size={18} />{t('pos_openButton')}
           </button>
         </div>
@@ -104,7 +107,7 @@ function TillsToday() {
             {data.rows.map((r) => (
               <tr key={r.tillId ?? r.register}>
                 <td>{r.register}</td><td className="num">{i18n.int(r.shifts)}</td><td className="num">{i18n.int(r.count)}</td>
-                <td className="num">{money2(i18n, r.sales)}</td><td className="num">{i18n.int(r.noSale)}</td><td className="num"><DiffText d={r.difference} /></td>
+                <td className="num">{r.blind ? '—' : money2(i18n, r.sales)}</td><td className="num">{i18n.int(r.noSale)}</td><td className="num">{r.blind ? '—' : <DiffText d={r.difference} />}</td>
               </tr>
             ))}
           </tbody>
@@ -131,7 +134,7 @@ function ShiftList({ shifts }: { shifts: ShiftView[] }) {
                 <td>{s.openedBy}</td>
                 <td className="num">{shiftTime(i18n, s.openedAt)}</td>
                 <td className="num">{i18n.int(s.count)}</td>
-                <td className="num">{money2(i18n, s.sales)}</td>
+                <td className="num">{s.blind ? '—' : money2(i18n, s.sales)}</td>
                 <td className="num">{s.difference ? <DiffText d={s.difference} /> : '—'}</td>
               </tr>
             ))}

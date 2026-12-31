@@ -13,13 +13,13 @@ const SCOPE_KEYS: Record<WebScope, Key> = {
 const EVENT_KEYS: Record<WebEvent, Key> = { 'stock.changed': 'wa_event_stock', 'price.changed': 'wa_event_price', 'order.updated': 'wa_event_order' };
 
 /** A secret shown once, with a copy button. */
-function OnceSecret({ label, value, onClose }: { label: string; value: string; onClose(): void }) {
+function OnceSecret({ label, help, value, onClose }: { label: string; help: string; value: string; onClose(): void }) {
   const { t } = useI18n();
   const toast = useToast();
   return (
     <Modal title={label} onClose={onClose}>
       <div className="stack">
-        <div className="alert warn">{t('wa_shownOnce')}</div>
+        <div className="alert warn">{help}</div>
         <code className="ltr" style={{ wordBreak: 'break-all', padding: 12, background: 'var(--fill)', borderRadius: 8 }}>{value}</code>
         <div className="actions">
           <button type="button" className="btn" onClick={() => { void navigator.clipboard?.writeText(value); toast(t('wa_copied')); }}>
@@ -111,7 +111,7 @@ export function WebsiteApi() {
   const [actionError, setActionError] = useState<unknown>(null);
   const [newKey, setNewKey] = useState<{ name: string; scopes: WebScope[] } | null>(null);
   const [newHook, setNewHook] = useState<{ url: string; events: WebEvent[] } | null>(null);
-  const [secret, setSecret] = useState<{ label: string; value: string } | null>(null);
+  const [secret, setSecret] = useState<{ label: string; help: string; value: string } | null>(null);
 
   async function run(fn: () => Promise<unknown>, done?: string) {
     setBusy(true);
@@ -135,7 +135,7 @@ export function WebsiteApi() {
     await run(async () => {
       const made = await webApiClient.createKey({ name: newKey.name.trim(), scopes: newKey.scopes });
       setNewKey(null);
-      setSecret({ label: t('wa_keyMade'), value: made.key });
+      setSecret({ label: t('wa_keyMade'), help: t('wa_shownOnce'), value: made.key });
     });
   }
 
@@ -145,7 +145,7 @@ export function WebsiteApi() {
     await run(async () => {
       const made = await webApiClient.createWebhook({ url: newHook.url.trim(), events: newHook.events });
       setNewHook(null);
-      setSecret({ label: t('wa_hookMade'), value: made.secret });
+      setSecret({ label: t('wa_hookMade'), help: t('wa_hookShownOnce'), value: made.secret });
     });
   }
 
@@ -222,7 +222,7 @@ export function WebsiteApi() {
             <tbody>
               {data.webhooks.map((h) => (
                 <tr key={h.id}>
-                  <td className="ltr" style={{ textAlign: 'start', wordBreak: 'break-all' }}>{h.url}{!h.active && <span className="chip warn" style={{ marginInlineStart: 6 }}>{t('wa_paused')}</span>}</td>
+                  <td className="ltr" style={{ textAlign: 'start', wordBreak: 'break-all' }}>{h.url}{!h.active && <span className="chip warn" style={{ marginInlineStart: 6 }}>{t('wa_paused')}</span>}{h.needsSecret && <span className="chip bad" style={{ marginInlineStart: 6 }}>{t('wa_needsSecret')}</span>}{!h.needsSecret && h.secretWasOpen && <span className="chip warn" style={{ marginInlineStart: 6 }} title={t('wa_noticeOpen')}>{t('wa_secretOpen')}</span>}</td>
                   <td>{h.events.map((e) => <span key={e} className="chip" style={{ marginInlineEnd: 4 }}>{t(EVENT_KEYS[e])}</span>)}</td>
                   <td>
                     {h.lastStatus === null ? '—' : (
@@ -235,6 +235,12 @@ export function WebsiteApi() {
                       onClick={() => void run(async () => { const r = await webApiClient.testWebhook(h.id); toast(t('wa_testResult', { s: r.status || t('wa_unreachable') })); })}>
                       {t('wa_test')}
                     </button>
+                    {h.needsSecret !== undefined && (
+                      <button type="button" className="btn small" disabled={busy}
+                        onClick={() => { if (window.confirm(t('wa_renewSecretConfirm'))) void run(async () => { const made = await webApiClient.renewWebhookSecret(h.id); setSecret({ label: t('wa_hookMade'), help: t('wa_hookShownOnce'), value: made.secret }); }); }}>
+                        {t('wa_renewSecret')}
+                      </button>
+                    )}
                     <button type="button" className="btn small" disabled={busy} onClick={() => void run(() => webApiClient.updateWebhook(h.id, { active: !h.active }), t('saved'))}>
                       {h.active ? t('wa_pause') : t('wa_resume')}
                     </button>
@@ -310,7 +316,7 @@ export function WebsiteApi() {
         </Modal>
       )}
 
-      {secret && <OnceSecret label={secret.label} value={secret.value} onClose={() => setSecret(null)} />}
+      {secret && <OnceSecret label={secret.label} help={secret.help} value={secret.value} onClose={() => setSecret(null)} />}
     </div>
   );
 }

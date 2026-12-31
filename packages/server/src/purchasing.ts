@@ -6,7 +6,7 @@ import { nextSequence, transaction } from './db.ts';
 import { audit } from './audit.ts';
 import { AppError, conflict, invalid, notFound } from './errors.ts';
 import { createInvoice } from './invoices.ts';
-import { defaultWarehouseId, userBranchLists } from './branches.ts';
+import { defaultWarehouseId, inWarehousesSql, userBranchLists } from './branches.ts';
 import { getSettings } from './settings.ts';
 import type { Actor } from './auth.ts';
 import type { ApiExtension } from './routes.ts';
@@ -129,20 +129,38 @@ function loadLines(db: Db, id: string): PoLineRow[] {
 /** A line's amount: the price is per the line's unit, so it goes with the quantity typed in that unit. */
 const poLineAmount = (l: PoLineRow) => lineAmount(l.unit && l.unit_qty_milli !== null ? Number(l.unit_qty_milli) : l.qty_milli, l.unit_price);
 
-/** Quantities that arrived, per item: lines of POSTED purchase invoices linked to the order. */
-function receivedByItem(db: Db, orderId: string): Map<string, number> {
+/**
+ * Quantities that arrived, per item: lines of POSTED purchase invoices linked to the order. Goods received free beside
+ * paid ones ("10 + 2") are a bonus and no part of what was ordered (2.1), except where the order itself asks for free
+ * goods beside paid ones: then up to that many.
+ */
+function receivedByItem(db: Db, orderId: string, ordered: readonly PoLineRow[]): Map<string, number> {
   const rows = db.prepare(`
-    SELECT il.item_id AS item_id, SUM(il.qty_milli) AS qty FROM purchase_order_receipts r
-    JOIN invoices i ON i.id = r.invoice_id JOIN invoice_lines il ON il.invoice_id = i.id
+    SELECT il.invoice_id AS invoice_id, il.item_id AS item_id, CASE WHEN il.unit_price = 0 THEN 1 ELSE 0 END AS free, SUM(il.qty_milli) AS qty
+    FROM purchase_order_receipts r JOIN invoices i ON i.id = r.invoice_id JOIN invoice_lines il ON il.invoice_id = i.id
     WHERE r.order_id = ? AND i.status = 'posted' AND i.kind = 'purchase' AND il.item_id IS NOT NULL
-    GROUP BY il.item_id`).all(orderId) as { item_id: string; qty: number }[];
-  return new Map(rows.map((r) => [r.item_id, Number(r.qty)]));
+    GROUP BY il.invoice_id, il.item_id, CASE WHEN il.unit_price = 0 THEN 1 ELSE 0 END`)
+    .all(orderId) as { invoice_id: string; item_id: string; free: number; qty: number }[];
+  const paid = new Set(rows.filter((r) => !Number(r.free)).map((r) => `${r.invoice_id}|${r.item_id}`));
+  const out = new Map<string, number>();
+  const bonus = new Map<string, number>();
+  for (const r of rows) {
+    const into = Number(r.free) && paid.has(`${r.invoice_id}|${r.item_id}`) ? bonus : out;
+    into.set(r.item_id, (into.get(r.item_id) ?? 0) + Number(r.qty));
+  }
+  for (const [itemId, qty] of bonus) {
+    const mine = ordered.filter((l) => l.item_id === itemId);
+    const asked = mine.some((l) => l.unit_price > 0) ? mine.reduce((s, l) => s + (l.unit_price > 0 ? 0 : l.qty_milli), 0) : 0;
+    out.set(itemId, (out.get(itemId) ?? 0) + Math.min(qty, asked));
+  }
+  return out;
 }
 
 /** Spreads what arrived over the order's lines (an item may be on more than one line), first line first. */
 function progress(db: Db, orderId: string): (PoLineRow & { received: number; remaining: number })[] {
-  const got = receivedByItem(db, orderId);
-  return loadLines(db, orderId).map((l) => {
+  const lines = loadLines(db, orderId);
+  const got = receivedByItem(db, orderId, lines);
+  return lines.map((l) => {
     const left = got.get(l.item_id) ?? 0;
     const received = Math.min(left, l.qty_milli);
     got.set(l.item_id, left - received);
@@ -239,7 +257,8 @@ function isOverdue(r: { status: PoStatus; expected_date: string | null }): boole
   return (r.status === 'sent' || r.status === 'partial') && Boolean(r.expected_date) && r.expected_date! < todayIso();
 }
 
-export function listPurchaseOrders(db: Db, f: { status?: PoStatus | 'open'; partyId?: string; q?: string } = {}): PoSummaryView[] {
+/** `warehouses`: a user limited to branches gets the orders for one of theirs, and those with no warehouse yet (no branch's). */
+export function listPurchaseOrders(db: Db, f: { status?: PoStatus | 'open'; partyId?: string; q?: string; warehouses?: readonly string[] | null } = {}): PoSummaryView[] {
   const open = db.prepare("SELECT id FROM purchase_orders WHERE status IN ('sent', 'partial', 'received')").all() as { id: string }[];
   for (const o of open) syncStatus(db, o.id);
   const where: string[] = [];
@@ -252,6 +271,7 @@ export function listPurchaseOrders(db: Db, f: { status?: PoStatus | 'open'; part
     where.push(`(${foldedLike('o.number')} OR ${foldedLike('p.name')} OR ${foldedLike("COALESCE(o.notes, '')")})`);
     args.push(like, like, like);
   }
+  if (f.warehouses) { where.push(`(o.warehouse_id IS NULL OR ${inWarehousesSql('o.warehouse_id', f.warehouses)})`); args.push(...f.warehouses); }
   const rows = db.prepare(`
     SELECT o.id, o.number, o.date, o.party_id, p.name AS party_name, o.currency, o.expected_date, o.status
     FROM purchase_orders o JOIN parties p ON p.id = o.party_id
@@ -266,11 +286,7 @@ export function listPurchaseOrders(db: Db, f: { status?: PoStatus | 'open'; part
 
 /** `warehouses`: a user limited to branches counts only orders with no warehouse yet or for one of theirs. */
 export function purchaseOrdersSummary(db: Db, warehouses: readonly string[] | null = null): { draft: number; open: number; partial: number; overdue: number } {
-  const elsewhere = warehouses
-    ? new Set((db.prepare('SELECT id, warehouse_id FROM purchase_orders WHERE warehouse_id IS NOT NULL').all() as { id: string; warehouse_id: string }[])
-      .filter((o) => !warehouses.includes(o.warehouse_id)).map((o) => o.id))
-    : null;
-  const all = listPurchaseOrders(db, { status: 'open' }).filter((o) => !elsewhere?.has(o.id));
+  const all = listPurchaseOrders(db, { status: 'open', warehouses });
   return {
     draft: all.filter((x) => x.status === 'draft').length,
     open: all.filter((x) => x.status === 'sent' || x.status === 'partial').length,
@@ -511,7 +527,7 @@ export function reorderSuggestions(db: Db, warehouses: readonly string[] | null 
   for (const o of open) for (const l of progress(db, o.id)) onOrder.set(l.item_id, (onOrder.get(l.item_id) ?? 0) + l.remaining);
   const lastBuy = db.prepare(`
     SELECT i.party_id, p.name, i.currency, il.unit_price, il.unit_factor_milli FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id JOIN parties p ON p.id = i.party_id
-    WHERE il.item_id = ? AND i.kind = 'purchase' AND i.status = 'posted' ORDER BY i.date DESC, i.created_at DESC LIMIT 1`);
+    WHERE il.item_id = ? AND i.kind = 'purchase' AND i.status = 'posted' AND il.unit_price > 0 ORDER BY i.date DESC, i.created_at DESC LIMIT 1`);
   const groups = new Map<string, ReorderGroup>();
   for (const it of items) {
     const onHand = Number(it.on_hand);
@@ -585,7 +601,7 @@ export const purchasingApi: ApiExtension = {
         method: 'GET', path: '/api/purchase-orders',
         handler: async (req) => {
           const f = parse(z.object({ status: z.enum(['draft', 'sent', 'partial', 'received', 'cancelled', 'open']).optional(), partyId: id.optional(), q: z.string().max(100).optional() }), req.query);
-          return listPurchaseOrders(db, { status: f.status, partyId: f.partyId, q: f.q?.trim() || undefined });
+          return listPurchaseOrders(db, { status: f.status, partyId: f.partyId, q: f.q?.trim() || undefined, warehouses: userBranchLists(db, actorOf(req))?.warehouses ?? null });
         }
       },
       { method: 'GET', path: '/api/purchase-orders/:id', handler: async (req) => getPurchaseOrder(db, parse(idParam, req.params).id, actorOf(req)) },

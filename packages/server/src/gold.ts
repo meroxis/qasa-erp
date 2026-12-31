@@ -14,6 +14,7 @@ import { isPeriodLocked, readSetting } from './settings.ts';
 import { assertValid, insertEntry, nextNumber, reverseEntryInternal } from './journal.ts';
 import { addStockMove, stockOf } from './items.ts';
 import { seesBooks, type Actor } from './auth.ts';
+import { inWarehousesSql, userBranchLists } from './branches.ts';
 import type { ApiExtension, ApiRequest } from './routes.ts';
 import { onceOnly } from './idempotency.ts';
 import { featureAccount } from './feature-accounts.ts';
@@ -406,13 +407,24 @@ export function getGoldDoc(db: Db, id: string): GoldDocView {
   };
 }
 
-export function listGoldDocs(db: Db, f: { kind?: GoldDocKind | undefined; status?: GoldDocStatus | undefined; partyId?: string | undefined; limit?: number | undefined } = {}): GoldDocView[] {
+/** The most documents one request reads (the page asks for 200 of a kind, and 200 more each time "Show more" is pressed). */
+const GOLD_DOCS_MAX = 100_000;
+
+/** `branch`: a user limited to branches gets the documents of their warehouses and safes only (as filterBranchResult has it). */
+export function listGoldDocs(db: Db, f: {
+  kind?: GoldDocKind | undefined; status?: GoldDocStatus | undefined; partyId?: string | undefined; limit?: number | undefined;
+  branch?: { warehouses: readonly string[]; accounts: readonly string[] } | null | undefined
+} = {}): GoldDocView[] {
   const where: string[] = [];
   const params: (string | number)[] = [];
   if (f.kind) { where.push('kind = ?'); params.push(f.kind); }
   if (f.status) { where.push('status = ?'); params.push(f.status); }
   if (f.partyId) { where.push('party_id = ?'); params.push(f.partyId); }
-  const limit = Math.min(Math.max(f.limit ?? 200, 1), 1000);
+  if (f.branch) {
+    where.push(`(warehouse_id IS NULL OR ${inWarehousesSql('warehouse_id', f.branch.warehouses)})`, `(cash_account IS NULL OR cash_account NOT LIKE '18%' OR ${inWarehousesSql('cash_account', f.branch.accounts)})`);
+    params.push(...f.branch.warehouses, ...f.branch.accounts);
+  }
+  const limit = Math.min(Math.max(f.limit ?? 200, 1), GOLD_DOCS_MAX);
   const ids = db.prepare(`SELECT id FROM gold_docs${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY date DESC, created_at DESC LIMIT ${limit}`).all(...params) as { id: string }[];
   return ids.map((r) => getGoldDoc(db, r.id));
 }
@@ -815,8 +827,8 @@ export const goldApi: ApiExtension = {
         method: 'GET', path: '/api/gold/docs',
         handler: async (req) => {
           books(actor(req));
-          const f = parse(z.object({ kind: z.enum(['buy', 'melt', 'receipt', 'delivery']).optional(), status: z.enum(['draft', 'posted', 'cancelled']).optional(), partyId: id.optional(), limit: z.coerce.number().int().min(1).max(1000).optional() }), req.query);
-          return listGoldDocs(db, f);
+          const f = parse(z.object({ kind: z.enum(['buy', 'melt', 'receipt', 'delivery']).optional(), status: z.enum(['draft', 'posted', 'cancelled']).optional(), partyId: id.optional(), limit: z.coerce.number().int().min(1).max(GOLD_DOCS_MAX).optional() }), req.query);
+          return listGoldDocs(db, { ...f, branch: userBranchLists(db, actor(req)) });
         }
       },
       { method: 'GET', path: '/api/gold/docs/:id', handler: async (req) => { books(actor(req)); return getGoldDoc(db, parse(idParam, req.params).id); } },

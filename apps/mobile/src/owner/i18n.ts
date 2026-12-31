@@ -76,12 +76,17 @@ export const OWNER_T = {
   dayMZainCash: ['زين كاش', 'ZainCash', 'زەین کاش'],
   dayMQi: ['كي كارد', 'Qi Card', 'کی کارد'],
   dayMLoyalty: ['نقاط الولاء', 'Loyalty points', 'خاڵەکانی دڵسۆزی'],
-  dayRegisters: ['الصناديق (الكاشير)', 'Registers', 'کاشێرەکان'],
+  dayRegisters: ['الصناديق', 'Registers', 'سندووقەکان'],
   dayNoRegisters: ['لم يُفتح صندوق في هذا اليوم.', 'No register was open on this day.', 'لەم ڕۆژەدا هیچ کاشێرێک نەکراوەتەوە.'],
   dayOwnShifts: [
     'تظهر هنا الصناديق التي فتحتها أنت فقط، مع مبيعات وردياتها والديون الجديدة فيها، وسندات القبض التي نظّمتها أنت.',
     'Only the registers you opened yourself are shown here, with the sales and new debts of their shifts and the receipts you made.',
     'لێرە تەنها ئەو کاشێرانە دەردەکەون کە خۆت کردووتەتەوە، لەگەڵ فرۆشتن و قەرزە نوێیەکانی شەفتەکانیان و ئەو سەنەدانەی وەرگرتن کە خۆت دروستت کردوون.'
+  ],
+  dayBlind: [
+    'الإغلاق أعمى: مبيعات الوردية المفتوحة وديونها الجديدة ونقدها المتوقع لا تظهر هنا حتى تُغلق.',
+    'Blind close: the sales, new debts and expected cash of the open shift are not shown here until it is closed.',
+    'داخستنی کوێر: فرۆشتن و قەرزە نوێیەکان و پارەی چاوەڕوانکراوی شەفتە کراوەکە لێرە دەرناکەون تا دادەخرێت.'
   ],
   dayOpenedBy: ['فتحه {u}', 'Opened by {u}', 'کراوەتەوە لەلایەن {u}'],
   dayStillOpen: ['لا يزال مفتوحاً', 'Still open', 'هێشتا کراوەیە'],

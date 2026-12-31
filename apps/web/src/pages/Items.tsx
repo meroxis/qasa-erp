@@ -735,7 +735,7 @@ function Brands({ list, error, onChanged }: { list: BrandView[]; error: unknown;
                   <td>
                     <bdi>{b.name}</bdi>
                     {(i18n.lang === 'ar' ? b.nameAr : i18n.lang === 'ku' ? b.nameKu : '') && <span className="muted" style={{ marginInlineStart: 8 }}>{brandLabel(b, i18n.lang)}</span>}
-                    {b.code && <span className="tree-code" style={{ marginInlineStart: 8 }}>{b.code}</span>}
+                    {b.code && <>{' '}<span className="tree-code">{b.code}</span></>}
                     {!b.active && <span className="chip" style={{ marginInlineStart: 8 }}>{t('inactive')}</span>}
                   </td>
                   <td>{countryName(i18n.lang, b.country)}</td>
@@ -822,6 +822,16 @@ function WarehouseForm({ onClose, onSaved }: { onClose(): void; onSaved(): void 
   );
 }
 
+/**
+ * Where a stock move's document opens: opening stock and transfers in their stock document, an adjustment on its own
+ * page, goods on consignment and a jeweller's pieces in the list of those documents (they have no page each); everything
+ * else came from an invoice or a return.
+ */
+export const movePath = (sourceType: string, id: string): string => (sourceType.startsWith('opening') || sourceType.startsWith('transfer') ? `stock-doc/${id}`
+  : sourceType.startsWith('adjustment') ? `stock-adjustment/${id}`
+    : sourceType.startsWith('consignment') ? 'consignment/docs'
+      : sourceType.startsWith('gold') ? 'gold/suppliers' : `invoice/${id}`);
+
 /** بطاقة المادة — stock per warehouse and every move. */
 export function ItemDetail({ id }: { id: string }) {
   const i18n = useI18n();
@@ -847,9 +857,6 @@ export function ItemDetail({ id }: { id: string }) {
   // 1.4: no value on the item: it was not sent (a cashier), so no average cost tile and no value columns
   const cost = it.value !== undefined;
   const sourceKey = (s: string) => (isKey(`src_${s}`) ? (`src_${s}` as Key) : null);
-  // opening stock and transfers open their stock document; everything else came from an invoice or a return
-  const sourcePath = (s: string, id: string) => (s.startsWith('opening') || s.startsWith('transfer') ? `stock-doc/${id}`
-    : s.startsWith('adjustment') ? `stock-adjustment/${id}` : `invoice/${id}`);
   const docPath = (r: StockCorrectionResult) => (r.document.type === 'adjustment' ? `stock-adjustment/${r.document.id}`
     : r.document.type === 'stock_doc' ? `stock-doc/${r.document.id}` : `invoice/${r.document.id}`);
   // a move opens its document for someone who may open it: the purchases and the stock documents are not a cashier's
@@ -972,7 +979,7 @@ export function ItemDetail({ id }: { id: string }) {
               {moves.shown.map((m) => {
                 const key = sourceKey(m.sourceType);
                 return (
-                  <tr key={m.id} className={m.sourceId && opens(m.sourceType) ? 'click' : ''} onClick={() => m.sourceId && opens(m.sourceType) && go(sourcePath(m.sourceType, m.sourceId))}>
+                  <tr key={m.id} className={m.sourceId && opens(m.sourceType) ? 'click' : ''} onClick={() => m.sourceId && opens(m.sourceType) && go(movePath(m.sourceType, m.sourceId))}>
                     <td className="num">{i18n.date(m.date)}</td>
                     <td>{key ? t(key) : m.sourceType}</td>
                     <td><span className="ltr num">{m.sourceNumber ?? ''}</span></td>

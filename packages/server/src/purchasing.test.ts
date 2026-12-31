@@ -125,6 +125,38 @@ describe('purchase orders', () => {
     expect((await get('/api/purchase-orders?status=received')).json().map((x: { id: string }) => x.id)).toEqual([po.id]);
   });
 
+  it('leaves a bonus out of what was ordered: 10 + 2 received of 20 is 10 (2.1)', async () => {
+    const take = async (orderId: string, lines: [qtyMilli: number, unitPrice: number][]) => {
+      const { invoiceId } = await receive(orderId);
+      const inv = (await get(`/api/invoices/${invoiceId}`)).json();
+      const upd = await put(`/api/invoices/${invoiceId}`, {
+        kind: 'purchase', date: inv.date, partyId: supplierId, warehouseId: inv.warehouseId, currency: 'IQD', rateX100: 100, payment: 'credit', discount: 0, notes: inv.notes,
+        lines: lines.map(([qtyMilli, unitPrice]) => ({ itemId: pipeId, qtyMilli, unitPrice }))
+      });
+      expect(upd.statusCode, upd.body).toBe(200);
+      expect((await post(`/api/invoices/${invoiceId}/post`)).statusCode).toBe(200);
+      const now = (await get(`/api/purchase-orders/${orderId}`)).json();
+      return [now.status, ...now.lines.map((l: { receivedMilli: number; remainingMilli: number }) => [l.receivedMilli, l.remainingMilli])];
+    };
+    const send = async (lines: object[]) => {
+      const po = await created({ lines });
+      expect((await post(`/api/purchase-orders/${po.id}/status`, { action: 'send' })).statusCode).toBe(200);
+      return po.id as string;
+    };
+    const plain = await send([{ itemId: pipeId, qtyMilli: 20_000, unitPrice: 15_000 }]);
+    expect(await take(plain, [[10_000, 15_000], [2_000, 0]])).toEqual(['partial', [10_000, 10_000]]);
+    expect(await take(plain, [[10_000, 15_000], [2_000, 0]])).toEqual(['received', [20_000, 0]]);
+    // free goods the order itself asks for are waited for, and no more of them than that
+    const asked = await send([{ itemId: pipeId, qtyMilli: 10_000, unitPrice: 15_000 }, { itemId: pipeId, qtyMilli: 2_000, unitPrice: 0 }]);
+    expect(await take(asked, [[4_000, 15_000], [5_000, 0]])).toEqual(['partial', [6_000, 4_000], [0, 2_000]]);
+    expect(await take(asked, [[6_000, 15_000]])).toEqual(['received', [10_000, 0], [2_000, 0]]);
+    // an order with no price on it yet, received with none: it arrived
+    const unpriced = await send([{ itemId: pipeId, qtyMilli: 3_000, unitPrice: 0 }, { itemId: acId, qtyMilli: 1_000, unitPrice: 600_000 }]);
+    const r = await receive(unpriced);
+    expect((await post(`/api/invoices/${r.invoiceId}/post`)).statusCode).toBe(200);
+    expect((await get(`/api/purchase-orders/${unpriced}`)).json().status).toBe('received');
+  });
+
   it('does not count cancelled invoices', async () => {
     const po = await sent();
     const r = await receive(po.id);

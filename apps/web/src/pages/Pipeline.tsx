@@ -180,18 +180,28 @@ function ClosedList({ deals, onOpen }: { deals: DealView[]; onOpen(d: DealView):
   );
 }
 
-function DealModal({ deal, onClose, onDone, onCloseDeal }: { deal: DealView | null; onClose(): void; onDone(msg: string): void; onCloseDeal(d: DealView, o: 'won' | 'lost'): void }) {
+/**
+ * What the form opens with. A deal of a customer comes with the customer's number when it has none of its own, and every
+ * save sends the box: the deal's own number is shown in it (and so kept), the customer's is not. The same for the date:
+ * a deal without a next one keeps having none.
+ */
+export function dealForm(deal: DealView | null) {
+  return {
+    title: deal?.title ?? '', partyId: deal?.party?.id ?? '', contactName: deal?.contactName ?? '',
+    phone: deal && deal.phone !== deal.party?.phone ? deal.phone : '',
+    source: deal?.source ?? '', currency: (deal?.currency ?? 'IQD') as CurrencyCode, value: deal?.value ?? (null as number | null),
+    expectedDate: deal?.expectedDate ?? '', nextStep: deal?.nextStep ?? '', nextDate: deal ? deal.nextDate ?? '' : todayIso(), owner: deal?.owner ?? '',
+    quoteId: deal?.quote?.id ?? '', notes: deal?.notes ?? ''
+  };
+}
+
+export function DealModal({ deal, onClose, onDone, onCloseDeal }: { deal: DealView | null; onClose(): void; onDone(msg: string): void; onCloseDeal(d: DealView, o: 'won' | 'lost'): void }) {
   const { t } = useI18n();
   const customersLoad = useLoad(() => api.parties({ type: 'customer', active: 'true' }), []);
   const customers: PickOption[] = useMemo(() => (customersLoad.data ?? []).map((p) => ({ id: p.id, code: p.code, label: p.name, search: p.phone })), [customersLoad.data]);
   const quotesLoad = useLoad(() => quotesApi.list({}), []);
   const quotes: PickOption[] = useMemo(() => (quotesLoad.data ?? []).filter((q) => q.status !== 'cancelled').map((q) => ({ id: q.id, code: q.number, label: q.customerName, search: q.number })), [quotesLoad.data]);
-  const [form, setForm] = useState({
-    title: deal?.title ?? '', partyId: deal?.party?.id ?? '', contactName: deal?.contactName ?? '', phone: deal?.party ? '' : deal?.phone ?? '',
-    source: deal?.source ?? '', currency: (deal?.currency ?? 'IQD') as CurrencyCode, value: deal?.value ?? (null as number | null),
-    expectedDate: deal?.expectedDate ?? '', nextStep: deal?.nextStep ?? '', nextDate: deal?.nextDate ?? todayIso(), owner: deal?.owner ?? '',
-    quoteId: deal?.quote?.id ?? '', notes: deal?.notes ?? ''
-  });
+  const [form, setForm] = useState(() => dealForm(deal));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));

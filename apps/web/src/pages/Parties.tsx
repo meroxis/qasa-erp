@@ -182,6 +182,9 @@ export function PartyForm({ type, party, onClose, onSaved }: { type: PartyType; 
   const [address, setAddress] = useState(party?.address ?? '');
   const [accountCode, setAccountCode] = useState(party?.accountCode ?? '');
   const [creditLimit, setCreditLimit] = useState<number | null>(party?.creditLimit ?? null);
+  // 2.1: a customer's licence, as written on it: its number and its last day (a company that sells medicines looks at it)
+  const [licenceNo, setLicenceNo] = useState(party?.licenceNo ?? '');
+  const [licenceExpiry, setLicenceExpiry] = useState(party?.licenceExpiry ?? '');
   const [notes, setNotes] = useState(party?.notes ?? '');
   const [active, setActive] = useState(party?.active ?? true);
   // the language their WhatsApp messages are written in ('' = the app's)
@@ -194,6 +197,7 @@ export function PartyForm({ type, party, onClose, onSaved }: { type: PartyType; 
     setBusy(true);
     setError(null);
     const input: PartyInput = { name, phone, address, notes, active, creditLimit: type === 'customer' ? creditLimit : null, lang: lang || null };
+    if (type === 'customer') Object.assign(input, { licenceNo: licenceNo.trim() || null, licenceExpiry: licenceExpiry || null });
     if (accountCode) input.accountCode = accountCode;
     try {
       const saved = party ? await api.updateParty(party.id, input) : await api.createParty(type, input);
@@ -217,6 +221,12 @@ export function PartyForm({ type, party, onClose, onSaved }: { type: PartyType; 
           )}
         </div>
         <label className="field"><span>{t('address')}</span><input className="input" value={address} onChange={(e) => setAddress(e.target.value)} /></label>
+        {type === 'customer' && (
+          <div className="grid-2">
+            <label className="field"><span>{t('bns_licenceNo')}</span><input className="input ltr" maxLength={60} value={licenceNo} onChange={(e) => setLicenceNo(e.target.value)} /></label>
+            <label className="field"><span>{t('bns_licenceExpiry')}</span><input className="input" type="date" value={licenceExpiry} onChange={(e) => setLicenceExpiry(e.target.value)} /></label>
+          </div>
+        )}
         <label className="field">
           <span>{t('wp_partyLang')}</span>
           <select className="input" value={lang} onChange={(e) => setLang(isLang(e.target.value) ? e.target.value : '')}>
@@ -301,6 +311,9 @@ export function PartyDetail({ id, admin = false }: { id: string; admin?: boolean
           <div className="label">{isCustomer ? t('customer') : t('supplier')} · <span className="ltr">{p.code}</span></div>
           <div className="value" style={{ fontSize: 20 }}>{p.name}</div>
           <div className="muted small">{p.phone && <span className="ltr">{i18n.digitsOf(p.phone)}</span>}{p.phone && p.address ? ' · ' : ''}{p.address}</div>
+          {isCustomer && (p.licenceNo || p.licenceExpiry) && (
+            <div className="muted small">{t('bns_licencePaper')}: <span className="ltr">{p.licenceNo || '—'}</span>{p.licenceExpiry && <> · {t('bns_licenceEnds', { d: i18n.date(p.licenceExpiry) })}</>}</div>
+          )}
         </div>
         <div className="card pad tile">
           <div className="label">{t('balance')}</div>
@@ -379,7 +392,11 @@ export function InvoicesTable({ invoices, showParty = true }: { invoices: Invoic
   if (invoices.length === 0) return <p className="muted" style={{ padding: '14px 16px', margin: 0 }}>{t('noInvoices')}</p>;
   // 1.4: purchase invoices reach someone who may not read the books without their money: no total column then
   const priced = invoices.some((v) => v.total !== undefined);
+  // someone who closes blind gets the sales without their totals: a dash in each, and why
+  const blind = invoices.some((v) => v.blind);
   return (
+    <>
+    {blind && <p className="muted small" style={{ padding: '10px 16px 0', margin: 0 }}>{t('dc_blindSales')}</p>}
     <table className="table">
       <thead>
         <tr>
@@ -401,11 +418,12 @@ export function InvoicesTable({ invoices, showParty = true }: { invoices: Invoic
             <td className="num">{i18n.date(v.date)}</td>
             {showParty && <td className="bidi">{v.partyName ?? <span className="muted">{t('walkIn')}</span>}</td>}
             <td>{v.payment === 'cash' ? t('payCash') : t('payCredit')}</td>
-            {priced && <td className="amount"><DocAmount value={v.total} currency={v.currency} date={v.date} /></td>}
+            {priced && <td className="amount">{v.blind ? '—' : <DocAmount value={v.total} currency={v.currency} date={v.date} />}</td>}
             <td><InvoiceStatusChip status={v.status} />{(v.paidOnline ?? 0) > 0 && <span className="chip ok" style={{ marginInlineStart: 6 }}>{t('pay_paidOnline')}</span>}</td>
           </tr>
         ))}
       </tbody>
     </table>
+    </>
   );
 }

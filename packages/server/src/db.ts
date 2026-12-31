@@ -6,7 +6,7 @@ import { brandKey, DEFAULT_POSTING_ACCOUNTS, IRAQI_UNIFIED_CHART, normalizeForSe
 import { AppError } from './errors.ts';
 import { trackConnection } from './db-track.ts';
 import {
-  MYSQL_TABLES, MYSQL_TRIGGERS, mysqlCollations, mysqlTableSql, pendingMysqlSteps, V10_MYSQL_STEPS, V11_MYSQL_STEPS, V12_MYSQL_STEPS, V13_MYSQL_STEPS, V14_MYSQL_STEPS, V15_MYSQL_STEPS, V16_MYSQL_STEPS, V17_MYSQL_STEPS, V18_MYSQL_STEPS, V19_MYSQL_STEPS, V21_MYSQL_STEPS, V22_MYSQL_STEPS, V23_MYSQL_STEPS, type MysqlCollations, type MysqlStep
+  MYSQL_TABLES, MYSQL_TRIGGERS, mysqlCollations, mysqlTableSql, pendingMysqlSteps, V10_MYSQL_STEPS, V11_MYSQL_STEPS, V12_MYSQL_STEPS, V13_MYSQL_STEPS, V14_MYSQL_STEPS, V15_MYSQL_STEPS, V16_MYSQL_STEPS, V17_MYSQL_STEPS, V18_MYSQL_STEPS, V19_MYSQL_STEPS, V21_MYSQL_STEPS, V22_MYSQL_STEPS, V23_MYSQL_STEPS, V24_MYSQL_STEPS, type MysqlCollations, type MysqlStep
 } from './schema-mysql.ts';
 
 export type SqlParam = null | number | bigint | string | Uint8Array;
@@ -2925,6 +2925,33 @@ const V23 =
   ALTER TABLE stock_count_lines ADD COLUMN recount INTEGER NOT NULL DEFAULT 0 CHECK (recount IN (0, 1));
 `;
 
+/**
+ * Version 24 (2.1): medicine warehouses: a batch put on hold (batches.ts), a customer's licence (medicine-rules.ts), and
+ * in the register of controlled medicines the prescription's tick and a licensed buyer. And the lookups that read whole
+ * tables in a company file: a till shift's totals, and the invoice a voucher belongs to. Empty columns and indexes only.
+ */
+const V24 =
+  `
+  -- ===== 24 · MEDICINE WAREHOUSES, AND INDEXES =====
+  -- a batch on hold (a recall, a question about quality): when, by whom and why; NULL: not held
+  ALTER TABLE item_batches ADD COLUMN held_at TEXT;
+  ALTER TABLE item_batches ADD COLUMN held_by TEXT;
+  ALTER TABLE item_batches ADD COLUMN hold_reason TEXT;
+  -- a customer's licence as the company typed it: its number and its last day (NULL: none recorded)
+  ALTER TABLE parties ADD COLUMN licence_no TEXT;
+  ALTER TABLE parties ADD COLUMN licence_expiry TEXT;
+  -- controlled medicines: the prescription was seen; the buyer's licence number as it was at the sale
+  ALTER TABLE pharma_controlled_log ADD COLUMN rx_seen INTEGER NOT NULL DEFAULT 0 CHECK (rx_seen IN (0, 1));
+  ALTER TABLE pharma_controlled_log ADD COLUMN party_licence TEXT;
+  -- a till shift's totals: the documents approved while it was open (pos.ts cashMovesOf)
+  CREATE INDEX IF NOT EXISTS entries_status_approved ON entries(status, approved_at);
+  -- the shifts of one safe by when they opened (pos.ts inShiftWindow); a server has the safe's foreign key index
+  CREATE INDEX IF NOT EXISTS pos_shifts_cash_opened ON pos_shifts(cash_account, opened_at);
+  -- which invoice a voucher belongs to (journal.ts listEntries); a server has both through its foreign keys
+  CREATE INDEX IF NOT EXISTS invoices_entry ON invoices(entry_id);
+  CREATE INDEX IF NOT EXISTS invoices_cancel_entry ON invoices(cancel_entry_id);
+`;
+
 /** SQLite-only work of a version, after its SQL and before its rows, in the same transaction (by the version's SQL). */
 const SQLITE_FINISH: ReadonlyMap<string, (db: Db) => void> = new Map([[V19, finishV19]]);
 
@@ -2947,7 +2974,9 @@ const MIGRATIONS: Migration[] = [
   // an item an admin removed: hidden from new work, kept in the books
   { sql: V22, mysql: { tables: true, steps: () => V22_MYSQL_STEPS } },
   // 2.1: restaurants and cafés, and recipes
-  { sql: V23, mysql: { tables: true, steps: () => V23_MYSQL_STEPS } }
+  { sql: V23, mysql: { tables: true, steps: () => V23_MYSQL_STEPS } },
+  // 2.1: medicine warehouses (a batch on hold, a customer's licence, the controlled register) and three lookups
+  { sql: V24, mysql: { tables: true, steps: () => V24_MYSQL_STEPS } }
 ];
 
 /** Server databases began at this version: its schema is in schema-mysql.ts (tables and triggers without `since`). */

@@ -50,6 +50,11 @@ Qasa ERP keeps the books of an Iraqi company the way its finance department alre
 - **Three languages, two currencies.** Arabic, English and Kurdish (Sorani), switchable at any time, with Arabic-Indic
   digits if you prefer; dinars and dollars at the day's rate.
 - **A team, with controls.** Sign-in, roles, and separate duties, so whoever prepares a voucher cannot approve it.
+- **Pages for your trade.** Mobile shops, car parts, clothes, gold, petrol stations, generators, solar, engineering
+  works, pharmacies, wholesale and distribution, and from 2.1 restaurants and cafés and medicine warehouses, on Starter,
+  Pro and Business; real estate on Business. A company chooses what it does and sees only those pages.
+- **On your team's phones.** The Qasa app for Android (Starter, Pro and Business) works with the office PC, for prices,
+  stock counts, vouchers and approvals; its file is on [qasaerp.com/phone](https://qasaerp.com/phone/).
 - **On your own PC.** The Windows app, from the Microsoft Store or our installer, keeps the company file on your
   computer, works without internet and stays up to date. Several PCs can share it over the office network; an online
   edition (in the browser) is coming later and will share the same code.
@@ -281,6 +286,8 @@ and the cloud backup.
 | Company database on your own MariaDB or MySQL server | | | | ✓ |
 | Installment sales with guarantors | | ✓ | ✓ | ✓ |
 | Payroll | | ✓ | ✓ | ✓ |
+| Pages for your trade (listed above) | | ✓ | ✓ | ✓, and real estate |
+| Phones with the Android app | | 3, on the office Wi-Fi | 3 | unlimited |
 | Branches | | | | ✓ |
 | Online edition | | | | coming soon |
 

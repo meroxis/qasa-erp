@@ -42,6 +42,8 @@ export interface BriefView {
   /** older servers leave it out */
   cheques?: ChequesAheadView;
   ownerPhone: string;
+  /** someone who closes blind: the sales and the best sellers are left out (zeros and an empty list) */
+  blind?: true;
   /** 1.1: batches past their expiry date or near it (null: no item tracks expiry; older servers leave it out) */
   expiry?: { expired: number; near: number; days: number; top: { itemId: string; itemName: Names; batch: string; expiry: string | null; qtyMilli: number; state: string | null }[] } | null;
 }
@@ -61,6 +63,8 @@ export interface DashboardView {
   payablesOwed?: Money2;
   months: { month: string; sales: number; profit?: number | null }[];
   cheques?: ChequeCounts;
+  /** someone who closes blind: the sales are left out (zeros) */
+  blind?: true;
 }
 
 export const EXPENSE_CATEGORIES = ['rent', 'power', 'fuel', 'salaries', 'internet', 'maintenance', 'transport', 'other'] as const;
@@ -80,6 +84,8 @@ export interface StockValueView {
 }
 
 type Period = { from?: string | undefined; to?: string | undefined };
+/** The sales reports of someone who closes blind come without their rows. */
+type MayBeBlind = { blind?: true };
 
 /** A month's expenses by account; the kind only when one kind alone uses the account (else null: shown by account name). */
 export interface ExpenseAccountTotal { accountCode: string; name: Names; category: ExpenseCategory | null; amount: number }
@@ -92,10 +98,10 @@ export const briefApi = {
   settings: () => request<BriefSettings>('GET', '/api/brief/settings'),
   saveSettings: (patch: { ownerPhone?: string; expenseAccounts?: Partial<Record<ExpenseCategory, string>> }) => request<BriefSettings>('PUT', '/api/brief/settings', patch),
   expenses: (month?: string) => request<{ rows: ExpenseRowView[]; byCategory: Partial<Record<ExpenseCategory, number>>; byAccount: ExpenseAccountTotal[]; total: number }>('GET', '/api/brief/expenses' + qs({ month })),
-  salesByItem: (p: Period) => request<{ from: string; to: string; rows: ItemSalesView[] }>('GET', '/api/brief/reports/sales-by-item' + qs(p)),
+  salesByItem: (p: Period) => request<{ from: string; to: string; rows: ItemSalesView[] } & MayBeBlind>('GET', '/api/brief/reports/sales-by-item' + qs(p)),
   salesByGroup: (by: 'category' | 'brand', p: Period) =>
-    request<{ from: string; to: string; by: string; rows: GroupSalesView[]; total: SalesFiguresView }>('GET', '/api/brief/reports/sales-by-group' + qs({ by, ...p })),
-  salesByCustomer: (p: Period) => request<{ from: string; to: string; rows: CustomerSalesView[] }>('GET', '/api/brief/reports/sales-by-customer' + qs(p)),
+    request<{ from: string; to: string; by: string; rows: GroupSalesView[]; total: SalesFiguresView } & MayBeBlind>('GET', '/api/brief/reports/sales-by-group' + qs({ by, ...p })),
+  salesByCustomer: (p: Period) => request<{ from: string; to: string; rows: CustomerSalesView[] } & MayBeBlind>('GET', '/api/brief/reports/sales-by-customer' + qs(p)),
   aging: (type: 'customer' | 'supplier', date?: string) => request<{ date: string; type: string; rows: AgingRowView[] }>('GET', '/api/brief/reports/aging' + qs({ type, date })),
   stockValue: (date?: string) => request<StockValueView>('GET', '/api/brief/reports/stock-value' + qs({ date }))
 };
@@ -108,6 +114,8 @@ export interface DayRegisterView {
   sales: Money2; count: number; expected: Money2; counted: Money2 | null; difference: Money2 | null;
   /** 2.0: the other cash on the register's safe while its shift was open (in `expected`); left out when there was none */
   cashMoves?: CashMoves;
+  /** an open shift of someone who closes blind: its sales and expected cash are left out (zeros) */
+  blind?: true;
 }
 export interface DayDebtRowView { partyId: string; code: string; name: string; amount: number }
 

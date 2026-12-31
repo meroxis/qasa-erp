@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkPrintDesign, DEFAULT_PRINT_DESIGN, DEFAULT_RECEIPT_DESIGN, galleryIdOf, PRINT_DOCS, PRINT_FIELDS, PRINT_FONT_SIZES, PRINT_GALLERY, PRINT_LAYOUTS, withGalleryDesign } from '@qasa/core';
+import { checkPrintDesign, DEFAULT_PRINT_DESIGN, DEFAULT_RECEIPT_DESIGN, galleryIdOf, PRINT_DOCS, PRINT_FIELDS, PRINT_FONT_SIZES, PRINT_GALLERY, showOfRows, PRINT_LAYOUTS, withGalleryDesign } from '@qasa/core';
 import { LABEL_TEXT } from '../i18n/labels.ts';
 import { PRINT14_TEXT } from '../i18n/print14.ts';
 import { isKey, makeI18n } from '../i18n.ts';
@@ -85,7 +85,7 @@ describe('the print designer', () => {
   });
 
   it('offers a gallery of designs: each a design the server accepts, on its paper, with a name and a line about it in three languages', () => {
-    expect(PRINT_GALLERY.map((g) => g.id)).toEqual(['classic', 'modernLines', 'ledger', 'modern', 'halfPage', 'receipt80']);
+    expect(PRINT_GALLERY.map((g) => g.id)).toEqual(['classic', 'modernLines', 'ledger', 'modern', 'halfPage', 'receipt80', 'shopReceipt']);
     // every layout is in the gallery
     expect(new Set(PRINT_GALLERY.map((g) => g.layout))).toEqual(new Set(PRINT_LAYOUTS));
     for (const from of [DEFAULT_PRINT_DESIGN, DEFAULT_RECEIPT_DESIGN, { ...DEFAULT_PRINT_DESIGN, paper: 'A5' as const, marginMm: 25 }]) {
@@ -95,7 +95,9 @@ describe('the print designer', () => {
         expect('design' in checkPrintDesign(d), g.id).toBe(true);
         expect(galleryIdOf(d)).toBe(g.id);
         // colour, logo and what shows stay as they were
-        expect(d).toMatchObject({ accent: from.accent, logo: from.logo, show: from.show });
+        expect(d).toMatchObject({ accent: from.accent, logo: from.logo });
+        // (the shop receipt is made of parts: what shows is what is on it)
+        expect(d.show).toEqual(d.rows ? showOfRows(d.rows, from.show) : from.show);
       }
     }
     expect(withGalleryDesign(DEFAULT_PRINT_DESIGN, 'receipt80').marginMm).toBeLessThanOrEqual(5);

@@ -56,6 +56,18 @@ describe('days on the office PC’s calendar', () => {
     expect(await on('2026-12-17', '2026-12-17')).toEqual(['2026-12-16T21:30']);
   });
 
+  it('lists an order cancelled at 00:30 as finished that day, not the day before', async () => {
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
+    const [late, early] = [await ok('POST', '/api/delivery/orders', order()), await ok('POST', '/api/delivery/orders', order())];
+    vi.setSystemTime(new Date('2026-12-15T20:59:00Z'));
+    await ok('POST', `/api/delivery/orders/${late.id}/status`, { status: 'cancelled', reason: 'No answer' });
+    vi.setSystemTime(new Date('2026-12-15T21:30:00Z'));
+    await ok('POST', `/api/delivery/orders/${early.id}/status`, { status: 'cancelled', reason: 'No answer' });
+    const on = async (day: string) => (await ok('GET', `/api/delivery/orders?finishedOn=${day}`)).orders.map((o: { number: string }) => o.number);
+    expect(await on('2026-12-15')).toEqual([late.number]);
+    expect(await on('2026-12-16')).toEqual([early.number]);
+  });
+
   it('numbers a delivery order by the local year', async () => {
     vi.setSystemTime(new Date('2026-12-31T21:30:00Z'));
     expect((await ok('POST', '/api/delivery/orders', order())).number).toBe('DLV-2027-0001');

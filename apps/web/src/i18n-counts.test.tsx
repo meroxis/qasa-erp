@@ -45,7 +45,7 @@ it('keeps a count in the placeholder each text names: a reminder for one month n
   expect(en.t('so_err_too_many_attempts', { s: 1 })).toBe('Too many tries; try again in 1 second.');
   expect(en.t('sl_everyN', { n: 1 })).toBe('Every month');
   expect(en.t('sl_sysUnits', { n: 3 })).toBe('3 units');
-  expect(en.t('trialEnds', { d: '01/12/2026', n: 1 })).toBe('The trial ends on 01/12/2026 (1 day left).');
+  expect(en.t('trialEnds', { d: '01/12/2026', n: 1 })).toBe('Your free month ends on 01/12/2026 (1 day left).');
   expect(en.t('br_invoicesCount', { n: 1 })).toBe('1 invoice');
   expect(en.t('md_rowsN', { n: 1 })).toBe('1 row');
   expect(en.t('re_unitsN', { n: 1 })).toBe('1 unit');
@@ -140,8 +140,20 @@ it('says Arabic counts with the plural for 3 to 10 and the singular from 11', ()
   expect(ar.t('err_plan_user_limit', { n: 5 })).toContain('تسمح بـ 5 مستخدمين،');
   expect(ar.t('err_plan_user_limit', { n: 12 })).toContain('تسمح بـ 12 مستخدماً،');
   expect(ar.t('usersOverLimit', { n: 12, m: 14, k: 12 })).toContain('تسمح بـ 12 مستخدماً،');
-  expect(ar.t('trialEnds', { d: '01/12/2026', n: 7 })).toBe('تنتهي التجربة في 01/12/2026 — بقي 7 أيام.');
-  expect(ar.t('trialEnds', { d: '01/12/2026', n: 14 })).toBe('تنتهي التجربة في 01/12/2026 — بقي 14 يوماً.');
+  // 2.1: the free month, as everywhere else in the app, in every form
+  expect([1, 2, 7, 14].map((n) => ar.t('trialEnds', { d: '01/12/2026', n }))).toEqual([
+    'ينتهي شهرك المجاني في 01/12/2026 — بقي يوم واحد.', 'ينتهي شهرك المجاني في 01/12/2026 — بقي يومان.',
+    'ينتهي شهرك المجاني في 01/12/2026 — بقي 7 أيام.', 'ينتهي شهرك المجاني في 01/12/2026 — بقي 14 يوماً.'
+  ]);
+  for (const n of [1, 7]) {
+    expect(i18n('en').t('trialEnds', { d: '01/12/2026', n })).toBe(`Your free month ends on 01/12/2026 (${n} ${n === 1 ? 'day' : 'days'} left).`);
+    expect(i18n('ku').t('trialEnds', { d: '01/12/2026', n })).toBe(`مانگە بەخۆڕاییەکەت لە 01/12/2026 کۆتایی دێت (${n} ڕۆژ ماوە).`);
+  }
+  for (const key of ['rl_e_relay_needs_licence', 'err_relay_needs_licence'] as Key[]) {
+    expect(i18n('ar').t(key)).toContain('الشهر المجاني لا يشمل Qasa Relay');
+    expect(i18n('en').t(key)).toContain('The free month doesn’t include Qasa Relay');
+    expect(i18n('ku').t(key)).toContain('مانگی بەخۆڕایی Qasa Relay ناگرێتەوە');
+  }
   expect(ar.t('tu_clearQ', { n: 2 })).toBe('تفريغ صنفين؟');
   expect(ar.t('tu_clearQ', { n: 4 })).toBe('تفريغ 4 أصناف؟');
   expect(ar.t('tu_clearQ', { n: 25 })).toBe('تفريغ 25 صنفاً؟');

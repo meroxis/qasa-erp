@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { OfficeLink, relayBase, DEFAULT_RELAY_URL, type LinkState, type Route } from '../src/link';
+import { OfficeLink, RECONNECT_MS, relayBase, DEFAULT_RELAY_URL, type LinkState, type Route } from '../src/link';
 import { generateKeyPair } from '../src/protocol';
 import { fakeOffice, sleep, waitFor } from './fake-office';
 
 const fast = [10, 20, 40];
+
+it('a network that is back is found within a quarter of a minute, however long it was gone', () => {
+  expect(Math.max(...RECONNECT_MS)).toBeLessThanOrEqual(15_000);
+  expect([...RECONNECT_MS].sort((a, b) => a - b)).toEqual(RECONNECT_MS);
+});
 
 describe('the link connects again by itself', () => {
   it('after the office PC goes away and comes back, on the Wi-Fi', async () => {

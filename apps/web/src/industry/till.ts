@@ -23,8 +23,11 @@ export const setThisTill = (id: string): void => write(TILL_KEY, id || null);
 
 /* ---------- held baskets ---------- */
 
-/** A line of a held basket: the item by id (re-read from the till's list when it comes back), as it was in the cart. */
-export interface HeldLine { itemId: string; qtyMilli: number; unit: UnitCode | null; unitPrice: number; batchId?: string }
+/**
+ * A line of a held basket: the item by id (re-read from the till's list when it comes back), as it was in the cart.
+ * note: what was sold on a line of the open-price item (the sale is refused without it); dinars: the amount typed for it.
+ */
+export interface HeldLine { itemId: string; qtyMilli: number; unit: UnitCode | null; unitPrice: number; batchId?: string; note?: string; dinars?: number }
 
 export interface HeldBasket {
   id: string;

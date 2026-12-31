@@ -482,7 +482,7 @@ function Paper({ order: x }: { order: PoView }) {
             {x.lines.map((l) => (
               <tr key={l.seq}>
                 <td className="muted num">{i18n.int(l.seq)}</td>
-                <td>{i18n.name(l.itemName)}<span className="muted small ltr" style={{ marginInlineStart: 6 }}>{l.itemCode}</span></td>
+                <td>{i18n.name(l.itemName)}{' '}<span className="muted small ltr">{l.itemCode}</span></td>
                 <td className="amount">{l.lineUnit && l.unitQtyMilli !== null ? `${i18n.qty(l.unitQtyMilli)} ${unitLabel(i18n, l.lineUnit)}` : i18n.qty(l.qtyMilli)}</td>
                 {showProgress && <>
                   <td className="amount no-print">{poQtyText(i18n, l, l.receivedMilli)}</td>

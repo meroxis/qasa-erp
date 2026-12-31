@@ -76,11 +76,14 @@ export function salesBetween(db: Db, from: string, to: string, branch: BranchFil
 
 export interface ItemSales { itemId: string; code: string; name: Names; qtyMilli: number; sales: number; cost: number; profit: number }
 
+/** Every item: the reports add their rows up, so one cut short would show wrong totals (and hide the items that lose money). */
+const EVERY_ITEM = 1_000_000_000;
+
 /**
  * Sales, cost and profit by item (IQD), returns taken off, best sellers first. `only` (1.4.1): just these invoices (the
  * shifts of a cashier's end-of-day close).
  */
-export function salesByItem(db: Db, from: string, to: string, limit = 500, branch: BranchFilter = null, only: string[] | null = null): ItemSales[] {
+export function salesByItem(db: Db, from: string, to: string, limit = EVERY_ITEM, branch: BranchFilter = null, only: string[] | null = null): ItemSales[] {
   const [w, wp] = inBranch('i.warehouse_id', branch?.warehouses);
   const [o, op] = inBranch('i.id', only ?? undefined);
   const rows = db.prepare(`SELECT it.id, it.code, it.name_ar, it.name_en, it.name_ku,
@@ -746,7 +749,7 @@ export const briefApi: ApiExtension = {
           return monthExpenses(db, q.month ?? todayIso().slice(0, 7), branchOf(db, req, actorOf(req)));
         }
       },
-      { method: 'GET', path: '/api/brief/reports/sales-by-item', handler: async (req) => { const p = period(req); return { ...p, rows: salesByItem(db, p.from, p.to, 500, branchOf(db, req, actorOf(req))) }; } },
+      { method: 'GET', path: '/api/brief/reports/sales-by-item', handler: async (req) => { const p = period(req); return { ...p, rows: salesByItem(db, p.from, p.to, EVERY_ITEM, branchOf(db, req, actorOf(req))) }; } },
       {
         method: 'GET', path: '/api/brief/reports/sales-by-group',
         handler: async (req) => {

@@ -611,6 +611,9 @@ html[dir='rtl'] .flip-back { transform: none; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow-card); }
 .card.pad { padding: var(--card-pad-y) var(--card-pad-x); }
 .card-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-4) var(--card-pad-x) var(--sp-3); }
+/* 2.1: a line or a block inside a card that asks for the card's padding ("no visits yet", the receipts of today): only the
+   card itself had a rule, so these stood against its edge. A card's head keeps its own */
+.card > .pad:not(.card, .card-head) { padding: var(--sp-3) var(--card-pad-x) var(--card-pad-y); }
 .stack { display: flex; flex-direction: column; gap: var(--gap); }
 .row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
@@ -724,6 +727,10 @@ a.step:hover { background: var(--subtle-hover); }
   font-size: var(--fs-caption); font-weight: 600; line-height: 1.5; white-space: nowrap; vertical-align: middle;
   background: var(--neutral-bg); color: var(--neutral);
 }
+/* a badge that is pressed (a unit, a weekday, a mark that takes itself off): no frame of the browser's own; the chosen one of several as every choice is */
+button.chip { border: 0; cursor: pointer; }
+button.chip:hover:not(:disabled) { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 40%, transparent); }
+button.chip[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-soft-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
 .chip::before { content: ''; inline-size: 6px; block-size: 6px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
 .chip.ok { background: var(--ok-bg); color: var(--ok); }
 .chip.warn { background: var(--warn-bg); color: var(--warn); }
@@ -819,6 +826,8 @@ input.input, select.input { block-size: var(--control-h); padding-block: 0; }
 .tb-six th[rowspan] { vertical-align: bottom; }
 .tb-six :is(tbody, tfoot) td:nth-child(2n+3), .tb-six th.tb-group, .tb-six thead tr + tr th:nth-child(odd) { border-inline-start: 1px solid var(--line-soft); }
 @media print { .tb-six { font-size: 9pt; } .tb-six :is(td, th) { padding-inline: 4px; } }
+.table tr.has-note > td { border-block-end: none; }
+.table tr.row-note > td { block-size: auto; padding-block: 0 var(--sp-3); }
 .table .cell-actions-row { flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
 .table tfoot td { font-weight: 700; background: var(--fill); border-block-start: 1px solid var(--line-2); border-block-end: none; }
 /* tables that sit in a card line up with the card's padding and its rounded corners */
@@ -914,9 +923,15 @@ input.input, select.input { block-size: var(--control-h); padding-block: 0; }
 
 /* the invoice editor: its buttons stay in reach under a long invoice, and the bar naming the invoice saved last */
 .editor-actions {
-  position: sticky; inset-block-end: 0; z-index: 20; margin-inline: calc(-1 * var(--sp-2)); padding: var(--sp-3) var(--sp-2);
+  position: sticky; inset-block-end: 0; z-index: 20; flex-wrap: wrap; margin-inline: calc(-1 * var(--sp-2)); padding: var(--sp-3) var(--sp-2);
   background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(6px); border-block-start: 1px solid var(--line); border-radius: var(--r-md) var(--r-md) 0 0;
 }
+/* 2.1: the total stands in the bar too, which lies over the one under the lines until the page is scrolled */
+.editor-total { display: inline-flex; align-items: baseline; gap: var(--sp-2); margin-inline-start: auto; }
+.editor-total > strong { font-size: 18px; white-space: nowrap; }
+/* the bar stands on the foot of the page (no room kept under it, where the lines behind it showed through), and a
+   field reached with Tab stops above it */
+.content:has(.editor-actions) { padding-block-end: 0; scroll-padding-block-end: 80px; }
 .saved-strip { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .saved-strip .spacer { flex: 1; }
 
@@ -934,6 +949,10 @@ input.input, select.input { block-size: var(--control-h); padding-block: 0; }
 .modal h3 { margin: 0 0 var(--sp-4); font-size: var(--fs-subtitle); font-weight: 600; line-height: 1.35; }
 .modal:has(.return-modal) { inline-size: min(760px, 100%); }
 .modal:has(.item-form) { inline-size: min(680px, 100%); }
+/* a window with a table of goods to type in: wide enough for every box of a line (2.1), and no unit, quantity
+   or price box is ever pressed so narrow that it can't be read; what is wider than the window is reached by scrolling */
+.modal:has(.lines-form) { inline-size: min(980px, 100%); }
+.modal .table td .input.amount, .modal .table td select.input { min-inline-size: 88px; }
 
 /* ---------- account tree ---------- */
 .tree-row td:first-child { white-space: nowrap; }
@@ -1121,6 +1140,7 @@ a.plan-chip:hover { text-decoration: underline; }
   .card > .table :is(th, td):first-child, .card > .table-wrap > .table :is(th, td):first-child { padding-inline-start: 0; }
   .card > .table :is(th, td):last-child, .card > .table-wrap > .table :is(th, td):last-child { padding-inline-end: 0; }
   .card-head { padding-inline: 0; }
+  .card > .pad:not(.card, .card-head) { padding: 0; }
   .table th, .table td { padding-inline: 6px; }
   .table-wrap { overflow: visible; }
   /* paper keeps the look it always had: the few buttons a page prints (the brief's links) stay white with a line */
@@ -1134,7 +1154,7 @@ a.plan-chip:hover { text-decoration: underline; }
    mark */
 @media (forced-colors: active) {
   .track { border: 1px solid CanvasText; }
-  .track button[aria-pressed='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .track button[aria-pressed='true'], button.chip[aria-pressed='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .choice-tile { border-color: ButtonText; }
   .choice-tile[aria-checked='true'] { border-color: Highlight; box-shadow: inset 0 0 0 2px Highlight; }
   .choice-check { forced-color-adjust: none; background: Highlight; color: HighlightText; }
@@ -1458,6 +1478,13 @@ html[dir='rtl'] .tour-card.center { transform: translate(50%, -50%); }
   .card > .table :is(th, td), .card > .table-wrap > .table :is(th, td) { white-space: nowrap; }
   .statusbar { padding-inline: var(--sp-2); gap: var(--sp-1); }
   .statusbar > span:not(.dot):not(.spacer) { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 2.1: a setting's field goes under its name when they do not fit beside each other, and is never wider than the row (300 px
+     beside the name ran off the page) */
+  .setting { flex-wrap: wrap; row-gap: var(--sp-2); }
+  .setting-text { flex: 1 1 180px; }
+  .setting-ctl { flex-shrink: 1; flex-wrap: wrap; min-inline-size: 0; max-inline-size: 100%; }
+  .setting-ctl.stack { flex: 1 1 100%; }
+  .setting-ctl .input { max-inline-size: 100%; }
 }
 
 /* Settings → Printers: the table of papers, and the test page printed alone (Printers.tsx) */
@@ -1597,8 +1624,8 @@ a.fx-chip:focus-visible { outline: 2px solid var(--focus-outer); outline-offset:
 .print-part-paper .num { text-align: end; }
 
 /* 2.0.0: a long table's "not shown yet" row (industry/LongList.tsx) */
-.more-rows td { text-align: center; padding-block: 10px; }
-.more-rows td > * + * { margin-inline-start: 10px; }
+.more-rows td, li.more-rows { text-align: center; padding-block: 10px; }
+.more-rows td > * + *, li.more-rows > * + * { margin-inline-start: 10px; }
 
 /* 2.1: restaurants and cafés (pages/Restaurant.tsx) */
 .rs-floor-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
@@ -1610,20 +1637,25 @@ a.fx-chip:focus-visible { outline: 2px solid var(--focus-outer); outline-offset:
 .rs-table:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .rs-table.busy { background: var(--accent-soft); color: var(--accent-soft-ink); border-color: var(--accent); }
 .rs-table.billed { border-style: dashed; }
+.rs-table:disabled { background: var(--surface-hover); border-color: var(--line); cursor: default; }
 .rs-table-name { font-size: 1.5rem; font-weight: 700; line-height: 1; }
 /* 2.1: a table with dishes ready in the kitchen, waiting to go to it */
 .rs-table.ready { box-shadow: 0 0 0 3px var(--ok); }
 .rs-ready-chip { display: inline-flex; align-items: center; gap: 4px; }
+/* (a tile has about 94 px inside: "the bill is printed" and "3 not sent" take a second line in Kurdish) */
+.rs-table .chip { white-space: normal; text-align: center; max-inline-size: 100%; }
 /* the kitchen screen: big cards, the oldest first; amber, then red, as a ticket waits */
 .rs-kitchen-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .rs-kticket { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-top: 6px solid var(--accent); }
 .rs-kticket.late { border-top-color: var(--orange); }
 .rs-kticket.very-late { border-top-color: var(--bad); }
 .rs-kticket.cancelled { border-top-color: var(--bad); background: var(--fill); }
-.rs-kticket-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 1.25rem; }
+.rs-kticket-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 1.25rem; }
 .rs-kticket-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 1.15rem; }
 .rs-kticket-lines li.voided > span:not(.chip) { text-decoration: line-through; opacity: 0.6; }
 .rs-kqty { font-weight: 700; }
+/* a dish's note on the kitchen screen ("no onion"), under the dish; on paper it has its own size below */
+.rs-kticket .rs-ticket-note { padding-inline-start: 1.4em; font-size: .92em; font-weight: 600; color: var(--ink-2); }
 .rs-kdone { display: inline-flex; align-items: center; gap: 6px; }
 /* recipes: the dishes on one side, the one open on the other */
 .rs-recipes { display: grid; grid-template-columns: minmax(240px, 1fr) 2fr; gap: 12px; align-items: start; }
@@ -1632,6 +1664,7 @@ a.fx-chip:focus-visible { outline: 2px solid var(--focus-outer); outline-offset:
 .rs-dish { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px;
   border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; cursor: pointer; text-align: start; }
 .rs-dish.on, .rs-dish:hover { border-color: var(--accent); }
+.rs-dish.on { background: var(--accent-soft); color: var(--ink); }
 .rs-side { gap: 8px; padding: 12px; }
 .rs-other { display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .rs-other:hover { border-color: var(--accent); }
@@ -1645,6 +1678,16 @@ a.fx-chip:focus-visible { outline: 2px solid var(--focus-outer); outline-offset:
 .rs-tile:disabled { opacity: .55; cursor: default; }
 .rs-tile-name { font-weight: 600; }
 .rs-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 52vh; overflow: auto; }
+/* 2.1: with the menu beside it, the order stays in place while dishes are picked from a long menu. Its lines scroll inside
+   themselves, so the total and "Pay all" keep in sight at 1280×720; what a lower window has no room for scrolls in the order's
+   own card (520px: the bars of the window, and the order without its lines down to "Pay all") */
+@media screen and (min-width: 901px) {
+  .rs-order > .rs-ticket {
+    position: sticky; inset-block-start: 0; overflow: auto;
+    max-block-size: calc(100dvh - var(--topbar-h) - var(--statusbar-h) - var(--content-pad) - var(--sp-3));
+  }
+  .rs-order .rs-lines { flex-shrink: 0; max-height: max(160px, calc(100dvh - 520px)); }
+}
 .rs-line { display: grid; gap: 4px; padding: 8px; border-radius: 10px; border: 1px solid var(--line); }
 .rs-line.unsent, .rs-line.new { border-color: var(--warn, #b54708); }
 .rs-line.new { background: var(--fill); }
@@ -1662,7 +1705,9 @@ a.fx-chip:focus-visible { outline: 2px solid var(--focus-outer); outline-offset:
   body.rs-printing-bill .app, body.rs-printing-bill .toast, body.rs-printing-bill .backdrop, body.rs-printing-bill > #root,
   body.rs-printing-bill .pos-receipt-host, body.rs-printing-bill .rs-ticket-host { display: none !important; }
   body.rs-printing-bill .rs-bill-host { display: block; }
-  .rs-ticket-head { font-size: 16pt; font-weight: 700; letter-spacing: .05em; }
+  .rs-ticket-head { font-size: 16pt; font-weight: 700; }
+  /* (Arabic and Kurdish letters join: space between them would pull a word apart) */
+  .rs-ticket-head:lang(en) { letter-spacing: .05em; }
   .rs-ticket-where { font-size: 18pt; font-weight: 700; margin: 2px 0 4px; }
   .rs-ticket-line { font-size: 14pt; margin: 4px 0; }
   .rs-ticket-note { font-size: 12pt; font-style: italic; padding-inline-start: 8px; }

@@ -34,20 +34,28 @@ export function useRowsShown<T>(rows: readonly T[] | null | undefined, options: 
   };
 }
 
-/** The row that says how many are not shown yet, with "Show more" and "Show all" (never printed: printing draws all). */
-export function MoreRows({ hidden, columns, earlier = false, onMore, onAll }: {
-  hidden: number; columns: number; earlier?: boolean; onMore: () => void; onAll: () => void;
-}) {
+interface MoreProps { hidden: number; earlier?: boolean; onMore: () => void; onAll: () => void }
+
+function MoreLine({ hidden, earlier = false, onMore, onAll }: MoreProps) {
   const i18n = useI18n();
   const { t } = i18n;
-  if (hidden <= 0) return null;
   return (
-    <tr className="more-rows no-print">
-      <td colSpan={columns}>
-        <span className="muted">{t(earlier ? 'll_hiddenBefore' : 'll_hiddenAfter', { n: i18n.int(hidden) })}</span>
-        <button type="button" className="btn small ghost" onClick={onMore}>{t('ll_more', { n: i18n.int(Math.min(hidden, ROWS_AT_ONCE)) })}</button>
-        <button type="button" className="btn small ghost" onClick={onAll}>{t('ll_all')}</button>
-      </td>
-    </tr>
+    <>
+      <span className="muted">{t(earlier ? 'll_hiddenBefore' : 'll_hiddenAfter', { n: i18n.int(hidden) })}</span>
+      <button type="button" className="btn small ghost" onClick={onMore}>{t('ll_more', { n: i18n.int(Math.min(hidden, ROWS_AT_ONCE)) })}</button>
+      <button type="button" className="btn small ghost" onClick={onAll}>{t('ll_all')}</button>
+    </>
   );
+}
+
+/** The row that says how many are not shown yet, with "Show more" and "Show all" (never printed: printing draws all). */
+export function MoreRows({ columns, ...line }: MoreProps & { columns: number }) {
+  if (line.hidden <= 0) return null;
+  return <tr className="more-rows no-print"><td colSpan={columns}><MoreLine {...line} /></td></tr>;
+}
+
+/** The same at the end of a list that is no table. */
+export function MoreItems(line: MoreProps) {
+  if (line.hidden <= 0) return null;
+  return <li className="more-rows no-print"><MoreLine {...line} /></li>;
 }
