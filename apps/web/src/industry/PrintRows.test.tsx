@@ -7,7 +7,7 @@ import { I18nContext, makeI18n } from '../i18n.ts';
 import { sampleModel, type PrintModel } from './print-model.ts';
 import { PrintDocument } from './PrintDocument.tsx';
 import type { PaperEditing } from './PrintRows.tsx';
-import { cleanText, columnNameKey, PART_GROUPS, partNameKey } from '../pages/PrintEditor.tsx';
+import { chosenAfter, cleanText, columnNameKey, PART_GROUPS, partNameKey } from '../pages/PrintEditor.tsx';
 
 vi.mock('../api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api.ts')>()),
@@ -93,6 +93,15 @@ describe('the shop receipt', () => {
     const said = words(draw(till({ discountRows: [{ label: 'Winter offer', value: '−7' }, { label: 'Discount', value: '−9', manual: true }] }), renamed));
     expect(said).toMatch(/Winter offer ?: ?−7/);
     expect(said).toMatch(/Gift ?: ?−9/);
+  });
+
+  it('says a second language on the same line, for the tax number, a licence and the money given', () => {
+    const both = { ...withRows(one({ kind: 'companyTax', form: 'inline' }, { kind: 'party', form: 'value' }, { kind: 'tillDetails' })), secondLang: 'ku' as const };
+    const html = draw(till({ tender: { paid: 5_000_000, change: 759_900 } as never }), both);
+    expect(html).toMatch(/<div class="qw-inline"><span class="qw-l">Tax no\. <span class="qd-second" dir="rtl">[^<]+<\/span><\/span>: /);
+    expect(words(html)).toMatch(/Amount paid پارەی دراو .*Change باقی بۆ کڕیار/);
+    // the side of a part is always said, so the second language stands under its own title
+    expect(draw(till(), withRows(one({ kind: 'title' })))).toContain('text-align:left');
   });
 
   it('keeps the line of the free plan at the end, whatever is on the paper', () => {
@@ -209,5 +218,22 @@ describe('the receipt under the till', () => {
   it('stays on one page with the barcode under a company\u2019s own design, and is a little smaller on a 58 mm roll', () => {
     expect(css).toContain('.pos-receipt-host > .qd-paper ~ .pos-receipt { page: auto; }');
     expect(css).toContain("html[data-print-paper='receipt58'] .qd-80mm.qw-paper { font-size: calc(var(--qd-fs, 10pt) * 0.86); }");
+  });
+});
+
+describe('the chosen part after Undo', () => {
+  const rows = one({ kind: 'title' }, { kind: 'number' }, { kind: 'text', text: 'a' }, { kind: 'text', text: 'b' });
+  const at = (row: number) => ({ row, col: 0, part: 0 });
+  it('is followed to its place, kept when only its looks changed, and none when it is gone', () => {
+    // moved up, and back
+    expect(chosenAfter([rows[1]!, rows[0]!, rows[2]!, rows[3]!], at(0), rows)).toEqual(at(1));
+    expect(chosenAfter([rows[0]!, rows[1]!, rows[3]!, rows[2]!], at(2), rows)).toEqual(at(3));
+    // larger, and back
+    expect(chosenAfter(one({ kind: 'title', size: 120 }, { kind: 'number' }), at(0), rows.slice(0, 2))).toEqual(at(0));
+    // added, and gone: not the one that stands there now
+    expect(chosenAfter([rows[0]!, ...one({ kind: 'line' }), ...rows.slice(1)], at(1), rows)).toBeNull();
+    // one of two alike is gone: not the other
+    const twice = one({ kind: 'line' }, { kind: 'title' }, { kind: 'line' });
+    expect(chosenAfter(twice, at(2), twice.slice(0, 2))).toBeNull();
   });
 });

@@ -266,6 +266,12 @@
 .qw-sides > .qw-l { min-inline-size: 0; }
 .qw-stack > .qw-l { font-size: 0.85em; font-weight: 400; color: #555; }
 .qw-lines { white-space: pre-wrap; }
+/* a name and its value keep their own directions: an Arabic name on an English paper does not turn the amount round */
+.qw-l, .qw-v { unicode-bidi: isolate; }
+/* a second language stands under the first, on its side, also when it is read the other way */
+.qw-paper .qd-second { text-align: -webkit-match-parent; text-align: match-parent; }
+/* "name: value" is one line, in one language or two */
+.qw-inline > .qw-l .qd-second { display: inline; }
 /* a name of two languages on one line of the pair stays one block beside the value */
 .qw-l .qd-second { white-space: nowrap; }
 .qw-marks { text-align: center; font-size: 1.6em; }
@@ -300,7 +306,7 @@ svg.qw-link { inline-size: calc(22mm * var(--qw-size)); block-size: calc(22mm * 
 .qw-bars svg { display: block; inline-size: 100%; block-size: 10mm; }
 .qw-sign { border-block-start: 1px solid #777; padding-block-start: 1.5mm; min-block-size: 14mm; text-align: center; }
 .qw-sign-name { font-weight: 600; }
-.qw-stamp-box { display: inline-grid; place-items: center; inline-size: calc(30mm * var(--qw-size)); block-size: calc(22mm * var(--qw-size)); font-size: 0.9em; border: 1px dashed #777; color: #777; text-align: center; }
+.qw-stamp-box { max-inline-size: 100%; display: inline-grid; place-items: center; inline-size: calc(30mm * var(--qw-size)); block-size: calc(22mm * var(--qw-size)); font-size: 0.9em; border: 1px dashed #777; color: #777; text-align: center; }
 
 /* the table */
 .qw-table { inline-size: 100%; border-collapse: collapse; }
@@ -311,6 +317,9 @@ svg.qw-link { inline-size: calc(22mm * var(--qw-size)); block-size: calc(22mm * 
 .qw-table td.qw-t-name { overflow-wrap: anywhere; }
 .qd-80mm .qw-table th, .qd-80mm .qw-table td { padding-inline: 0.6mm; }
 .qd-80mm .qw-table td { padding-block: 2mm; vertical-align: middle; }
+.qd-a5 .qw-table { font-size: 0.9em; }
+.qd-a5 .qw-table th, .qd-a5 .qw-table td { padding-inline: 1mm; }
+.qd-a5 .qw-table td.qw-t-code { overflow-wrap: anywhere; }
 .qw-table .qw-t-name { inline-size: 45%; }
 .qw-table .qw-t-n { inline-size: 1%; white-space: nowrap; text-align: center; }
 .qw-table .qw-t-image { inline-size: 1%; }

@@ -58,7 +58,8 @@ export interface PaperEditing {
   onText(text: string): void;
   /** the words a new text comes with: they are chosen, so the first letter typed takes their place */
   fresh(text: string): boolean;
-  onTyped(): void;
+  /** the typing ended; byKey: with Escape, so the keys go on working on the part */
+  onTyped(byKey?: boolean): void;
 }
 
 const LABEL_KEY: Partial<Record<PrintPartKind, Key>> = {
@@ -138,7 +139,7 @@ function partClass(part: PrintPart): string {
 function partStyle(part: PrintPart, rtl: boolean): CSSProperties | undefined {
   const size = part.size && part.size !== 100 ? part.size / 100 : 1;
   // (a picture or a code grows by --qw-size: its millimetres, not its letters)
-  return { ...(size !== 1 ? { '--qw-size': String(size) } : {}), ...(part.align ? { textAlign: sideOf(part.align, rtl) } : {}) } as CSSProperties;
+  return { ...(size !== 1 ? { '--qw-size': String(size) } : {}), textAlign: sideOf(part.align, rtl) } as CSSProperties;
 }
 
 function EditedPart({ part, path, body, editing, rtl }: { part: PrintPart; path: PartPath; body: ReactNode; editing: PaperEditing; rtl: boolean }) {
@@ -154,7 +155,7 @@ function EditedPart({ part, path, body, editing, rtl }: { part: PrintPart; path:
     >
       {typing
         ? <textarea className="qw-typing" dir="auto" autoFocus value={part.text ?? ''} rows={Math.max(1, (part.text ?? '').split('\n').length)} style={{ textAlign: 'inherit' }}
-          onFocus={(e) => { if (editing.fresh(part.text ?? '')) e.target.select(); }} onChange={(e) => editing.onText(e.target.value)} onBlur={() => editing.onTyped()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') editing.onTyped(); }} />
+          onFocus={(e) => { if (editing.fresh(part.text ?? '')) e.target.select(); else e.target.setSelectionRange(e.target.value.length, e.target.value.length); }} onChange={(e) => editing.onText(e.target.value)} onBlur={() => editing.onTyped()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') editing.onTyped(true); }} />
         : body ?? <span className="qw-name">{name}</span>}
     </div>
   );
@@ -166,7 +167,7 @@ function partBody(part: PrintPart, bits: PaperBits, kinds: ReadonlySet<PrintPart
   const kind = part.kind;
   const key = partLabelKey(kind, model);
   const words = (own: string | undefined, k: Key | null): ReactNode => (
-    <>{own || (k ? L.t(k) : '')}{second && k && <span className="qd-second" dir={second.dir}>{second.t(k)}</span>}</>
+    <>{own || (k ? L.t(k) : '')}{second && k && <>{' '}<span className="qd-second" dir={second.dir}>{second.t(k)}</span></>}</>
   );
   const label = words(part.label, key);
   const money = (amount: number, currency: CurrencyCode = model.currency) => L.money(amount, currency);
@@ -176,7 +177,7 @@ function partBody(part: PrintPart, bits: PaperBits, kinds: ReadonlySet<PrintPart
     const v = <span className="qw-v">{cls ? <span className={cls}>{value}</span> : value}</span>;
     switch (form) {
       case 'value': return <div key={k}>{v}</div>;
-      case 'inline': return <div key={k}><span className="qw-l">{name}</span>: {v}</div>;
+      case 'inline': return <div key={k} className="qw-inline"><span className="qw-l">{name}</span>: {v}</div>;
       case 'stack': return <div key={k} className="qw-stack"><div className="qw-l">{name}</div>{v}</div>;
       default: return <div key={k} className="qw-sides"><span className="qw-l">{name}</span>{v}</div>;
     }
@@ -226,7 +227,7 @@ function partBody(part: PrintPart, bits: PaperBits, kinds: ReadonlySet<PrintPart
         <>
           {pair(<>{model.party.name}{model.party.code && <span className="qw-soft"> · <span className="ltr qd-nb">{model.party.code}</span></span>}</>)}
           {/* the customer's licence as their card has it, on every design when it is filled in */}
-          {bits.licence && <div className="qw-soft">{L.t('bns_licencePaper')}: {bits.licence}</div>}
+          {bits.licence && <div className="qw-soft qw-inline"><span className="qw-l">{words(undefined, 'bns_licencePaper')}</span>: {bits.licence}</div>}
         </>
       );
     }
@@ -254,9 +255,9 @@ function partBody(part: PrintPart, bits: PaperBits, kinds: ReadonlySet<PrintPart
       // the customer's debt before and now is said once: by the balances, when the paper has both and they are known. In
       // dinars only: a dollar sale's debt is in dollars there, and the balances are always the account's dinars
       const said = model.currency === 'IQD' && kinds.has('previousBalance') && kinds.has('partyBalance') && model.previousBalance !== null && model.partyBalance !== null;
-      const list: { label: string; value: string; strong?: boolean }[] = [
+      const list: { label: ReactNode; value: string; strong?: boolean }[] = [
         ...(model.tillRows ?? []).filter((x) => !(x.debt && said)),
-        ...(model.tender ? [{ label: L.t('pos_paid'), value: money(model.tender.paid) }, { label: L.t('pos_change'), value: money(model.tender.change) }] : [])
+        ...(model.tender ? [{ label: words(undefined, 'pos_paid'), value: money(model.tender.paid) }, { label: words(undefined, 'pos_change'), value: money(model.tender.change) }] : [])
       ];
       return list.length ? list.map((x, i) => <div key={i} className={`qw-sides${x.strong ? ' qw-bold' : ''}`}><span className="qw-l">{x.label}</span><span className="qw-v num">{x.value}</span></div>) : null;
     }

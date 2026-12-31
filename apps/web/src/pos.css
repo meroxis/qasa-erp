@@ -116,6 +116,8 @@
   html[data-print-paper='receipt58'] .qd-80mm { inline-size: 48mm; }
   /* 2.1: a receipt arranged by hand was arranged on the wide roll: on the narrow one its letters are a little smaller */
   html[data-print-paper='receipt58'] .qd-80mm.qw-paper { font-size: calc(var(--qd-fs, 10pt) * 0.86); }
+  /* and the table never larger than keeps an amount of millions whole beside the item, the quantity and the price */
+  html[data-print-paper='receipt58'] .qd-80mm .qw-table { font-size: min(1em, 7.7pt); }
   /* 2.1: the barcode there is as wide as makes its thinnest bar two dots of the printer (Receipt.tsx works it out): stretched to
      the roll, bars came out one or two dots wide at random and a scanner misread them. Only its blank edges may pass the
      roll's 48 mm; a number whose bars would not fit prints as text alone */

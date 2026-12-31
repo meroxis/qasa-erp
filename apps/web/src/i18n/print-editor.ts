@@ -21,6 +21,11 @@ export const PRINT_EDITOR_TEXT = {
     'Your arrangement of the paper will be removed and the ready-made design comes back. Continue?',
     'ڕیزکردنەکەت لەسەر پەڕە دەسڕدرێتەوە و دیزاینە ئامادەکە دەگەڕێتەوە. بەردەوام دەبیت؟'
   ],
+  pe_unsavedAsk: [
+    'في التصميم تغييرات لم تُحفظ. هل تريد المغادرة من دون حفظها؟',
+    'The design has changes that are not saved. Leave without saving them?',
+    'دیزاینەکە گۆڕانکاریی پاشەکەوت نەکراوی تێدایە. بەبێ پاشەکەوتکردن دەڕۆیت؟'
+  ],
   pe_galleryAsk: [
     'التصميم الجاهز سيحلّ محل ترتيبك على الورقة. هل تريد المتابعة؟',
     'The ready-made design will take the place of your arrangement of the paper. Continue?',
@@ -56,27 +61,32 @@ export const PRINT_EDITOR_TEXT = {
   pe_p_company: ['اسم الشركة', 'Company name', 'ناوی کۆمپانیا'],
   pe_p_companySecond: ['اسم الشركة باللغة الثانية', 'Company name in the second language', 'ناوی کۆمپانیا بە زمانی دووەم'],
   pe_p_title: ['عنوان الورقة', 'Title of the paper', 'سەردێڕی پەڕە'],
-  pe_p_number: ['رقم الورقة', 'Number of the paper', 'ژمارەی پەڕە'],
+  pe_p_number: ['الرقم', 'Number', 'ژمارە'],
   pe_p_barcode: ['باركود الرقم', 'Barcode of the number', 'بارکۆدی ژمارە'],
   pe_p_party: ['اسم الزبون أو المجهز', 'Customer or supplier', 'ناوی کڕیار یان دابینکەر'],
-  pe_p_partyPhone: ['هاتف الزبون', 'Customer’s phone', 'تەلەفۆنی کڕیار'],
-  pe_p_partyAddress: ['عنوان الزبون', 'Customer’s address', 'ناونیشانی کڕیار'],
+  pe_p_partyPhone: ['هاتف الزبون أو المجهز', 'Customer’s or supplier’s phone', 'تەلەفۆنی کڕیار یان دابینکەر'],
+  pe_p_partyAddress: ['عنوان الزبون أو المجهز', 'Customer’s or supplier’s address', 'ناونیشانی کڕیار یان دابینکەر'],
   pe_p_items: ['جدول المواد', 'Table of items', 'خشتەی کاڵاکان'],
+  pe_p_accounts: ['جدول الحسابات', 'Table of accounts', 'خشتەی هەژمارەکان'],
   pe_p_tillDetails: ['المدفوع والباقي والدين والنقاط', 'Paid, change, debt and points', 'پارەی دراو، باقی، قەرز و خاڵ'],
   pe_p_thanks: ['عبارة الشكر', 'Thank-you line', 'دێڕی سوپاس'],
   pe_p_signPrepared: ['توقيع المنظِّم', 'Signature: prepared by', 'واژۆی ئامادەکار'],
   pe_p_signReceived: ['توقيع المستلم', 'Signature: received by', 'واژۆی وەرگر'],
   pe_p_text: ['نص', 'Text', 'نووسین'],
   pe_p_line: ['خط', 'Line', 'هێڵ'],
-  pe_p_link: ['رمز QR لرابط', 'QR code of a link', 'کۆدی QRی لینک'],
+  pe_p_link: ['رمز QR لرابط', 'QR code of a link', 'کۆدی QRی بەستەر'],
 
   // printed on the till's receipt above a discount
   pe_beforeDiscount: ['قبل الخصم', 'Before discount', 'بەر لە داشکاندن'],
 
   // the chosen part
   pe_text: ['النص', 'Text', 'نووسین'],
-  pe_link: ['الرابط أو النص', 'The link or text', 'لینک یان دەق'],
-  pe_linkHint: ['مثل صفحة المحل أو رقم واتساب. يفتحه الزبون بكاميرا هاتفه.', 'Such as the shop’s page or WhatsApp. The customer opens it with a phone camera.', 'وەک پەیجی دوکان یان واتساپ. کڕیار بە کامێرای مۆبایلەکەی دەیکاتەوە.'],
+  pe_link: ['الرابط أو النص', 'The link or text', 'بەستەر یان دەق'],
+  pe_linkHint: [
+    'مثل رابط صفحة المحل، أو رابط واتساب: https://wa.me/9647701234567. يفتحه الزبون بكاميرا هاتفه.',
+    'Such as the link of the shop’s page, or a WhatsApp link: https://wa.me/9647701234567. The customer opens it with a phone camera.',
+    'وەک بەستەری پەیجی دوکان، یان بەستەری واتساپ: https://wa.me/9647701234567. کڕیار بە کامێرای مۆبایلەکەی دەیکاتەوە.'
+  ],
   pe_name: ['الاسم المطبوع', 'Name as printed', 'ناوی چاپکراو'],
   pe_discountName: ['اسم الخصم المطبوع', 'Name of the discount as printed', 'ناوی چاپکراوی داشکاندن'],
   pe_form: ['الشكل', 'How it stands', 'شێوە'],

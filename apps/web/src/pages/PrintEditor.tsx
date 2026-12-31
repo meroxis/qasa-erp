@@ -35,6 +35,8 @@ const PART_NAME: Partial<Record<PrintPartKind, Key>> = {
 /** A part's name in the editor (the paper prints partLabelKey's words, which a design may rename). */
 export function partNameKey(kind: PrintPartKind, doc: PrintDoc): Key {
   if (kind === 'preparedBy') return doc === 'pos' ? 'pos_cashier' : 'pd_h_preparedBy';
+  // (a voucher's table is the accounts it moves)
+  if (kind === 'items' && doc === 'voucher') return 'pe_p_accounts';
   if (kind === 'partyBalance') return doc === 'voucher' ? 'pd_h_remainingBalance' : doc === 'quote' ? 'pd_h_currentBalance' : 'pd_h_balance';
   return PART_NAME[kind] ?? (`pe_p_${kind}` as Key);
 }
@@ -46,6 +48,24 @@ const PART_ICON: Partial<Record<PrintPartKind, string>> = {
 
 /** A column's name in the list of columns. */
 export const columnNameKey = (key: TableColumn, doc: PrintDoc): Key => (key === 'n' ? 'pe_t_n' : key === 'image' ? 'pd_f_itemImage' : columnLabelKey(key, doc)!);
+
+const samePath = (a: PartPath, b: PartPath) => a.row === b.row && a.col === b.col && a.part === b.part;
+/**
+ * The chosen part after Undo or Redo changed the rows: where it stands now, or none when it is gone, so that Delete
+ * never takes off another part that came to stand in its place.
+ */
+export function chosenAfter(before: readonly PrintRow[], path: PartPath, after: readonly PrintRow[]): PartPath | null {
+  const all = (rows: readonly PrintRow[]) => rows.flatMap((r, row) => r.cols.flatMap((c, col) => c.parts.map((x, part) => ({ path: { row, col, part }, kind: x.kind, is: JSON.stringify(x) }))));
+  const [was, is] = [all(before), all(after)];
+  const mine = was.find((x) => samePath(x.path, path));
+  if (!mine) return null;
+  const alike = is.filter((x) => x.is === mine.is);
+  // moved: the same part, as many of it as before
+  if (alike.length === was.filter((x) => x.is === mine.is).length) return alike.find((x) => samePath(x.path, path))?.path ?? (alike.length === 1 ? alike[0]!.path : null);
+  // only changed (its size, its words): every part stands where it stood
+  const places = (list: typeof was) => list.map((x) => `${x.path.row}.${x.path.col}.${x.path.part}.${x.kind}`).join();
+  return places(was) === places(is) ? path : null;
+}
 
 const SIZE_STEP = 10;
 const clampTo = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v));
@@ -102,7 +122,18 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
   }, []);
 
   const chosen = selected ? partAt(rows, selected) : undefined;
-  // Undo can take the chosen part away
+  // Undo and Redo: the part that was chosen is followed to where it stands now, or nothing is chosen
+  const back = useRef<{ rows: PrintRow[]; path: PartPath } | null>(null);
+  useEffect(() => {
+    const was = back.current;
+    back.current = null;
+    if (!was) return;
+    const path = chosenAfter(was.rows, was.path, rows);
+    setTyping(false);
+    setSelected(path);
+    if (path && !samePath(path, was.path) && host.current?.contains(document.activeElement)) focusPart(path);
+  }, [design]);
+  const going = (run: (() => void) | null) => run && (() => { back.current = selected ? { rows, path: selected } : null; run(); });
   useEffect(() => { if (selected && !partAt(rows, selected)) { setSelected(null); setTyping(false); } }, [rows, selected]);
   useEffect(() => { side.current?.scrollTo?.({ top: 0 }); }, [selected?.row, selected?.col, selected?.part]);
 
@@ -147,13 +178,17 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
     focusPart(done.path);
   }
   function step(way: 'up' | 'down' | 'back' | 'forward') {
-    if (!selected) return;
+    if (!selected || (still && (way === 'back' || way === 'forward') && rows[selected.row]!.cols.length === 1)) return;
     const done = stepPart(rows, selected, way);
     setRows(done.rows);
     setSelected(done.path);
     focusPart(done.path);
   }
   const resize = (by: number) => { if (chosen && chosen.kind !== 'line') patch({ size: clampTo((chosen.size ?? 100) + by, ROW_LIMITS.size) }); };
+  /** a tool pressed with the mouse gives the keys back to the part (Delete, the arrows); with the keyboard, the tool keeps them */
+  const backToPart = (e: { detail: number }) => { if (e.detail > 0 && selected) focusPart(selected); };
+  /** parts that fill their line, or stand at its two sides: they have no left, middle or right of their own */
+  const still = !!chosen && (['line', 'items', 'tillDetails', 'signPrepared', 'signReceived'].includes(chosen.kind) || (roll && chosen.kind === 'barcode') || (partHasForm(chosen.kind) && (chosen.form ?? 'sides') === 'sides'));
 
   /** Follows the pointer from a press on a part (or on one of the list) until it is let go over the paper. */
   function startDrag(e: Press, what: { from: PartPath } | { kind: PrintPartKind }) {
@@ -169,9 +204,8 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
     dragged.current = false;
     const find = (x: number, y: number) => {
       const boxes = host.current && readBoxes(host.current);
-      // let go outside the part of the paper that is seen (over the tools, a list): nowhere
-      const seen = host.current?.getBoundingClientRect();
-      if (!boxes || !seen || x < seen.left || x > seen.right || y < seen.top || y > seen.bottom) return null;
+      // let go where something else is seen (the tools over the paper's top, a list, the line at the bottom): nowhere
+      if (!boxes || !host.current!.contains(document.elementFromPoint(x, y))) return null;
       const drop = dropAt(boxes.rows, boxes.paper, x, y, now.current.rtl);
       return drop && mayPlace(now.current.rows, kind, drop.target, from) ? drop : null;
     };
@@ -194,14 +228,21 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
     const scrollAlong = () => {
       const el = host.current;
       const box = el?.getBoundingClientRect();
-      if (!el || !box || last.x < box.left || last.x > box.right || last.y < box.top || last.y > box.bottom) return false;
+      if (!el || !box || last.x < box.left || last.x > box.right) return false;
+      // (the page itself may be scrolled: the tools then stand over the paper's top, or its bottom is under the window's)
+      const top = Math.max(box.top, frame.current?.querySelector('.pe-tools')?.getBoundingClientRect().bottom ?? 0);
+      const bottom = Math.min(box.bottom, el.closest('.content')?.getBoundingClientRect().bottom ?? window.innerHeight);
+      if (last.y < top || last.y > bottom) return false;
       const was = el.scrollTop;
-      if (last.y < box.top + 36) el.scrollTop -= 9;
-      else if (last.y > box.bottom - 36) el.scrollTop += 9;
+      if (last.y < top + 36) el.scrollTop -= 9;
+      else if (last.y > bottom - 36) el.scrollTop += 9;
       return el.scrollTop !== was;
     };
+    /** the wheel turned while it is held: the place under the pointer is another one */
+    const scrolled = () => { if (on) follow(); };
     const end = () => {
       window.clearInterval(scrolling);
+      window.removeEventListener('scroll', scrolled, true);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', end);
@@ -211,6 +252,8 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
+      last = { x: ev.clientX, y: ev.clientY };
+      if (on) follow();
       end();
       if (!on || !target) return;
       if (from) {
@@ -225,6 +268,7 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
     stopDrag.current = end;
     window.addEventListener('pointermove', move, { passive: false });
     window.addEventListener('pointerup', up);
+    window.addEventListener('scroll', scrolled, true);
     window.addEventListener('pointercancel', end);
     window.addEventListener('keydown', escape, true);
   }
@@ -237,19 +281,21 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
     onFocus: (path) => { if (!selected || selected.row !== path.row || selected.col !== path.col || selected.part !== path.part) choose(path); },
     onText: (text) => patch({ text: cleanText(text, ROW_LIMITS.text) }, 'text'),
     fresh: (text) => text === paperWords.t('pe_newText'),
-    onTyped: () => setTyping(false)
+    onTyped: (byKey) => { setTyping(false); if (byKey && selected) focusPart(selected); }
   };
 
   // Undo and Redo work wherever the page's focus is (a part that Undo moves loses it), but for a field being typed in.
   // By the key's place: with an Arabic or Kurdish keyboard Ctrl+Z is another letter.
-  const history = useRef({ onUndo, onRedo });
-  history.current = { onUndo, onRedo };
+  const undo = going(onUndo);
+  const redo = going(onRedo);
+  const history = useRef({ undo, redo });
+  history.current = { undo, redo };
   useEffect(() => {
     const keys = (e: globalThis.KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.code !== 'KeyZ' && e.code !== 'KeyY')) return;
-      if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      if (e.target instanceof HTMLElement && e.target.matches('textarea, input:not([type=checkbox]):not([type=radio]):not([type=color])')) return;
       e.preventDefault();
-      if (e.code === 'KeyY' || e.shiftKey) history.current.onRedo?.(); else history.current.onUndo?.();
+      if (e.code === 'KeyY' || e.shiftKey) history.current.redo?.(); else history.current.undo?.();
     };
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
@@ -272,22 +318,22 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
 
   const alignOf = (real: 'left' | 'center' | 'right'): PartAlign => (real === 'center' ? 'center' : (real === 'right') === rtl ? 'start' : 'end');
   const letters = !!chosen && partHasLetters(chosen.kind);
-  const missing = missingEssentials(rows).filter((k) => partApplies(k, doc));
+  const missing = missingEssentials(rows).filter((k) => partApplies(k, doc) && !(k === 'items' && doc === 'voucher'));
 
-  const tool = (icon: string, name: Key, run: (() => void) | null, pressed?: boolean) => (
-    <button key={name} type="button" className="btn icon small" title={t(name)} aria-label={t(name)} aria-pressed={pressed} disabled={!run} onClick={() => run?.()}><Icon name={icon} size={16} tone={icon === 'trash' ? 'red' : 'grey'} /></button>
+  const tool = (icon: string, name: Key, run: ((e: { detail: number }) => void) | null, pressed?: boolean) => (
+    <button key={name} type="button" className="btn icon small" title={t(name)} aria-label={t(name)} aria-pressed={pressed} disabled={!run} onClick={(e) => run?.(e)}><Icon name={icon} size={16} tone={icon === 'trash' ? 'red' : 'grey'} /></button>
   );
   return (
     <div className="pe" ref={frame} onKeyDown={onKey}>
       <div className="pe-tools" role="toolbar" aria-label={t('pe_tools')}>
-        {tool('undo', 'pe_undo', onUndo)}{tool('redo', 'pe_redo', onRedo)}
+        {tool('undo', 'pe_undo', undo)}{tool('redo', 'pe_redo', redo)}
         <span className="pe-sep" />
-        <button type="button" className="btn icon small pe-letter" title={t('pe_smaller')} aria-label={t('pe_smaller')} disabled={!chosen || chosen.kind === 'line'} onClick={() => resize(-SIZE_STEP)}>A−</button>
+        <button type="button" className="btn icon small pe-letter" title={t('pe_smaller')} aria-label={t('pe_smaller')} disabled={!chosen || chosen.kind === 'line'} onClick={(e) => { resize(-SIZE_STEP); backToPart(e); }}>A−</button>
         <span className="pe-size num" aria-hidden={!chosen}>{chosen && chosen.kind !== 'line' ? `${i18n.int(chosen.size ?? 100)}%` : '—'}</span>
-        <button type="button" className="btn icon small pe-letter" title={t('pe_bigger')} aria-label={t('pe_bigger')} disabled={!chosen || chosen.kind === 'line'} onClick={() => resize(SIZE_STEP)}>A+</button>
-        <button type="button" className="btn icon small pe-letter" title={t('pe_bold')} aria-label={t('pe_bold')} aria-pressed={!!chosen?.bold} disabled={!letters} onClick={() => patch({ bold: chosen?.bold ? undefined : true })}><b>B</b></button>
+        <button type="button" className="btn icon small pe-letter" title={t('pe_bigger')} aria-label={t('pe_bigger')} disabled={!chosen || chosen.kind === 'line'} onClick={(e) => { resize(SIZE_STEP); backToPart(e); }}>A+</button>
+        <button type="button" className="btn icon small pe-letter" title={t('pe_bold')} aria-label={t('pe_bold')} aria-pressed={!!chosen?.bold} disabled={!letters} onClick={(e) => { patch({ bold: chosen?.bold ? undefined : true }); backToPart(e); }}><b>B</b></button>
         <span className="pe-sep" />
-        {(i18n.dir === 'rtl' ? ['right', 'center', 'left'] as const : ['left', 'center', 'right'] as const).map((real) => tool(`align${real[0]!.toUpperCase()}${real.slice(1)}`, `pe_${real}`, chosen && chosen.kind !== 'line' && chosen.kind !== 'items' ? () => patch({ align: alignOf(real) }) : null, !!chosen?.align && chosen.align === alignOf(real)))}
+        {(i18n.dir === 'rtl' ? ['right', 'center', 'left'] as const : ['left', 'center', 'right'] as const).map((real) => tool(`align${real[0]!.toUpperCase()}${real.slice(1)}`, `pe_${real}`, chosen && !still ? (e) => { patch({ align: alignOf(real) }); backToPart(e); } : null, !still && !!chosen?.align && chosen.align === alignOf(real)))}
         <span className="pe-sep" />
         {tool('arrowUp', 'pe_up', chosen ? () => step('up') : null)}{tool('arrowDown', 'pe_down', chosen ? () => step('down') : null)}
         <span className="pe-sep" />
@@ -310,7 +356,7 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
                   const there = !partHasText(k) && k !== 'line' && rows.some((r) => r.cols.some((c) => c.parts.some((x) => x.kind === k)));
                   return (
                     <button key={k} type="button" className="pe-add" disabled={k === 'items' && there} title={there ? t('pe_onPaper') : undefined}
-                      onPointerDown={(e) => startDrag(e, { kind: k })} 
+                      onPointerDown={(e) => startDrag(e, { kind: k })}
                       // (a click that ends a drag adds nothing; the keyboard's has no presses to count)
                       onClick={(e) => { const drop = dragged.current && e.detail > 0; dragged.current = false; if (!drop) add(k); }}>
                       <Icon name={PART_ICON[k] ?? 'doc'} size={15} tone="grey" /><span>{t(partNameKey(k, doc))}</span>{there && <Icon name="check" size={13} />}

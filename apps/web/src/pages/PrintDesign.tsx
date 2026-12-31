@@ -8,7 +8,7 @@ import {
 import { printDocument } from '../industry/printing.ts';
 import { api, type ItemView } from '../api.ts';
 import { ErrorBox, Icon, useData, usePageNav, useToast } from '../components.tsx';
-import { href } from '../router.ts';
+import { holdRoute, href } from '../router.ts';
 import { isKey, useI18n, type Key } from '../i18n.ts';
 import { PlanNote } from '../plan-note.tsx';
 import { PrintDocument } from '../industry/PrintDocument.tsx';
@@ -131,6 +131,16 @@ export function PrintDesignPage() {
   const arriving = useRef(false);
   const [otherDesigns, setOtherDesigns] = useState(false);
   const [ownItems, setOwnItems] = useState<ItemView[] | null>(null);
+  /** what is typed in the company's header card and not saved yet: the card stands in another place while the editor is open */
+  const [header, setHeader] = useState<PrintProfile | null>(null);
+
+  // another page of the menu asks first while the design has changes that are not saved, as another kind of paper does
+  const dirtyNow = useRef(dirty);
+  dirtyNow.current = dirty;
+  useEffect(() => {
+    holdRoute(() => !dirtyNow.current || window.confirm(t('pe_unsavedAsk')));
+    return () => holdRoute(null);
+  }, [t]);
 
   // the company's items, for the sample paper; without them (none yet, or not allowed) the sample of its business shows
   useEffect(() => {
@@ -177,7 +187,7 @@ export function PrintDesignPage() {
     change(next);
   };
   const switchDoc = (next: PrintDoc) => {
-    if (dirty && !window.confirm(t('pd_unsaved'))) return;
+    if (dirty && !window.confirm(t('pe_unsavedAsk'))) return;
     forget();
     setDirty(false);
     setFileProblems(null);
@@ -212,6 +222,7 @@ export function PrintDesignPage() {
   }
 
   async function reset() {
+    if (!mayDrop('pe_leaveAsk')) return;
     setError(null);
     setFileProblems(null);
     setDesignProblems(null);
@@ -251,6 +262,8 @@ export function PrintDesignPage() {
       try { parsed = JSON.parse(await file.text()); } catch { setFileProblems([{ code: 'pd_not_a_design_file', path: '' }]); return; }
       const read = readPrintDesignFile(parsed);
       if ('problems' in read) { setFileProblems(read.problems); return; }
+      // one that is not arranged by hand closes the editor
+      if (!read.design.rows && !mayDrop('pe_galleryAsk')) return;
       change(read.design);
       toast(t('pd_imported'));
     } finally {
@@ -385,8 +398,9 @@ export function PrintDesignPage() {
             {otherDesigns && gallery}
           </div>
           <PrintEditor
+            // (Undo stops at the paper the editor opened with: the step before it is a design without parts, which would close it)
             key={doc} start={arriving} save={<>{unsaved}{saveButton}</>} problems={problems} design={shown} doc={doc} model={model} lang={lang} zoom={EDITOR_ZOOM[shown.paper][window.innerWidth < 720 ? 1 : 0]}
-            onChange={change} onUndo={past.length ? undo : null} onRedo={ahead.length ? redo : null} onLeave={leaveEditor}
+            onChange={change} onUndo={past[past.length - 1]?.rows ? undo : null} onRedo={ahead.length ? redo : null} onLeave={leaveEditor}
             onHeader={() => headerCard.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
             paper={(editing) => (
               <PrintDocument
@@ -395,7 +409,7 @@ export function PrintDesignPage() {
               />
             )}
           />
-          <div ref={headerCard}><PrintHeaderCard /></div>
+          <div ref={headerCard}><PrintHeaderCard typed={header} onTyped={setHeader} /></div>
         </>
       ) : (
       <div className="pd-layout">
@@ -488,7 +502,7 @@ export function PrintDesignPage() {
           {problems}
           <div className="row" style={{ flexWrap: 'wrap' }}>{saveButton}{actions}{unsaved}</div>
 
-          <PrintHeaderCard />
+          <PrintHeaderCard typed={header} onTyped={setHeader} />
         </div>
 
         <div className="stack pd-preview-col">
@@ -568,21 +582,19 @@ async function base64Of(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
-export function PrintHeaderCard() {
+/** typed: what is written in it and not saved yet (the page keeps it), null for what is saved. */
+export function PrintHeaderCard({ typed, onTyped }: { typed: PrintProfile | null; onTyped(form: PrintProfile | null): void }) {
   const { t } = useI18n();
   const toast = useToast();
   const { plan } = useData();
   const setup = usePrintSetup();
-  const [form, setForm] = useState<PrintProfile>({ address: '', phone: '', taxNumber: '', footer: '', showLogo: true });
+  const saved = setup.profile;
+  const form: PrintProfile = typed ?? { address: saved?.address ?? '', phone: saved?.phone ?? '', taxNumber: saved?.taxNumber ?? '', footer: saved?.footer ?? '', showLogo: saved?.showLogo ?? true };
+  const setForm = onTyped;
   const [error, setError] = useState<unknown>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const p = setup.profile;
-    if (p) setForm({ address: p.address, phone: p.phone, taxNumber: p.taxNumber, footer: p.footer, showLogo: p.showLogo });
-  }, [setup.profile]);
 
   const run = async (fn: () => Promise<void>, done: Key) => {
     setError(null);
@@ -606,7 +618,6 @@ export function PrintHeaderCard() {
   const canLogo = !!plan?.features.includes('companyLogo');
   const kept = !!setup.profile?.logoKept;
   // under a design being edited, whose Save is the page's own: this one is green once there is something to save
-  const saved = setup.profile;
   const changed = !!saved && (['address', 'phone', 'taxNumber', 'footer', 'showLogo'] as const).some((k) => form[k] !== saved[k]);
   return (
     <div className="card pad stack">
@@ -650,7 +661,7 @@ export function PrintHeaderCard() {
       </label>
       {localError && <div className="alert bad" role="alert">{localError}</div>}
       <ErrorBox error={error} />
-      <div><button type="button" className={'btn' + (changed ? ' primary' : '')} disabled={busy} onClick={() => void run(async () => { setPrintSetup({ profile: await printApi.saveProfile(form) }); }, 'pp_saved')}>{t('save')}</button></div>
+      <div><button type="button" className={'btn' + (changed ? ' primary' : '')} disabled={busy} onClick={() => void run(async () => { setPrintSetup({ profile: await printApi.saveProfile(form) }); onTyped(null); }, 'pp_saved')}>{t('save')}</button></div>
     </div>
   );
 }
