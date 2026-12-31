@@ -16,6 +16,7 @@ export * from './plans.ts';
 export * from './version.ts';
 export * from './final-accounts.ts';
 export * from './print-design.ts';
+export * from './print-rows.ts';
 export * from './guide.ts';
 export * from './printers.ts';
 export * from './catalog.ts';

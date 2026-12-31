@@ -23,6 +23,9 @@ export const PRINT14_TEXT = {
   pd_g_halfPage_d: ['مضغوط لورق A5', 'Tight, for A5 paper', 'چڕ، بۆ پەڕەی A5'],
   pd_g_receipt80: ['إيصال حراري 80 مم', '80 mm thermal receipt', 'وەسڵی گەرمی 80 ملم'],
   pd_g_receipt80_d: ['لطابعة الإيصالات', 'For a receipt printer', 'بۆ چاپکەری وەسڵ'],
+  // 2.1: the shop receipt with its items in a table
+  pd_g_shopReceipt: ['إيصال محل بجدول', 'Shop receipt with a table', 'وەسڵی دوکان بە خشتە'],
+  pd_g_shopReceipt_d: ['اسم المحل كبير، والمواد في جدول، والمجموع بارز', 'The shop’s name large, the items in a table, the total in bold', 'ناوی دوکان بە گەورەیی، کاڵاکان لە خشتەدا، کۆی گشتی دیار'],
 
   // text size by name
   pd_textSize: ['حجم الخط', 'Text size', 'قەبارەی نووسین'],

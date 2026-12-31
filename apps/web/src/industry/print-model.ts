@@ -80,6 +80,14 @@ export interface PrintModel {
   preparedBy: string;
   /** a till's cash sale: the cash handed over and the change given back, printed under the total */
   tender?: { paid: number; change: number } | null;
+  /** 2.1: the moment of a till's sale (ISO), printed beside its date on a paper arranged by hand */
+  time?: string | null;
+  /** 2.1: the number is a temporary one, given while the till was offline (no barcode: the sale gets another number) */
+  temporaryNumber?: boolean;
+  /** 2.1: what a till's receipt says after its total (payments, rounding, what the customer owes, points), in the paper's words */
+  tillRows?: { label: string; value: string; strong?: boolean; debt?: boolean }[];
+  /** 2.1: the offers and the discount of a till's sale one by one, in place of the one discount line */
+  discountRows?: { label: string; value: string }[];
 }
 
 /**
@@ -178,7 +186,9 @@ export function invoiceModel(v: InvoiceView, extra: { barcodes?: Map<string, str
     terms: '',
     verifyInvoiceId: v.kind === 'sale' && v.status === 'posted' ? v.id : null,
     preparedBy: v.createdBy,
-    tender: v.tender ?? null
+    tender: v.tender ?? null,
+    ...(extra.pos ? { time: v.postedAt ?? v.createdAt } : {}),
+    ...(v.offlineRef && v.number === v.offlineRef ? { temporaryNumber: true } : {})
   };
 }
 
@@ -443,6 +453,7 @@ export function sampleModel(doc: PrintDoc, lang: Lang = 'ar', source: SampleSour
     notes: '',
     terms: '',
     verifyInvoiceId: doc === 'sale' || doc === 'pos' ? 'sample' : null,
-    preparedBy: 'Mer'
+    preparedBy: 'Mer',
+    ...(doc === 'pos' ? { time: '2026-11-07T15:32:00' } : {})
   };
 }

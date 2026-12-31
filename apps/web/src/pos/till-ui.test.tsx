@@ -424,7 +424,7 @@ describe('a credit receipt shows the customer\u2019s debt (2.0.2)', () => {
   it('prints both lines on the standard receipt and under a company\u2019s own design, and sends them on WhatsApp', () => {
     const receipt = tillPart('Receipt.tsx');
     expect(receipt).toContain("{owed && <><div className=\"pos-r-sep\" /><OwedRows owed={owed} /></>}");
-    expect(receipt).toContain('{owed && <div className="pos-receipt pos-r-owed"><OwedRows owed={owed} /></div>}');
+    expect(receipt).toContain('{!arranged && owed && <div className="pos-receipt pos-r-owed"><OwedRows owed={owed} /></div>}');
     expect(receipt).toContain("receiptMessage(m, names ? m.name(names) : '', invoice, owedOnReceipt(invoice))");
   });
 });

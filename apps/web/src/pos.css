@@ -93,6 +93,9 @@
   body.pos-printing > #root { display: none !important; }
   body.pos-printing .pos-receipt-host { display: block; }
   .pos-receipt { page: receipt; width: 72mm; margin: 0 auto; color: #000; font-size: 11pt; line-height: 1.35; }
+  /* 2.1: under a design of the company's own, the debt, the barcode and the points stay on the receipt's page: a page of
+     another name began a new one, and a printer that cuts after each page cut the barcode off */
+  .pos-receipt-host > .qd-paper ~ .pos-receipt { page: auto; }
   .pos-receipt .small { font-size: 9pt; }
   .pos-r-center { text-align: center; }
   .pos-r-company { font-size: 13pt; }
@@ -111,6 +114,8 @@
 @media print {
   html[data-print-paper='receipt58'] .pos-receipt { width: 48mm; }
   html[data-print-paper='receipt58'] .qd-80mm { inline-size: 48mm; }
+  /* 2.1: a receipt arranged by hand was arranged on the wide roll: on the narrow one its letters are a little smaller */
+  html[data-print-paper='receipt58'] .qd-80mm.qw-paper { font-size: calc(var(--qd-fs, 10pt) * 0.86); }
   /* 2.1: the barcode there is as wide as makes its thinnest bar two dots of the printer (Receipt.tsx works it out): stretched to
      the roll, bars came out one or two dots wide at random and a scanner misread them. Only its blank edges may pass the
      roll's 48 mm; a number whose bars would not fit prints as text alone */

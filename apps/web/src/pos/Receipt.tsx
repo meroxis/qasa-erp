@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type CSSProperties } from 'react';
+import { useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import type { CurrencyCode } from '@qasa/core';
 import type { InvoiceView } from '../api.ts';
@@ -13,9 +13,12 @@ import { receiptMessage, withAttachment } from '../industry/WhatsAppShare.tsx';
 import { WhatsAppSendButton } from '../industry/WhatsAppSend.tsx';
 import { loyaltyLines } from '../industry/Loyalty.tsx';
 import { unitLabel } from '../industry/units.ts';
-import { barsPath, code128Encodable, encodeCode128, type Barcode } from '../industry/barcode.ts';
+import { code128Encodable, encodeCode128, type Barcode } from '../industry/barcode.ts';
+import { ReceiptBarcode } from './ReceiptBarcode.tsx';
 import { RollFooter, RollHeader } from './RollPaper.tsx';
 import { paperLangFor, usePaperLangChoice } from '../industry/paper-lang.ts';
+
+export { receipt58BarcodeMm, ReceiptBarcode } from './ReceiptBarcode.tsx';
 
 /* ---------- the receipt (80 mm) ---------- */
 
@@ -48,35 +51,6 @@ export function receiptBarcode(invoice: Pick<InvoiceView, 'number' | 'offlineRef
   const n = invoice.number?.trim();
   if (!n || (invoice.offlineRef && n === invoice.offlineRef) || !code128Encodable(n)) return null;
   return encodeCode128(n, { shortTail: true });
-}
-
-/** The quiet zone each side of the bars, in modules. */
-const QUIET = 10;
-/** A module on a 58 mm roll: two dots of a receipt printer (203 dpi, 0.125 mm a dot). */
-const MODULE_58_MM = 0.25;
-/** What a 58 mm roll prints across. */
-const ROLL_58_MM = 48;
-
-/**
- * 2.1: how wide the barcode prints on a 58 mm roll, its quiet zones in it, so that every bar is a whole number of dots;
- * null when the bars alone are wider than the roll prints (then only the number prints). The quiet zones are blank and may
- * pass the 48 mm.
- */
-export function receipt58BarcodeMm(bars: Pick<Barcode, 'modules'>): number | null {
-  return bars.modules * MODULE_58_MM > ROLL_58_MM ? null : (bars.modules + 2 * QUIET) * MODULE_58_MM;
-}
-
-/** The bars with a quiet zone of 10 modules each side, the number under it: as wide as an 80 mm roll, or in whole dots on a 58 mm one (pos.css). */
-export function ReceiptBarcode({ bars }: { bars: Barcode }) {
-  const mm58 = receipt58BarcodeMm(bars);
-  return (
-    <div className={'pos-r-center pos-r-barcode' + (mm58 === null ? ' no-bars58' : '')} style={mm58 === null ? undefined : { '--bar58': `${mm58}mm` } as CSSProperties}>
-      <svg viewBox={`${-QUIET} 0 ${bars.modules + 2 * QUIET} 40`} preserveAspectRatio="none" shapeRendering="crispEdges" aria-hidden="true">
-        <path d={barsPath(bars.widths, 40)} fill="#000" />
-      </svg>
-      <div className="num ltr small">{bars.text}</div>
-    </div>
-  );
 }
 
 function OwedRows({ owed }: { owed: OwedLines }) {
@@ -135,16 +109,31 @@ function ReceiptPaper({ invoice, shift, rounding = 0 }: ReceiptProps) {
   );
   // a receipt design of the company's own (Settings → Print design) replaces the standard receipt
   if (setup.designs.pos) {
+    // 2.1: one arranged by hand has a place of its own for the barcode, the payments, the debt and the points
+    const arranged = !!setup.designs.pos.rows;
+    const rest = invoice.discount - (invoice.offerDiscount ?? 0);
+    const extra = !arranged ? {} : {
+      tillRows: [
+        ...(invoice.payments ?? []).filter((p) => p.kind === 'pos').map((p) => ({ label: t(`pay_${p.method}` as Key), value: i18n.money(p.amount, p.currency) })),
+        ...(rounding !== 0 ? [{ label: t('tu_rounding'), value: `${rounding > 0 ? '+' : '−'}${i18n.money(Math.abs(rounding), 'IQD')}` }] : []),
+        ...(owed ? [{ label: t('tu_owedBefore'), value: i18n.money(owed.before, owed.currency), debt: true }, { label: t('tu_owedNow'), value: i18n.money(owed.now, owed.currency), strong: true, debt: true }] : []),
+        ...points.map(([label, value]) => ({ label, value }))
+      ],
+      discountRows: [
+        ...(invoice.offers ?? []).map((o) => ({ label: i18n.name(o.names), value: `−${i18n.money(o.discount, invoice.currency)}` })),
+        ...(rest > 0 ? [{ label: t('pos_discount'), value: `−${i18n.money(rest, invoice.currency)}` }] : [])
+      ]
+    };
     return createPortal(
       <div className="pos-receipt-host" dir={i18n.dir} lang={i18n.lang === 'ku' ? 'ckb' : i18n.lang}>
         <PrintDocument
-          model={{ ...invoiceModel(invoice, { pos: true }), tender: handed }} design={setup.designs.pos} profile={setup.profile}
+          model={{ ...invoiceModel(invoice, { pos: true }), tender: handed, ...extra }} design={setup.designs.pos} profile={setup.profile}
           company={settings?.companyName ?? { ar: '', en: '', ku: '' }} branding={!plan?.features.includes('noBranding')}
           defaultRateX100={settings?.defaultRateX100}
         />
-        {owed && <div className="pos-receipt pos-r-owed"><OwedRows owed={owed} /></div>}
-        {bars && <div className="pos-receipt"><ReceiptBarcode bars={bars} /></div>}
-        {points.length > 0 && <div className="pos-receipt pos-r-loyalty">{points.map(([label, value]) => <div key={label} className="pos-r-row small"><span>{label}</span><span className="num">{value}</span></div>)}</div>}
+        {!arranged && owed && <div className="pos-receipt pos-r-owed"><OwedRows owed={owed} /></div>}
+        {!arranged && bars && <div className="pos-receipt"><ReceiptBarcode bars={bars} /></div>}
+        {!arranged && points.length > 0 && <div className="pos-receipt pos-r-loyalty">{points.map(([label, value]) => <div key={label} className="pos-r-row small"><span>{label}</span><span className="num">{value}</span></div>)}</div>}
       </div>,
       document.body
     );

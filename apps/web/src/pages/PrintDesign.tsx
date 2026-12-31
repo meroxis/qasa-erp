@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   checkPrintDesign, DEFAULT_PRINT_DESIGN, DEFAULT_RECEIPT_DESIGN, designFor, galleryIdOf, LANGS, LOGO_POSITIONS, PRINT_DOCS, PRINT_FIELDS,
-  PRINT_FONT_SIZES, PRINT_GALLERY, PRINT_LABELS, PRINT_LIMITS, PRINT_PAPERS, printFieldApplies, readPrintDesignFile, withGalleryDesign,
+  PRINT_FONT_SIZES, PRINT_GALLERY, PRINT_LABELS, PRINT_LIMITS, PRINT_PAPERS, printFieldApplies, readPrintDesignFile, rowsOfDesign, withGalleryDesign,
   type DesignProblem, type Lang, type PrintDesign, type PrintDoc, type PrintDesignFile, type PrintField, type PrintFontSizeName,
   type PrintGalleryId, type PrintKind, type PrintLayout
 } from '@qasa/core';
@@ -12,13 +12,15 @@ import { href } from '../router.ts';
 import { isKey, useI18n, type Key } from '../i18n.ts';
 import { PlanNote } from '../plan-note.tsx';
 import { PrintDocument } from '../industry/PrintDocument.tsx';
+import { PrintEditor } from './PrintEditor.tsx';
 import { sampleModel } from '../industry/print-model.ts';
 import { logoUrl, printApi, refreshPrintSetup, setPrintSetup, usePrintSetup, type PrintProfile } from '../industry/print-api.ts';
 import { balanceLabelKey } from '../industry/print-model.ts';
 
 /**
  * Print design (admin, every plan): how each kind of paper looks, beside a live preview of a sample in the chosen
- * language. No canvas to drag things around on: a few clear choices, so anyone can get a good-looking invoice.
+ * language. A few clear choices give a good-looking invoice; "Edit on the paper" (2.1) turns the design into parts that
+ * are moved, added and taken away on the paper itself (PrintEditor.tsx).
  */
 
 const LANG_NAMES: Record<Lang, string> = { ar: 'عربي', en: 'English', ku: 'کوردی' };
@@ -118,6 +120,14 @@ export function PrintDesignPage() {
   const [fileProblems, setFileProblems] = useState<DesignProblem[] | null>(null);
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const headerCard = useRef<HTMLDivElement>(null);
+  // Undo and Redo of the editor: the designs before the present one, and those undone
+  const [past, setPast] = useState<(PrintDesign | null)[]>([]);
+  const [ahead, setAhead] = useState<(PrintDesign | null)[]>([]);
+  const lastChange = useRef<{ key: string; at: number } | null>(null);
+  /** the editor was just opened by a press: it comes into view */
+  const arriving = useRef(false);
+  const [otherDesigns, setOtherDesigns] = useState(false);
   const [ownItems, setOwnItems] = useState<ItemView[] | null>(null);
 
   // the company's items, for the sample paper; without them (none yet, or not allowed) the sample of its business shows
@@ -137,9 +147,30 @@ export function PrintDesignPage() {
   const shown = draft ?? followed;
   const own = doc === 'sale' || draft !== null;
 
-  const edit = (patch: Partial<PrintDesign>) => { setDraft({ ...shown, ...patch }); setDirty(true); };
+  /** The design changed; key: changes with the same key within a moment (typing a word) are one step of Undo. */
+  const change = (next: PrintDesign | null, key?: string) => {
+    const at = Date.now();
+    const same = key !== undefined && lastChange.current?.key === key && at - lastChange.current.at < 1200;
+    lastChange.current = key === undefined ? null : { key, at };
+    if (!same) setPast((p) => [...p.slice(-99), draft]);
+    setAhead([]);
+    setDraft(next);
+    setDirty(true);
+  };
+  const forget = () => { setPast([]); setAhead([]); lastChange.current = null; };
+  const undo = () => { if (!past.length) return; setAhead((a) => [...a, draft]); setDraft(past[past.length - 1]!); setPast((p) => p.slice(0, -1)); lastChange.current = null; setDirty(true); };
+  const redo = () => { if (!ahead.length) return; setPast((p) => [...p, draft]); setDraft(ahead[ahead.length - 1]!); setAhead((a) => a.slice(0, -1)); lastChange.current = null; setDirty(true); };
+  const edit = (patch: Partial<PrintDesign>) => change({ ...shown, ...patch });
+  /** A paper arranged by hand is not swapped for a ready-made design without asking (the untouched shop receipt is one itself). */
+  const pickDesign = (next: PrintDesign) => {
+    if (own && shown.rows && galleryIdOf(shown) === null && !window.confirm(t('pe_galleryAsk'))) return;
+    if (next.rows) arriving.current = true;
+    setOtherDesigns(false);
+    change(next);
+  };
   const switchDoc = (next: PrintDoc) => {
     if (dirty && !window.confirm(t('pd_unsaved'))) return;
+    forget();
     setDirty(false);
     setFileProblems(null);
     setError(null);
@@ -174,6 +205,7 @@ export function PrintDesignPage() {
       const designs = await printApi.resetDesign(doc);
       setPrintSetup({ designs });
       setDirty(false);
+      forget();
       setDraft(doc === 'sale' ? designFor(designs, 'sale', business) : null);
       toast(t('pd_resetDone'));
     } catch (e) {
@@ -198,13 +230,12 @@ export function PrintDesignPage() {
     setFileProblems(null);
     try {
       // a design file is small; anything big isn't one
-      if (file.size > 64 * 1024) { setFileProblems([{ code: 'pd_not_a_design_file', path: '' }]); return; }
+      if (file.size > 256 * 1024) { setFileProblems([{ code: 'pd_not_a_design_file', path: '' }]); return; }
       let parsed: unknown;
       try { parsed = JSON.parse(await file.text()); } catch { setFileProblems([{ code: 'pd_not_a_design_file', path: '' }]); return; }
       const read = readPrintDesignFile(parsed);
       if ('problems' in read) { setFileProblems(read.problems); return; }
-      setDraft(read.design);
-      setDirty(true);
+      change(read.design);
       toast(t('pd_imported'));
     } finally {
       if (fileInput.current) fileInput.current.value = '';
@@ -217,6 +248,86 @@ export function PrintDesignPage() {
 
   const company = settings?.companyName ?? { ar: 'شركتي', en: 'My company', ku: 'کۆمپانیاکەم' };
 
+  /** This kind has a design of its own, arranged by hand: the page is the editor. */
+  const editingPaper = own && !!shown.rows;
+  /** The present design as parts on the paper, looking as it does; a kind that followed the sale invoice gets its own. */
+  const startEditor = () => { arriving.current = true; change({ ...shown, rows: shown.rows ?? rowsOfDesign(shown, doc, lang !== 'en') }); };
+  const leaveEditor = () => {
+    if (!window.confirm(t('pe_leaveAsk'))) return;
+    const { rows: _rows, ...ready } = shown;
+    change(galleryIdOf(shown) === 'shopReceipt' ? withGalleryDesign(shown, 'receipt80') : ready);
+  };
+
+  const ownChoice = doc !== 'sale' && (
+    <>
+      <label className="row" style={{ gap: 8 }}>
+        <input type="radio" name="pd-own" checked={!own} onChange={() => change(null)} />
+        {doc === 'pos' ? t('pd_defaultReceipt') : t('pd_sameAsSale')}
+      </label>
+      <label className="row" style={{ gap: 8 }}>
+        <input type="radio" name="pd-own" checked={own} onChange={() => change({ ...followed })} />
+        {t('pd_ownDesign')}
+      </label>
+    </>
+  );
+  const gallery = (
+    <div className="pd-group">
+      <h3 style={{ margin: 0 }}>{t('pd_gallery')}</h3>
+      <p className="muted small" style={{ margin: 0 }}>{t('pd_galleryHint')}</p>
+      <div className="pd-gallery">
+        {galleryFor(doc).map((g) => {
+          const sample = withGalleryDesign(shown, g.id);
+          return (
+            <button key={g.id} type="button" className="pd-card" aria-pressed={galleryIdOf(shown) === g.id}
+              onClick={() => pickDesign(sample)}>
+              <div className="pd-thumb" aria-hidden="true">
+                <div style={{ zoom: THUMB_ZOOM[g.paper] }}>
+                  <PrintDocument
+                    model={model} design={sample} profile={setup.profile} company={company}
+                    lang={lang} branding={false} defaultRateX100={settings?.defaultRateX100} preview
+                  />
+                </div>
+              </div>
+              <span className="pd-card-name">{t(`pd_g_${g.id}` as Key)}</span>
+              <span className="pd-card-hint muted">{t(`pd_g_${g.id}_d` as Key)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+  const previewTools = (
+    <>
+      <button type="button" className="btn small" onClick={() => void printDocument(printKindOf(doc))}><Icon name="printer" size={14} />{t('prn_printSample')}</button>
+      <label className="row small" style={{ gap: 6 }}>{t('pd_previewLang')}
+        <select className="input" value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
+          {LANGS.map((l) => <option key={l} value={l}>{LANG_NAMES[l]}</option>)}
+        </select>
+      </label>
+    </>
+  );
+  const problems = (
+    <>
+      <ErrorBox error={error} />
+      {fileProblems && (
+        <div className="alert bad" role="alert">
+          {t('pd_badFile')}
+          <ul>{fileProblems.slice(0, 8).map((p, i) => <li key={i}>{problemText(t, p)}</li>)}</ul>
+        </div>
+      )}
+    </>
+  );
+  const saveButton = <button type="button" className="btn primary" disabled={busy || !dirty} onClick={() => void save()}><Icon name="check" size={16} />{t('pd_save')}</button>;
+  const unsaved = dirty && <span className="chip warn">{t('pd_unsaved')}</span>;
+  const actions = (
+    <>
+      <button type="button" className="btn" disabled={busy} onClick={() => void reset()}><Icon name="undo" size={16} tone="grey" />{t('pd_reset')}</button>
+      <button type="button" className="btn" onClick={exportFile}><Icon name="download" size={16} />{t('pd_export')}</button>
+      <input ref={fileInput} type="file" accept="application/json,.json" hidden onChange={(e) => void importFile(e.target.files?.[0])} />
+      <button type="button" className="btn" disabled={!own} onClick={() => fileInput.current?.click()}><Icon name="upload" size={16} />{t('pd_import')}</button>
+    </>
+  );
+
   return (
     <div className="stack pd-page no-print-content">
       {/* "Print the sample": the paper as the design draws it, alone, on the printer chosen for its kind (Settings → Printers) */}
@@ -226,53 +337,45 @@ export function PrintDesignPage() {
           lang={lang} branding={!plan?.features.includes('noBranding')} defaultRateX100={settings?.defaultRateX100}
         />
       </div>
-      <p className="muted" style={{ margin: 0 }}>{t('pd_help')}</p>
+      {!editingPaper && <p className="muted" style={{ margin: 0 }}>{t('pd_help')}</p>}
       <div className="tabs" role="tablist">
         {PRINT_DOCS.map((d) => (
           <button key={d} type="button" role="tab" aria-pressed={doc === d} aria-selected={doc === d} onClick={() => switchDoc(d)}>{t(`pd_doc_${d}` as Key)}</button>
         ))}
       </div>
 
+      {editingPaper ? (
+        <>
+          <div className="card pad stack pe-top">
+            {ownChoice && <div className="row" style={{ flexWrap: 'wrap', gap: 20 }}>{ownChoice}</div>}
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              <button type="button" className="btn" aria-expanded={otherDesigns} onClick={() => setOtherDesigns(!otherDesigns)}><Icon name="picture" size={16} />{t('pe_otherDesign')}</button>
+              {actions}
+              <span className="spacer" />
+              {previewTools}
+            </div>
+            {otherDesigns && gallery}
+          </div>
+          <PrintEditor
+            key={doc} start={arriving} save={<>{unsaved}{saveButton}</>} problems={problems} design={shown} doc={doc} model={model} lang={lang} zoom={EDITOR_ZOOM[shown.paper][window.innerWidth < 720 ? 1 : 0]}
+            onChange={change} onUndo={past.length ? undo : null} onRedo={ahead.length ? redo : null} onLeave={leaveEditor}
+            onHeader={() => headerCard.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            paper={(editing) => (
+              <PrintDocument
+                model={model} design={shown} profile={setup.profile} company={company} editing={editing}
+                lang={lang} branding={!plan?.features.includes('noBranding')} defaultRateX100={settings?.defaultRateX100} preview
+              />
+            )}
+          />
+          <div ref={headerCard}><PrintHeaderCard /></div>
+        </>
+      ) : (
       <div className="pd-layout">
         <div className="stack pd-panel">
-          {doc !== 'sale' && (
-            <div className="card pad stack">
-              <label className="row" style={{ gap: 8 }}>
-                <input type="radio" name="pd-own" checked={!own} onChange={() => { setDraft(null); setDirty(true); }} />
-                {doc === 'pos' ? t('pd_defaultReceipt') : t('pd_sameAsSale')}
-              </label>
-              <label className="row" style={{ gap: 8 }}>
-                <input type="radio" name="pd-own" checked={own} onChange={() => { setDraft({ ...followed }); setDirty(true); }} />
-                {t('pd_ownDesign')}
-              </label>
-            </div>
-          )}
+          {ownChoice && <div className="card pad stack">{ownChoice}</div>}
+          <div className="card pad stack">{gallery}</div>
 
           <fieldset className="card pad stack pd-fields" disabled={!own}>
-            <div className="pd-group">
-              <h3 style={{ margin: 0 }}>{t('pd_gallery')}</h3>
-              <p className="muted small" style={{ margin: 0 }}>{t('pd_galleryHint')}</p>
-              <div className="pd-gallery">
-                {PRINT_GALLERY.map((g) => {
-                  const sample = withGalleryDesign(shown, g.id);
-                  return (
-                    <button key={g.id} type="button" className="pd-card" aria-pressed={galleryIdOf(shown) === g.id}
-                      onClick={() => { setDraft(sample); setDirty(true); }}>
-                      <div className="pd-thumb" aria-hidden="true">
-                        <div style={{ zoom: THUMB_ZOOM[g.paper] }}>
-                          <PrintDocument
-                            model={model} design={sample} profile={setup.profile} company={company}
-                            lang={lang} branding={false} defaultRateX100={settings?.defaultRateX100} preview
-                          />
-                        </div>
-                      </div>
-                      <span className="pd-card-name">{t(`pd_g_${g.id}` as Key)}</span>
-                      <span className="pd-card-hint muted">{t(`pd_g_${g.id}_d` as Key)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
             <div className="grid-2">
               <label className="field"><span>{t('pd_paper')}</span>
                 <select className="input" value={shown.paper} onChange={(e) => edit({ paper: e.target.value as PrintDesign['paper'] })}>
@@ -354,21 +457,8 @@ export function PrintDesignPage() {
             </details>
           </fieldset>
 
-          <ErrorBox error={error} />
-          {fileProblems && (
-            <div className="alert bad" role="alert">
-              {t('pd_badFile')}
-              <ul>{fileProblems.slice(0, 8).map((p, i) => <li key={i}>{problemText(t, p)}</li>)}</ul>
-            </div>
-          )}
-          <div className="row" style={{ flexWrap: 'wrap' }}>
-            <button type="button" className="btn primary" disabled={busy || !dirty} onClick={() => void save()}><Icon name="check" size={16} />{t('pd_save')}</button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void reset()}><Icon name="undo" size={16} tone="grey" />{t('pd_reset')}</button>
-            <button type="button" className="btn" onClick={exportFile}><Icon name="download" size={16} />{t('pd_export')}</button>
-            <input ref={fileInput} type="file" accept="application/json,.json" hidden onChange={(e) => void importFile(e.target.files?.[0])} />
-            <button type="button" className="btn" disabled={!own} onClick={() => fileInput.current?.click()}><Icon name="upload" size={16} />{t('pd_import')}</button>
-            {dirty && <span className="chip warn">{t('pd_unsaved')}</span>}
-          </div>
+          {problems}
+          <div className="row" style={{ flexWrap: 'wrap' }}>{saveButton}{actions}{unsaved}</div>
 
           <PrintHeaderCard />
         </div>
@@ -377,13 +467,10 @@ export function PrintDesignPage() {
           <div className="row">
             <strong>{t('pp_preview')}</strong>
             <span className="spacer" />
-            <button type="button" className="btn small" onClick={() => void printDocument(printKindOf(doc))}><Icon name="printer" size={14} />{t('prn_printSample')}</button>
-            <label className="row small" style={{ gap: 6 }}>{t('pd_previewLang')}
-              <select className="input" value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
-                {LANGS.map((l) => <option key={l} value={l}>{LANG_NAMES[l]}</option>)}
-              </select>
-            </label>
+            <button type="button" className="btn small" onClick={startEditor}><Icon name="edit" size={14} />{t('pe_start')}</button>
+            {previewTools}
           </div>
+          <p className="muted small" style={{ margin: 0 }}>{t('pe_startHint')}</p>
           <div className="pd-preview-scroll">
             <div style={{ zoom }}>
               <PrintDocument
@@ -394,9 +481,18 @@ export function PrintDesignPage() {
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }
+
+/** The ready-made designs for a kind of paper: for the till's receipt, those of a receipt roll first. */
+export function galleryFor(doc: PrintDoc): readonly (typeof PRINT_GALLERY)[number][] {
+  return doc === 'pos' ? [...PRINT_GALLERY].sort((a, b) => Number(b.paper === '80mm') - Number(a.paper === '80mm')) : PRINT_GALLERY;
+}
+
+/** How large the paper is in the editor: a receipt larger than life to be easy to press, and each one whole on a phone. */
+const EDITOR_ZOOM: Record<PrintDesign['paper'], readonly [number, number]> = { A4: [0.72, 0.34], A5: [0.95, 0.48], '80mm': [1.35, 0.88] };
 
 /** How small a sheet is drawn on a gallery card (the card shows the top of the paper). */
 const THUMB_ZOOM: Record<PrintDesign['paper'], number> = { A4: 0.16, A5: 0.225, '80mm': 0.4 };
