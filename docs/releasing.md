@@ -421,10 +421,11 @@ passes. The commands and every check of the first two steps are in the detailed 
 
 2.1 carries the **Restaurants and cafés** business type (tables, the kitchen's tickets and screen, recipes, waiters' phones),
 the **Medicine warehouse** business type (`docs/medicine-warehouse.md`: a batch on hold and its recall, customers' licences,
-batches on vans and deliveries, the controlled register), the **bonus** ("10 + 2") with two reports for every company, and
-**counting a shelf at a time** (phone app 1.3). It **upgrades the company file from schema 22 to 24**, on a company file and
+batches on vans and deliveries, the controlled register), the **bonus** ("10 + 2") with two reports for every company,
+**Edit on the paper** in Print design with a ready shop receipt (`packages/core/src/print-rows.ts`; a design arranged by hand
+is kept in the company file, and the phone app's PDF doesn't read it), and **counting a shelf at a time** (phone app 1.3). It **upgrades the company file from schema 22 to 24**, on a company file and
 on a MariaDB/MySQL server database alike: 2.0 and earlier can't open it afterwards, as the notes say first. Everything goes
-out on one day, and nothing before it: no beta, no tag, no Store package, no website (the owner's choice, 2026-12-27).
+out on one day, and nothing before it: no beta, no tag, no Store package, no website (the owner's choice, 2026-12-27; his word to release came on 2026-12-31).
 
 1. **Everything is on `main`** in the app and in Pro (`feature/medicine-warehouse` in both), the version is `2.1.0` in
    `apps/desktop/package.json`, `packages/core/src/version.ts` and `package-lock.json`, and the tests pass on SQLite and on a

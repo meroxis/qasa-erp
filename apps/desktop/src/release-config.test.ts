@@ -625,9 +625,19 @@ describe('the release notes of 1.4.0 (kept as shipped)', () => {
     expect(section('en')).toContain('**Company logo on printed papers (paid plans):** adding or changing the logo is part of Starter, Pro and Business. A logo saved before 1.4 keeps printing on every plan.');
     expect(section('ar')).toContain('**شعار الشركة على المطبوعات (الخطط المدفوعة):** إضافة الشعار أو تغييره من مزايا Starter وPro وBusiness. والشعار المحفوظ قبل 1.4 يبقى يُطبع في كل الخطط.');
     expect(section('ku')).toContain('**لۆگۆی کۆمپانیا لەسەر چاپکراوەکان (پلانەکانی بە پارە):** زیادکردن یان گۆڕینی لۆگۆ بەشێکە لە Starter، Pro و Business. ئەو لۆگۆیەی پێش 1.4 پاشەکەوت کراوە لە هەموو پلانەکاندا هەر چاپ دەکرێت.');
-    expect(store['en-us'].description).toContain('and your logo (paid plans). Choose a design for each document from a gallery with a live preview (standard, modern with lines, classic ledger, modern, half page A5 or an 80 mm thermal receipt)');
+    expect(store['en-us'].description).toContain('and your logo (paid plans). Choose a design for each document from a gallery with a live preview (standard, modern with lines, classic ledger, modern, half page A5, an 80 mm thermal receipt or a shop receipt with a table), or arrange the paper yourself');
     expect(store.ar.description).toContain('وشعارك (الخطط المدفوعة). اختر تصميماً لكل مستند من معرض بمعاينة مباشرة');
     expect(store['ku-arab'].description).toContain('و لۆگۆکەت (پلانەکانی بە پارە). بۆ هەر بەڵگەیەک دیزاینێک لە پێشانگایەک بە پێشبینینی ڕاستەوخۆ هەڵبژێرە');
+    // 2.1: the shop receipt, and the paper arranged by hand
+    expect(words).toContain("pd_g_shopReceipt: ['إيصال محل بجدول', 'Shop receipt with a table', 'وەسڵی دوکان بە خشتە']");
+    expect(store.ar.description).toContain('إيصال محل بجدول)، أو رتّب الورقة بنفسك');
+    expect(store['ku-arab'].description).toContain('وەسڵی دوکان بە خشتە)، یان خۆت پەڕەکە ڕیز بکە');
+    const notes21 = read('apps/desktop/release-notes/2.1.0.md');
+    for (const name of ['Edit on the paper', 'تعديل على الورقة', 'دەستکاری لەسەر پەڕە']) {
+      expect(notes21).toContain(`**${name}**`);
+      expect(read('apps/web/src/i18n/print-editor.ts')).toContain(`'${name}'`);
+    }
+    for (const L of Object.values(store)) expect(L.releaseNotes.length).toBeLessThanOrEqual(1500);
     for (const lang of ['en-us', 'ar', 'ku-arab'] as const) {
       expect(store[lang].features.filter((f) => /logo|شعار|لۆگۆ/.test(f)).every((f) => /\((paid plans|الخطط المدفوعة|پلانەکانی بە پارە)\)$/.test(f)), lang).toBe(true);
     }
