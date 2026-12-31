@@ -59,9 +59,12 @@ describe('the shop receipt', () => {
     expect(said).toContain('Winter offer −7');
     expect(said).toMatch(/Cash 10 Debt before 20 Debt now 30 Points 4 .*5,000,000 IQD .*759,900 IQD/);
     // with the balances known, those two lines say it
-    const both = words(draw({ ...model, previousBalance: 20, partyBalance: 30 }, shop));
+    const balances = withRows([...shop.rows!, ...one({ kind: 'previousBalance', form: 'sides' }, { kind: 'partyBalance', form: 'sides' })]);
+    const both = words(draw({ ...model, previousBalance: 20, partyBalance: 30 }, balances));
     expect(both).not.toContain('Debt before');
     expect(both).toContain('Previous balance 20 IQD');
+    // a dollar sale's debt is said in dollars: the balances, always dinars, don't take its place
+    expect(words(draw({ ...model, currency: 'USD', previousBalance: 20, partyBalance: 30 }, balances))).toContain('Debt before 20 Debt now 30');
   });
 
   it('says a temporary number is one and prints no barcode of it, and marks a cancelled sale also without its title', () => {
@@ -72,6 +75,24 @@ describe('the shop receipt', () => {
     const untitled = withRows(shop.rows!.filter((r) => r.cols[0]!.parts[0]!.kind !== 'title'));
     expect(draw(till({ status: 'void' } as never), untitled)).toContain('qw-marks');
     expect(draw(till(), untitled)).not.toContain('qw-marks');
+  });
+
+  it('says the number in letters where the barcode can\u2019t and nothing else does, never leaving a receipt without one', () => {
+    const bare = withRows(shop.rows!.filter((r) => r.cols[0]!.parts[0]!.kind !== 'number'));
+    const kept = words(draw(till({ temporaryNumber: true, number: 'OFF-1' }), bare));
+    expect(kept.match(/OFF-1/g)).toHaveLength(1);
+    expect(draw(till({ temporaryNumber: true, number: 'OFF-1' }), bare)).toContain('qw-note');
+    // with the number above, the place of the barcode stays empty as before
+    expect(words(draw(till({ temporaryNumber: true, number: 'OFF-1' }), shop)).match(/OFF-1/g)).toHaveLength(1);
+  });
+
+  it('keeps the name of a second line when the part prints its value alone, and the design\u2019s own name of the discount', () => {
+    const bare = withRows(one({ kind: 'number' }, { kind: 'total', form: 'sides' }, { kind: 'date', form: 'value' }, { kind: 'subtotal', form: 'value' }));
+    expect(words(draw({ ...sampleModel('quote', 'en'), validUntil: '2026-11-21' }, bare))).toMatch(/07\/11\/2026 Valid until ?: ?21\/11\/2026/);
+    const renamed = { ...bare, labels: { discount: 'Gift' } };
+    const said = words(draw(till({ discountRows: [{ label: 'Winter offer', value: '−7' }, { label: 'Discount', value: '−9', manual: true }] }), renamed));
+    expect(said).toMatch(/Winter offer ?: ?−7/);
+    expect(said).toMatch(/Gift ?: ?−9/);
   });
 
   it('keeps the line of the free plan at the end, whatever is on the paper', () => {

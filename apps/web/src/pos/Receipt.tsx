@@ -121,7 +121,7 @@ function ReceiptPaper({ invoice, shift, rounding = 0 }: ReceiptProps) {
       ],
       discountRows: [
         ...(invoice.offers ?? []).map((o) => ({ label: i18n.name(o.names), value: `−${i18n.money(o.discount, invoice.currency)}` })),
-        ...(rest > 0 ? [{ label: t('pos_discount'), value: `−${i18n.money(rest, invoice.currency)}` }] : [])
+        ...(rest > 0 ? [{ label: t('pos_discount'), value: `−${i18n.money(rest, invoice.currency)}`, manual: true }] : [])
       ]
     };
     return createPortal(

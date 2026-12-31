@@ -218,8 +218,9 @@ describe('print designs', () => {
       const allOn = { ...d, show: Object.fromEntries(PRINT_FIELDS.map((f) => [f, true])) };
       const r = await send('PUT', '/api/print-designs/voucher', allOn);
       expect(r.statusCode, g.id + ' ' + r.body).toBe(200);
-      expect(r.json().voucher).toMatchObject({ layout: g.layout, paper: g.paper, show: { previousBalance: true, partyBalance: true, logo: true } });
-      expect(getPrintDesigns(db).voucher?.show.previousBalance).toBe(true);
+      expect(r.json().voucher).toMatchObject({ layout: g.layout, paper: g.paper, show: { previousBalance: !d.rows, partyBalance: !d.rows, logo: true } });
+      // (one arranged by hand shows what its parts are: the shop receipt has no balances of its own)
+      expect(getPrintDesigns(db).voucher?.show.previousBalance).toBe(!d.rows);
     }
     const off = { ...design(), show: Object.fromEntries(PRINT_FIELDS.map((f) => [f, false])) };
     expect((await send('PUT', '/api/print-designs/voucher', off)).json().voucher.show).toEqual(off.show);

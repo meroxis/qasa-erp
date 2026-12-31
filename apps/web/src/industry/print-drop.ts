@@ -11,13 +11,14 @@ export interface RowBox extends Box { cols: ColBox[]; /** the table's own row: n
 /** The place, and the mark that shows it: a line across between two rows or parts, or one down beside a column. */
 export interface Drop { target: PartTarget; mark: Box }
 
-/** How far outside the paper a part may be let go and still land on its edge, in pixels. */
+/** How far outside the paper a part may be let go and still land on its edge, in pixels: beside it, and above or below it (the room the editor leaves there, where it is held while the paper scrolls). */
 const REACH = 28;
+const REACH_ENDS = 64;
 
 const middle = (b: Box) => (b.top + b.bottom) / 2;
 
 export function dropAt(rows: readonly RowBox[], paper: Box, x: number, y: number, rtl: boolean): Drop | null {
-  if (x < paper.left - REACH || x > paper.right + REACH || y < paper.top - REACH || y > paper.bottom + REACH) return null;
+  if (x < paper.left - REACH || x > paper.right + REACH || y < paper.top - REACH_ENDS || y > paper.bottom + REACH_ENDS) return null;
   const left = rows[0]?.left ?? paper.left + 12;
   const right = rows[0]?.right ?? paper.right - 12;
   /** a row of its own before row i, marked half way between the two rows */

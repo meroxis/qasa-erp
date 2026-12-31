@@ -12,7 +12,7 @@ import type { PrintDesign, PrintDoc, PrintField, PrintLabel } from './print-desi
 
 export const PRINT_PARTS = [
   // the company
-  'logo', 'company', 'companyAddress', 'companyPhone', 'companyTax',
+  'logo', 'company', 'companySecond', 'companyAddress', 'companyPhone', 'companyTax',
   // the paper itself
   'title', 'number', 'date', 'validUntil', 'exchangeRate', 'preparedBy', 'barcode', 'qr',
   // the customer or supplier
@@ -483,6 +483,7 @@ export function newPart(kind: PrintPartKind, roll: boolean, words = ''): PrintPa
   if (kind === 'line') return { kind, line: roll ? 'dashed' : 'thin' };
   if (kind === 'items') return { kind, table: roll ? structuredClone(RECEIPT_TABLE) : { ...structuredClone(RECEIPT_TABLE), columns: [{ key: 'n' }, { key: 'name' }, { key: 'unit' }, { key: 'qty' }, { key: 'price' }, { key: 'amount' }], rules: 'rows', currency: true, centred: false } };
   if (kind === 'company') return { kind, size: 135, bold: true, align: roll ? 'center' : 'start' };
+  if (kind === 'companySecond') return { kind, bold: true, align: roll ? 'center' : 'end' };
   if (kind === 'title') return { kind, size: roll ? 100 : 160, bold: !roll, align: roll ? 'center' : 'start' };
   if (kind === 'total') return { kind, form: 'sides', size: roll ? 160 : 115, bold: true };
   if (kind === 'companyAddress' || kind === 'companyPhone' || kind === 'notes') return { kind, form: 'value', align: roll ? 'center' : 'start' };
@@ -496,8 +497,9 @@ export function newPart(kind: PrintPartKind, roll: boolean, words = ''): PrintPa
 /**
  * The shop receipt: the shop's name large in the middle, the number, date and cashier at the two sides, the items in a
  * table (item, quantity, price, total) with a thick line under its heading and dashed ones between the items, the total
- * large, and the barcode of the number, the thanks and the footer line in the middle. The debt, the note and (batch) the
- * batches of a medicine print only when there are any, so a cash sale's receipt stays short.
+ * large, and the barcode of the number, the thanks and the footer line in the middle. The note and (batch)
+ * the batches of a medicine print only when there are any. A sale on credit says the debt with the payments; the
+ * balances of the account, which need more reading and more paper, are added by who wants them.
  */
 export function shopReceiptRows(batch = false): PrintRow[] {
   return [
@@ -516,8 +518,6 @@ export function shopReceiptRows(batch = false): PrintRow[] {
     one({ kind: 'total', form: 'sides', size: 160, bold: true }, { gap: 2.5 }),
     one({ kind: 'line', line: 'thick' }, { gap: 2 }),
     one({ kind: 'tillDetails' }, { gap: 2 }),
-    one({ kind: 'previousBalance', form: 'sides' }, { gap: 1.5 }),
-    one({ kind: 'partyBalance', form: 'sides', bold: true }, { gap: 1 }),
     one({ kind: 'notes', form: 'value', align: 'center' }, { gap: 2 }),
     one({ kind: 'barcode', align: 'center' }, { gap: 4 }),
     one({ kind: 'thanks', align: 'center' }, { gap: 4 }),
@@ -569,7 +569,7 @@ export function rowsOfDesign(d: PrintDesign, doc: PrintDoc, rtl: boolean): Print
       on('companyTax') && { kind: 'companyTax', form: 'inline', align: 'center' },
       { kind: 'title', size: 120, bold: true, align: 'center', ...accent, ...label('title') },
       { kind: 'number', form: 'sides' }, { kind: 'date', form: 'sides' }, { kind: 'validUntil', form: 'sides' }, on('exchangeRate') && { kind: 'exchangeRate', form: 'sides' },
-      { kind: 'party', form: 'value', bold: true, align: 'center' },
+      { kind: 'party', form: 'stack', bold: true, align: 'center' },
       on('partyPhone') && { kind: 'partyPhone', form: 'value', align: 'center', color: 'grey' },
       on('partyAddress') && { kind: 'partyAddress', form: 'value', align: 'center', color: 'grey' }
     ), { gap: 1 });
@@ -598,7 +598,9 @@ export function rowsOfDesign(d: PrintDesign, doc: PrintDoc, rtl: boolean): Print
       beside(logoFirst || side === 'center' ? [logo && { ...logo, width: 20 }, company, heading] : [company, heading, logo && { ...logo, width: 20 }], { fill: 'accent', gap: 0 });
       beside([{ width: 50, parts: party }, { parts: some({ kind: 'date', form: 'stack', bold: true }) }, { parts: some({ kind: 'validUntil', form: 'stack', bold: true }) }, { parts: some(on('exchangeRate') && { kind: 'exchangeRate', form: 'stack', bold: true }) }], { gap: 3 });
     } else {
-      if (side === 'center') { add([...(logo?.parts ?? []), ...who], { gap: 0.5 }); } else beside(logoFirst ? [logo, { parts: who }] : [{ parts: who }, logo], { gap: 0 });
+      // the ledger says the company's name again in the second language, on the other side
+      const again: PrintColumn | null = d.layout === 'ledger' && d.secondLang ? { parts: [{ kind: 'companySecond', size: 135, bold: true, align: side === 'center' ? 'center' : 'end' }] } : null;
+      if (side === 'center') { add([...(logo?.parts ?? []), ...who, ...(again?.parts ?? [])], { gap: 0.5 }); } else beside(logoFirst ? [logo, { parts: who }, again] : [{ parts: who }, again, logo], { gap: 0 });
       if (d.layout === 'classic') add([{ kind: 'line', line: 'thick', color: 'accent' }], { gap: 2.5 });
       if (d.layout === 'ledger') {
         add([{ kind: 'line', line: 'double' }], { gap: 2.5 });
@@ -639,7 +641,11 @@ export function rowsOfDesign(d: PrintDesign, doc: PrintDoc, rtl: boolean): Print
     on('stamp') && { kind: 'stamp', align: 'center', ...label('stamp') }
   );
   if (roll) { add(signs, { gap: 2.5 }); if (doc === 'pos') add([{ kind: 'barcode', align: 'center' }], { gap: 2.5 }); }
-  else beside(signs.map((x) => ({ parts: [x] })), { gap: 8 });
+  else {
+    beside(signs.map((x) => ({ parts: [x] })), { gap: 8 });
+    // a till's receipt on a page: a return finds the sale by its barcode there too
+    if (doc === 'pos') add([{ kind: 'barcode', align: 'center' }], { gap: 4 });
+  }
   add([{ kind: 'footer', align: 'center', size: 90, color: 'grey' }], { gap: 4 });
   return rows;
 }

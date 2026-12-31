@@ -276,6 +276,8 @@
 .qw-fill-accent { background: var(--qd-accent); color: #fff; border-radius: 2mm; padding: 4mm 5mm; }
 .qw-fill-accent .qw-c-accent { color: #fff; }
 .qw-fill-accent .qw-c-grey, .qw-fill-accent .qw-soft, .qw-fill-accent .qw-stack > .qw-l, .qw-fill-accent .qd-second { color: rgba(255, 255, 255, .85); }
+.qw-fill-accent .qd-stamp-cancelled { border-color: #fff; color: #fff; }
+.qw-fill-accent .qd-draft { color: rgba(255, 255, 255, .85); }
 .qw-fill-accent .qw-logo-img { background: #fff; border-radius: 1.5mm; padding: 1mm; }
 .qw-fill-accent .qw-bars { background: #fff; color: #000; padding: 1mm; }
 .qw-fill-soft { background: #f1f3f6; border-radius: 2mm; padding: 2.5mm 3.5mm; }

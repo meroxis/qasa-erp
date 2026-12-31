@@ -171,10 +171,10 @@ function partBody(part: PrintPart, bits: PaperBits, kinds: ReadonlySet<PrintPart
   const label = words(part.label, key);
   const money = (amount: number, currency: CurrencyCode = model.currency) => L.money(amount, currency);
   /** a name and its value, the way the part has them */
-  const pair = (value: ReactNode, cls = '', name: ReactNode = label, k?: string): ReactNode => {
+  const pair = (value: ReactNode, cls = '', name: ReactNode = label, k?: string, form = part.form ?? 'sides'): ReactNode => {
     // (the number's own direction stays inside: the value's place is the paper's)
     const v = <span className="qw-v">{cls ? <span className={cls}>{value}</span> : value}</span>;
-    switch (part.form ?? 'sides') {
+    switch (form) {
       case 'value': return <div key={k}>{v}</div>;
       case 'inline': return <div key={k}><span className="qw-l">{name}</span>: {v}</div>;
       case 'stack': return <div key={k} className="qw-stack"><div className="qw-l">{name}</div>{v}</div>;
@@ -182,9 +182,14 @@ function partBody(part: PrintPart, bits: PaperBits, kinds: ReadonlySet<PrintPart
     }
   };
 
+  /** for a second line under the part's own: a value alone would not say what it is */
+  const named = part.form === 'value' ? 'inline' : part.form ?? 'sides';
+  const temporary = model.temporaryNumber && <div className="qw-note">{L.t('pos_offlineReceipt')}</div>;
+
   switch (kind) {
     case 'logo': return bits.logo ? <img className="qw-logo-img" src={bits.logo} alt="" /> : null;
     case 'company': return L.name(bits.company) || null;
+    case 'companySecond': return second && second.name(bits.company) ? <span dir={second.dir} lang={second.lang === 'ku' ? 'ckb' : second.lang}>{second.name(bits.company)}</span> : null;
     case 'companyAddress': return profile?.address ? pair(profile.address) : null;
     case 'companyPhone': return profile?.phone ? pair(L.digitsOf(profile.phone), 'ltr') : null;
     case 'companyTax': return profile?.taxNumber ? pair(L.digitsOf(profile.taxNumber), 'ltr') : null;
@@ -192,19 +197,22 @@ function partBody(part: PrintPart, bits: PaperBits, kinds: ReadonlySet<PrintPart
     case 'number': return (
       <>
         {pair(model.number ?? L.t('draft'), 'ltr')}
-        {model.temporaryNumber && <div className="qw-note">{L.t('pos_offlineReceipt')}</div>}
+        {temporary}
       </>
     );
     case 'date': {
       const day = model.time ? <span className="ltr">{L.date(model.date)} {L.time(model.time)}</span> : L.date(model.date);
       // a quotation printed with a design made for invoices still says until when it is valid
-      return <>{pair(day, 'num')}{model.validUntil && !kinds.has('validUntil') && pair(L.date(model.validUntil), 'num', words(undefined, 'pd_h_validUntil'))}</>;
+      return <>{pair(day, 'num')}{model.validUntil && !kinds.has('validUntil') && pair(L.date(model.validUntil), 'num', words(undefined, 'pd_h_validUntil'), undefined, named)}</>;
     }
     case 'validUntil': return model.validUntil ? pair(L.date(model.validUntil), 'num') : null;
     case 'exchangeRate': return bits.rate ? pair(bits.rate, 'num') : null;
     case 'preparedBy': return model.preparedBy ? pair(model.preparedBy) : null;
     case 'barcode': {
-      if (!model.number || model.temporaryNumber || model.status === 'draft' || !code128Encodable(model.number)) return null;
+      if (!model.number || model.temporaryNumber || model.status === 'draft' || !code128Encodable(model.number)) {
+        // no bars for this number: where it stands nowhere else on the paper, it is said in letters
+        return kinds.has('number') ? null : <><span className="ltr">{model.number ?? L.t('draft')}</span>{temporary}</>;
+      }
       return <div className={roll ? 'qw-bars qw-bars-roll' : 'qw-bars'}><ReceiptBarcode bars={encodeCode128(model.number, { shortTail: true })} /></div>;
     }
     case 'qr': {
@@ -216,7 +224,7 @@ function partBody(part: PrintPart, bits: PaperBits, kinds: ReadonlySet<PrintPart
       if (!model.party) return null;
       return (
         <>
-          {pair(<>{model.party.name}{model.party.code && !roll && <span className="qw-soft"> · <span className="ltr qd-nb">{model.party.code}</span></span>}</>)}
+          {pair(<>{model.party.name}{model.party.code && <span className="qw-soft"> · <span className="ltr qd-nb">{model.party.code}</span></span>}</>)}
           {/* the customer's licence as their card has it, on every design when it is filled in */}
           {bits.licence && <div className="qw-soft">{L.t('bns_licencePaper')}: {bits.licence}</div>}
         </>
@@ -234,7 +242,8 @@ function partBody(part: PrintPart, bits: PaperBits, kinds: ReadonlySet<PrintPart
       return (
         <>
           {pair(money(model.subtotal), 'num')}
-          {less ? less.map((x, i) => pair(x.value, 'num', x.label, `d${i}`)) : pair(money(model.discount), 'num', words(design.labels.discount, 'pd_h_discount'))}
+          {less ? less.map((x, i) => pair(x.value, 'num', x.manual ? words(design.labels.discount, 'pd_h_discount') : x.label, `d${i}`, named))
+            : pair(money(model.discount), 'num', words(design.labels.discount, 'pd_h_discount'), undefined, named)}
         </>
       );
     }
@@ -242,8 +251,9 @@ function partBody(part: PrintPart, bits: PaperBits, kinds: ReadonlySet<PrintPart
     case 'amountWords': return bits.words ? pair(bits.words) : null;
     case 'usdEquivalent': return bits.usd ? pair(money(bits.usd.amount, bits.usd.currency), 'num') : null;
     case 'tillDetails': {
-      // the customer's debt before and now is said once: by the balances, when the paper has both and they are known
-      const said = kinds.has('previousBalance') && kinds.has('partyBalance') && model.previousBalance !== null && model.partyBalance !== null;
+      // the customer's debt before and now is said once: by the balances, when the paper has both and they are known. In
+      // dinars only: a dollar sale's debt is in dollars there, and the balances are always the account's dinars
+      const said = model.currency === 'IQD' && kinds.has('previousBalance') && kinds.has('partyBalance') && model.previousBalance !== null && model.partyBalance !== null;
       const list: { label: string; value: string; strong?: boolean }[] = [
         ...(model.tillRows ?? []).filter((x) => !(x.debt && said)),
         ...(model.tender ? [{ label: L.t('pos_paid'), value: money(model.tender.paid) }, { label: L.t('pos_change'), value: money(model.tender.change) }] : [])

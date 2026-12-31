@@ -16,6 +16,8 @@ export interface AppData {
   online: boolean;
   /** false for someone limited to branches: no links to the trial balance, final accounts or account statements */
   companyBooks?: boolean;
+  /** limited to some branches: a customer's or supplier's balance the server gives them is those branches' part of it only */
+  branchLimited?: boolean;
   /**
    * 1.4: false for someone the server sends no cost to (purchase prices, average cost, stock value, a sale's cost), and
    * for someone it sends neither the books nor profit to (a cashier): those columns and tiles are not shown

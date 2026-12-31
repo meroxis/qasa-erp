@@ -87,7 +87,7 @@ export interface PrintModel {
   /** 2.1: what a till's receipt says after its total (payments, rounding, what the customer owes, points), in the paper's words */
   tillRows?: { label: string; value: string; strong?: boolean; debt?: boolean }[];
   /** 2.1: the offers and the discount of a till's sale one by one, in place of the one discount line */
-  discountRows?: { label: string; value: string }[];
+  discountRows?: { label: string; value: string; manual?: boolean }[];
 }
 
 /**

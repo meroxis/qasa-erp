@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { amountInWords, bonusQtyText, creditNames, designFor, printFieldApplies, rateFromX100, roundHalfUp, toBase, todayIso, usableRate, type CurrencyCode, type Lang, type Names, type PrintDesign, type PrintDesigns, type PrintLabel } from '@qasa/core';
 import { api } from '../api.ts';
-import { useData } from '../components.tsx';
+import { DataContext, useData } from '../components.tsx';
 import { isKey, makeI18n, useI18n, type I18n, type Key } from '../i18n.ts';
 import { qtyText, unitName } from '../pages/Items.tsx';
 import { InvoiceQr } from './InvoiceQr.tsx';
@@ -58,12 +58,21 @@ export interface PrintDocumentProps {
 }
 
 /**
+ * Whose balances the paper has to ask for: none when the design prints neither or the page gave them, and none for
+ * someone limited to some branches. The server reads them only those branches' part of the account, and that is never
+ * printed as what the customer owes (the till's own receipt has the same rule: owedOnReceipt).
+ */
+export function balanceToAsk(model: Pick<PrintModel, 'balanceOf' | 'partyBalance'>, show: PrintDesign['show'], branchLimited: boolean): PrintBalanceOf | null {
+  return branchLimited || model.partyBalance !== null || !(show.partyBalance || show.previousBalance) ? null : model.balanceOf ?? null;
+}
+
+/**
  * The paper with what its design shows filled in: the party's two balances when the design prints either and the
  * page left them empty, and the barcodes when the design prints them. Nothing is asked for in the designer's preview.
  */
 export function usePaperData(model: PrintModel, design: PrintDesign, live: boolean): PrintModel {
-  const of: PrintBalanceOf | null = model.balanceOf ?? null;
-  const wantBalance = live && of && model.partyBalance === null && (design.show.partyBalance || design.show.previousBalance)
+  const of = balanceToAsk(model, design.show, !!useContext(DataContext)?.branchLimited);
+  const wantBalance = live && of
     ? `${of.partyId}@${of.date}@${of.invoiceId ?? ''}@${(of.entryIds ?? []).join(',')}@${of.rawEffect ?? ''}` : '';
   const wantBarcodes = live && design.show.barcode && design.layout !== 'receipt80' && model.lines.some((l) => l.itemId && !l.barcode);
   const [balance, setBalance] = useState<{ key: string; previous: number | null; after: number } | null>(null);

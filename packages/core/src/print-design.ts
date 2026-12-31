@@ -162,8 +162,8 @@ export type PrintGalleryId = (typeof PRINT_GALLERY)[number]['id'];
 export function withGalleryDesign(given: PrintDesign, id: PrintGalleryId): PrintDesign {
   const g = PRINT_GALLERY.find((x) => x.id === id)!;
   const { rows: _rows, ...rest } = given;
-  // the shop receipt's switches say what that receipt has: another design starts from its own usual ones
-  const d: PrintDesign = galleryIdOf(given) === 'shopReceipt' ? { ...rest, show: { ...(g.layout === 'receipt80' ? DEFAULT_RECEIPT_DESIGN : DEFAULT_PRINT_DESIGN).show, batch: rest.show.batch } } : rest;
+  // a receipt arranged by hand has few parts, and its switches say so: another design starts from its own usual ones
+  const d: PrintDesign = given.rows && given.layout === 'receipt80' ? { ...rest, show: { ...(g.layout === 'receipt80' ? DEFAULT_RECEIPT_DESIGN : DEFAULT_PRINT_DESIGN).show, batch: rest.show.batch } } : rest;
   if (id === 'shopReceipt') {
     const rows = shopReceiptRows(d.show.batch);
     return { ...d, layout: g.layout, paper: g.paper, marginMm: Math.min(d.marginMm, 4), fontSize: Math.min(d.fontSize, 10), rows, show: showOfRows(rows, d.show) };

@@ -390,6 +390,7 @@ export function App() {
   // 1.4: a cashier gets no cost and no profit from the server: the screens leave those columns and tiles out
   const seesCost = me?.user?.seesCost !== false;
   const seesBooks = me?.user?.seesBooks !== false;
+  const branchLimited = !!me?.user?.branchLimited && !me.user.permissions.includes('admin');
   // what the person may change (a "+" to add a customer shows only to someone who may), and who they are for what
   // the app remembers per person on this PC
   const permissions = me?.user?.permissions;
@@ -397,8 +398,8 @@ export function App() {
   // what the build serves beside the app's own routes: pages ask only for what is there
   const modules = me?.modules;
   const data = useMemo(
-    () => ({ accounts, settings, plan, online, companyBooks, seesCost, seesBooks, permissions, userKey, modules, reloadAccounts, reloadSettings, reloadPlan }),
-    [accounts, settings, plan, online, companyBooks, seesCost, seesBooks, permissions, userKey, modules, reloadAccounts, reloadSettings, reloadPlan]
+    () => ({ accounts, settings, plan, online, companyBooks, branchLimited, seesCost, seesBooks, permissions, userKey, modules, reloadAccounts, reloadSettings, reloadPlan }),
+    [accounts, settings, plan, online, companyBooks, branchLimited, seesCost, seesBooks, permissions, userKey, modules, reloadAccounts, reloadSettings, reloadPlan]
   );
   const { t } = i18n;
   const [page, arg, arg2] = route;

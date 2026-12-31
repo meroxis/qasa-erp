@@ -54,7 +54,8 @@ export const PRINT_EDITOR_TEXT = {
 
   // the parts
   pe_p_company: ['اسم الشركة', 'Company name', 'ناوی کۆمپانیا'],
-  pe_p_title: ['عنوان الورقة', 'Title of the paper', 'ناونیشانی پەڕە'],
+  pe_p_companySecond: ['اسم الشركة باللغة الثانية', 'Company name in the second language', 'ناوی کۆمپانیا بە زمانی دووەم'],
+  pe_p_title: ['عنوان الورقة', 'Title of the paper', 'سەردێڕی پەڕە'],
   pe_p_number: ['رقم الورقة', 'Number of the paper', 'ژمارەی پەڕە'],
   pe_p_barcode: ['باركود الرقم', 'Barcode of the number', 'بارکۆدی ژمارە'],
   pe_p_party: ['اسم الزبون أو المجهز', 'Customer or supplier', 'ناوی کڕیار یان دابینکەر'],
@@ -77,6 +78,7 @@ export const PRINT_EDITOR_TEXT = {
   pe_link: ['الرابط أو النص', 'The link or text', 'لینک یان دەق'],
   pe_linkHint: ['مثل صفحة المحل أو رقم واتساب. يفتحه الزبون بكاميرا هاتفه.', 'Such as the shop’s page or WhatsApp. The customer opens it with a phone camera.', 'وەک پەیجی دوکان یان واتساپ. کڕیار بە کامێرای مۆبایلەکەی دەیکاتەوە.'],
   pe_name: ['الاسم المطبوع', 'Name as printed', 'ناوی چاپکراو'],
+  pe_discountName: ['اسم الخصم المطبوع', 'Name of the discount as printed', 'ناوی چاپکراوی داشکاندن'],
   pe_form: ['الشكل', 'How it stands', 'شێوە'],
   pe_form_sides: ['الاسم والقيمة على الجانبين', 'Name and value at the two sides', 'ناو و بەها لە دوو لا'],
   pe_form_inline: ['الاسم: القيمة', 'Name: value', 'ناو: بەها'],
@@ -126,6 +128,8 @@ export const PRINT_EDITOR_TEXT = {
   pe_t_currency: ['العملة بجانب كل مبلغ', 'The currency beside every amount', 'دراو لە تەنیشت هەر بڕە پارەیەک'],
   pe_t_centred: ['الأرقام في وسط العمود', 'Numbers in the middle of the column', 'ژمارەکان لە ناوەڕاستی ستوون'],
 
+  pe_notSaved: ['لم يُحفظ التصميم:', 'The design was not saved:', 'دیزاینەکە پاشەکەوت نەکرا:'],
+
   // what an invoice should not be without
   pe_missing: [
     'هذه الورقة بلا: {list}. يحتاجها الزبون عادةً، ويمكنك إضافتها من القائمة.',
@@ -133,9 +137,9 @@ export const PRINT_EDITOR_TEXT = {
     'ئەم پەڕەیە ئەمانەی تێدا نییە: {list}. کڕیار زۆرجار پێویستی پێیەتی؛ دەتوانیت لە لیستەکە زیادی بکەیت.'
   ],
   pe_phone: [
-    'تطبيق الهاتف يطبع نفس البيانات بترتيبه الخاص.',
-    'The phone app prints the same details in its own arrangement.',
-    'ئەپی مۆبایل هەمان زانیاری بە ڕیزکردنی خۆی چاپ دەکات.'
+    'تطبيق الهاتف يطبع بيانات الفاتورة بترتيبه الخاص، من دون النصوص والرموز والأسماء التي أضفتها هنا.',
+    'The phone app prints the invoice’s details in its own arrangement, without the texts, codes and names you add here.',
+    'ئەپی مۆبایل زانیاریی پسوولەکە بە ڕیزکردنی خۆی چاپ دەکات، بەبێ ئەو نووسین و کۆد و ناوانەی لێرە زیادیان دەکەیت.'
   ],
 
   err_pd_rows_empty: ['الورقة فارغة. أضف شيئاً إليها أولاً.', 'The paper is empty. Add something to it first.', 'پەڕەکە بەتاڵە. سەرەتا شتێکی بۆ زیاد بکە.'],

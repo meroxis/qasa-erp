@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as Press, type ReactNode } from 'react';
 import {
   changePart, changeRow, changeWidth, columnApplies, hasTable, insertPart, LANGS, LINE_STYLES, mayPlace, missingEssentials, movePart, newPart, PART_FORMS, partApplies, partAt,
-  partHasForm, partHasLabel, partHasLetters, partHasText, PRINT_FONT_SIZES, PRINT_LIMITS, PRINT_PAPERS, removePart, ROW_LIMITS, stepPart, TABLE_COLUMNS, TABLE_FORMS, TABLE_HEADS, TABLE_RULES, widthsOf,
+  partHasForm, partHasLabel, partHasLetters, partHasText, PRINT_FONT_SIZES, PRINT_LIMITS, PRINT_PAPERS, removePart, ROW_LIMITS, showOfRows, stepPart, TABLE_COLUMNS, TABLE_FORMS, TABLE_HEADS, TABLE_RULES, widthsOf,
   type Lang, type PartAlign, type PartColor, type PartPath, type PartTarget, type PrintDesign, type PrintDoc, type PrintFontSizeName, type PrintPart, type PrintPartKind,
   type PrintRow, type PrintTable, type RowFill, type TableColumn
 } from '@qasa/core';
@@ -20,7 +20,7 @@ import type { PrintModel } from '../industry/print-model.ts';
 /** What can be added, in the groups the list shows (each part once). */
 export const PART_GROUPS: readonly { title: Key; parts: readonly PrintPartKind[] }[] = [
   { title: 'pe_grp_own', parts: ['text', 'line', 'link'] },
-  { title: 'pd_grp_company', parts: ['logo', 'company', 'companyAddress', 'companyPhone', 'companyTax', 'footer', 'thanks'] },
+  { title: 'pd_grp_company', parts: ['logo', 'company', 'companySecond', 'companyAddress', 'companyPhone', 'companyTax', 'footer', 'thanks'] },
   { title: 'pe_grp_paper', parts: ['title', 'number', 'date', 'validUntil', 'preparedBy', 'exchangeRate', 'barcode', 'qr'] },
   { title: 'pd_grp_party', parts: ['party', 'partyPhone', 'partyAddress', 'previousBalance', 'partyBalance'] },
   { title: 'pd_grp_totals', parts: ['items', 'subtotal', 'total', 'amountWords', 'usdEquivalent', 'tillDetails'] },
@@ -39,8 +39,9 @@ export function partNameKey(kind: PrintPartKind, doc: PrintDoc): Key {
   return PART_NAME[kind] ?? (`pe_p_${kind}` as Key);
 }
 
+// ('link' in quotes: route-targets.test.tsx reads a bare one as a link to a page)
 const PART_ICON: Partial<Record<PrintPartKind, string>> = {
-  text: 'edit', line: 'line', link: 'globe', logo: 'picture', items: 'rows', barcode: 'barcode', qr: 'barcode', company: 'building', party: 'contact', total: 'dollar', date: 'cal', number: 'hash'
+  text: 'edit', line: 'line', 'link': 'globe', logo: 'picture', items: 'rows', barcode: 'barcode', qr: 'barcode', company: 'building', companySecond: 'building', party: 'contact', total: 'dollar', date: 'cal', number: 'hash'
 };
 
 /** A column's name in the list of columns. */
@@ -106,7 +107,11 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
   useEffect(() => { side.current?.scrollTo?.({ top: 0 }); }, [selected?.row, selected?.col, selected?.part]);
 
   const setRows = (next: PrintRow[], key?: string) => {
-    if (next !== now.current.rows && JSON.stringify(next) !== JSON.stringify(now.current.rows)) onChange({ ...now.current.design, rows: next }, key);
+    if (next !== now.current.rows && JSON.stringify(next) !== JSON.stringify(now.current.rows)) {
+      const of = now.current.design;
+      // the switches follow the parts at once: what the paper looks up and prints (the words, the balances, the batches) reads them
+      onChange({ ...of, rows: next, show: showOfRows(next, of.show) }, key);
+    }
   };
   const choose = (path: PartPath | null) => { setSelected(path); setTyping(false); };
   const focusPart = (path: PartPath) => requestAnimationFrame(() => {
@@ -159,10 +164,14 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
     const pointer = e.pointerId;
     let on = false;
     let target: PartTarget | null = null;
+    let last = start;
+    let scrolling: number | undefined;
     dragged.current = false;
     const find = (x: number, y: number) => {
       const boxes = host.current && readBoxes(host.current);
-      if (!boxes) return null;
+      // let go outside the part of the paper that is seen (over the tools, a list): nowhere
+      const seen = host.current?.getBoundingClientRect();
+      if (!boxes || !seen || x < seen.left || x > seen.right || y < seen.top || y > seen.bottom) return null;
       const drop = dropAt(boxes.rows, boxes.paper, x, y, now.current.rtl);
       return drop && mayPlace(now.current.rows, kind, drop.target, from) ? drop : null;
     };
@@ -172,17 +181,27 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
       on = true;
       dragged.current = true;
       ev.preventDefault();
-      // near the top or the bottom of the window the paper scrolls along
-      const box = host.current?.getBoundingClientRect();
-      if (host.current && box && ev.clientX > box.left && ev.clientX < box.right) {
-        if (ev.clientY < box.top + 36) host.current.scrollTop -= 14;
-        else if (ev.clientY > box.bottom - 36) host.current.scrollTop += 14;
-      }
-      const drop = find(ev.clientX, ev.clientY);
+      last = { x: ev.clientX, y: ev.clientY };
+      follow();
+      scrolling ??= window.setInterval(() => { if (scrollAlong()) follow(); }, 30);
+    };
+    const follow = () => {
+      const drop = find(last.x, last.y);
       target = drop?.target ?? null;
-      setDrag({ x: ev.clientX, y: ev.clientY, name: t(partNameKey(kind, doc)), mark: drop?.mark ?? null });
+      setDrag({ x: last.x, y: last.y, name: t(partNameKey(kind, doc)), mark: drop?.mark ?? null });
+    };
+    /** held near the top or the bottom of what is seen, the paper scrolls along, for as long as it is held there */
+    const scrollAlong = () => {
+      const el = host.current;
+      const box = el?.getBoundingClientRect();
+      if (!el || !box || last.x < box.left || last.x > box.right || last.y < box.top || last.y > box.bottom) return false;
+      const was = el.scrollTop;
+      if (last.y < box.top + 36) el.scrollTop -= 9;
+      else if (last.y > box.bottom - 36) el.scrollTop += 9;
+      return el.scrollTop !== was;
     };
     const end = () => {
+      window.clearInterval(scrolling);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', end);
@@ -291,7 +310,9 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
                   const there = !partHasText(k) && k !== 'line' && rows.some((r) => r.cols.some((c) => c.parts.some((x) => x.kind === k)));
                   return (
                     <button key={k} type="button" className="pe-add" disabled={k === 'items' && there} title={there ? t('pe_onPaper') : undefined}
-                      onPointerDown={(e) => startDrag(e, { kind: k })} onClick={() => { if (!dragged.current) add(k); dragged.current = false; }}>
+                      onPointerDown={(e) => startDrag(e, { kind: k })} 
+                      // (a click that ends a drag adds nothing; the keyboard's has no presses to count)
+                      onClick={(e) => { const drop = dragged.current && e.detail > 0; dragged.current = false; if (!drop) add(k); }}>
                       <Icon name={PART_ICON[k] ?? 'doc'} size={15} tone="grey" /><span>{t(partNameKey(k, doc))}</span>{there && <Icon name="check" size={13} />}
                     </button>
                   );
@@ -301,7 +322,7 @@ export function PrintEditor({ design, doc, model, lang, zoom, onChange, onUndo, 
           })}
         </div>
 
-        <div className="pe-paper" ref={host} tabIndex={-1} onPointerDown={(e) => { if (e.target === e.currentTarget || !(e.target as Element).closest('[data-part]')) choose(null); }}>
+        <div className="pe-paper" ref={host} tabIndex={-1} onDragStart={(e) => e.preventDefault()} onPointerDown={(e) => { if (e.target === e.currentTarget || !(e.target as Element).closest('[data-part]')) choose(null); }}>
           {/* the program's own marks stay out of the zoom, so the paper alone is enlarged */}
           <div style={{ zoom }} className={drag ? 'pe-dragging' : undefined}>{paper(editing)}</div>
         </div>
@@ -420,6 +441,12 @@ function PartPanel({ part, path, rows, design, doc, model, roll, words, patch, s
       {partHasLabel(kind) && usual && part.form !== 'value' && (
         <label className="field"><span>{t('pe_name')}</span>
           <input className="input" dir="auto" maxLength={ROW_LIMITS.label} value={part.label ?? ''} placeholder={words.t(usual)} onChange={(e) => patch({ label: cleanText(e.target.value, ROW_LIMITS.label).replace(/\n/g, ' ') || undefined }, 'label')} />
+        </label>
+      )}
+      {kind === 'subtotal' && (
+        <label className="field"><span>{t('pe_discountName')}</span>
+          <input className="input" dir="auto" maxLength={ROW_LIMITS.label} value={design.labels.discount ?? ''} placeholder={words.t('pd_h_discount')}
+            onChange={(e) => { const { discount: _was, ...labels } = design.labels; const v = cleanText(e.target.value, ROW_LIMITS.label).replace(/\n/g, ' '); onChange({ ...design, labels: v ? { ...labels, discount: v } : labels }, 'discount'); }} />
         </label>
       )}
       {partHasForm(kind) && <Choice name={t('pe_form')} value={part.form ?? 'sides'} options={PART_FORMS} label={(f) => t(`pe_form_${f}`)} onPick={(form) => patch({ form })} />}

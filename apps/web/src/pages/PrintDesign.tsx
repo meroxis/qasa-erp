@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   checkPrintDesign, DEFAULT_PRINT_DESIGN, DEFAULT_RECEIPT_DESIGN, designFor, galleryIdOf, LANGS, LOGO_POSITIONS, PRINT_DOCS, PRINT_FIELDS,
-  PRINT_FONT_SIZES, PRINT_GALLERY, PRINT_LABELS, PRINT_LIMITS, PRINT_PAPERS, printFieldApplies, readPrintDesignFile, rowsOfDesign, withGalleryDesign,
+  PRINT_FONT_SIZES, PRINT_GALLERY, PRINT_LABELS, PRINT_LIMITS, PRINT_PAPERS, printFieldApplies, readPrintDesignFile, rowsOfDesign, showOfRows, withGalleryDesign,
   type DesignProblem, type Lang, type PrintDesign, type PrintDoc, type PrintDesignFile, type PrintField, type PrintFontSizeName,
   type PrintGalleryId, type PrintKind, type PrintLayout
 } from '@qasa/core';
@@ -118,6 +118,8 @@ export function PrintDesignPage() {
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [fileProblems, setFileProblems] = useState<DesignProblem[] | null>(null);
+  /** what the check found wrong with the design itself when it was saved */
+  const [designProblems, setDesignProblems] = useState<DesignProblem[] | null>(null);
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const headerCard = useRef<HTMLDivElement>(null);
@@ -146,6 +148,10 @@ export function PrintDesignPage() {
   const followed = doc === 'pos' ? DEFAULT_RECEIPT_DESIGN : designFor(setup.designs, 'sale', business);
   const shown = draft ?? followed;
   const own = doc === 'sale' || draft !== null;
+  const draftNow = useRef(draft);
+  draftNow.current = draft;
+  /** the design as it was when the editor opened: "Back to the simple settings" gives its switches and names again */
+  const simple = useRef<PrintDesign | null>(null);
 
   /** The design changed; key: changes with the same key within a moment (typing a word) are one step of Undo. */
   const change = (next: PrintDesign | null, key?: string) => {
@@ -157,13 +163,15 @@ export function PrintDesignPage() {
     setDraft(next);
     setDirty(true);
   };
-  const forget = () => { setPast([]); setAhead([]); lastChange.current = null; };
+  const forget = () => { simple.current = null; setPast([]); setAhead([]); lastChange.current = null; };
   const undo = () => { if (!past.length) return; setAhead((a) => [...a, draft]); setDraft(past[past.length - 1]!); setPast((p) => p.slice(0, -1)); lastChange.current = null; setDirty(true); };
   const redo = () => { if (!ahead.length) return; setPast((p) => [...p, draft]); setDraft(ahead[ahead.length - 1]!); setAhead((a) => a.slice(0, -1)); lastChange.current = null; setDirty(true); };
   const edit = (patch: Partial<PrintDesign>) => change({ ...shown, ...patch });
-  /** A paper arranged by hand is not swapped for a ready-made design without asking (the untouched shop receipt is one itself). */
+  /** A paper arranged by hand is not dropped without asking (the untouched shop receipt is a ready-made design itself). */
+  const mayDrop = (ask: Key) => !own || !shown.rows || galleryIdOf(shown) !== null || window.confirm(t(ask));
   const pickDesign = (next: PrintDesign) => {
-    if (own && shown.rows && galleryIdOf(shown) === null && !window.confirm(t('pe_galleryAsk'))) return;
+    if (!mayDrop('pe_galleryAsk')) return;
+    simple.current = null;
     if (next.rows) arriving.current = true;
     setOtherDesigns(false);
     change(next);
@@ -173,6 +181,7 @@ export function PrintDesignPage() {
     forget();
     setDirty(false);
     setFileProblems(null);
+    setDesignProblems(null);
     setError(null);
     setDoc(next);
     setDraft(next === 'sale' ? designFor(setup.designs, 'sale', business) : setup.designs[next] ?? null);
@@ -180,16 +189,20 @@ export function PrintDesignPage() {
 
   async function save() {
     setError(null);
+    setFileProblems(null);
+    setDesignProblems(null);
     setBusy(true);
+    const sent = draft;
     try {
       if (draft === null) {
         setPrintSetup({ designs: await printApi.resetDesign(doc) });
       } else {
         const checked = checkPrintDesign(draft);
-        if ('problems' in checked) { setFileProblems(checked.problems); return; }
+        if ('problems' in checked) { setDesignProblems(checked.problems); return; }
         setPrintSetup({ designs: await printApi.saveDesign(doc, checked.design) });
       }
-      setDirty(false);
+      // what was changed while it was being saved stays, still to be saved
+      if (draftNow.current === sent) setDirty(false);
       toast(t('pd_saved'));
     } catch (e) {
       setError(e);
@@ -200,6 +213,8 @@ export function PrintDesignPage() {
 
   async function reset() {
     setError(null);
+    setFileProblems(null);
+    setDesignProblems(null);
     setBusy(true);
     try {
       const designs = await printApi.resetDesign(doc);
@@ -228,6 +243,7 @@ export function PrintDesignPage() {
   async function importFile(file: File | undefined) {
     if (!file) return;
     setFileProblems(null);
+    setDesignProblems(null);
     try {
       // a design file is small; anything big isn't one
       if (file.size > 256 * 1024) { setFileProblems([{ code: 'pd_not_a_design_file', path: '' }]); return; }
@@ -251,17 +267,23 @@ export function PrintDesignPage() {
   /** This kind has a design of its own, arranged by hand: the page is the editor. */
   const editingPaper = own && !!shown.rows;
   /** The present design as parts on the paper, looking as it does; a kind that followed the sale invoice gets its own. */
-  const startEditor = () => { arriving.current = true; change({ ...shown, rows: shown.rows ?? rowsOfDesign(shown, doc, lang !== 'en') }); };
+  const startEditor = () => {
+    const rows = shown.rows ?? rowsOfDesign(shown, doc, lang !== 'en');
+    arriving.current = true;
+    simple.current = shown.rows ? null : shown;
+    change({ ...shown, rows, show: showOfRows(rows, shown.show) });
+  };
   const leaveEditor = () => {
-    if (!window.confirm(t('pe_leaveAsk'))) return;
+    if (!mayDrop('pe_leaveAsk')) return;
     const { rows: _rows, ...ready } = shown;
-    change(galleryIdOf(shown) === 'shopReceipt' ? withGalleryDesign(shown, 'receipt80') : ready);
+    const was = simple.current;
+    change(was ? { ...ready, show: was.show, labels: was.labels } : shown.layout === 'receipt80' ? withGalleryDesign(shown, 'receipt80') : ready);
   };
 
   const ownChoice = doc !== 'sale' && (
     <>
       <label className="row" style={{ gap: 8 }}>
-        <input type="radio" name="pd-own" checked={!own} onChange={() => change(null)} />
+        <input type="radio" name="pd-own" checked={!own} onChange={() => { if (mayDrop('pe_leaveAsk')) change(null); }} />
         {doc === 'pos' ? t('pd_defaultReceipt') : t('pd_sameAsSale')}
       </label>
       <label className="row" style={{ gap: 8 }}>
@@ -309,6 +331,12 @@ export function PrintDesignPage() {
   const problems = (
     <>
       <ErrorBox error={error} />
+      {designProblems && (
+        <div className="alert bad" role="alert">
+          {t('pe_notSaved')}
+          <ul>{designProblems.slice(0, 8).map((p, i) => <li key={i}>{problemText(t, p)}</li>)}</ul>
+        </div>
+      )}
       {fileProblems && (
         <div className="alert bad" role="alert">
           {t('pd_badFile')}

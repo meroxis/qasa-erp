@@ -42,9 +42,10 @@ describe('where a dragged part would go', () => {
     expect(at(14, 130)).toEqual({ at: 'row', row: 2 });
     expect(at(150, 190)).toEqual({ at: 'row', row: 3 });
     expect(at(340, 50)).toBeNull();
-    expect(at(150, 440)).toBeNull();
-    // just past the edge still counts
+    expect(at(150, 480)).toBeNull();
+    // just past the edge still counts, and in the room under the paper it goes to the end
     expect(at(310, 60)).not.toBeNull();
+    expect(at(150, 450)).toEqual({ at: 'row', row: 3 });
     expect(dropAt([], paper, 100, 100, true)?.target).toEqual({ at: 'row', row: 0 });
   });
 

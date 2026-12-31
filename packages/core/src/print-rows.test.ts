@@ -134,7 +134,7 @@ describe('a design with rows', () => {
     const d = { ...withGalleryDesign(DEFAULT_PRINT_DESIGN, 'shopReceipt') };
     const off = Object.fromEntries(Object.keys(d.show).map((f) => [f, false]));
     const r = checkPrintDesign({ ...d, show: off });
-    expect('design' in r && r.design.show).toMatchObject({ logo: true, companyPhone: true, notes: true, partyBalance: true, terms: false, signatures: false, itemCode: false });
+    expect('design' in r && r.design.show).toMatchObject({ logo: true, companyPhone: true, notes: true, partyBalance: false, terms: false, signatures: false, itemCode: false });
     expect(checkPrintDesign({ ...d, rows: [] })).toEqual({ problems: [{ code: 'pd_rows_empty', path: 'rows' }] });
     // a design of before has none, and gets none
     const plain = checkPrintDesign(DEFAULT_PRINT_DESIGN);
@@ -152,6 +152,9 @@ describe('a design with rows', () => {
       // what that design usually shows, not only what the receipt had
       expect(next.show, g.id).toEqual((g.layout === 'receipt80' ? DEFAULT_RECEIPT_DESIGN : DEFAULT_PRINT_DESIGN).show);
     }
+    // so too after a text or two of one's own on it
+    const own = { ...shop, rows: insertPart(shop.rows!, { kind: 'text', text: 'hello' }, { at: 'row', row: 2 }).rows };
+    expect(withGalleryDesign({ ...own, show: showOfRows(own.rows, own.show) }, 'classic').show).toEqual(DEFAULT_PRINT_DESIGN.show);
     // a warehouse's batches stay on
     const medicine = { ...DEFAULT_PRINT_DESIGN, show: { ...DEFAULT_PRINT_DESIGN.show, batch: true } };
     const roll = withGalleryDesign(medicine, 'shopReceipt');
@@ -166,6 +169,10 @@ describe('a design with rows', () => {
       const rows = rowsOfDesign(d, doc, rtl);
       expect(problems(rows), what).toEqual([]);
       expect(missingEssentials(rows), what).toEqual([]);
+      const kinds = rows.flatMap((r) => r.cols.flatMap((c) => c.parts.map((x) => x.kind)));
+      // a return at the till finds the sale by its barcode, on a roll or a page
+      expect(kinds.includes('barcode'), what).toBe(doc === 'pos');
+      expect(kinds.includes('companySecond'), what).toBe(false);
       const total = rows.flatMap((r) => r.cols.flatMap((c) => c.parts)).find((x) => x.kind === 'total');
       expect(total?.label, what).toBe('Sum');
       const show = showOfRows(rows, d.show);

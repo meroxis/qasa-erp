@@ -5,7 +5,7 @@ import { DataContext } from '../components.tsx';
 import { I18nContext, makeI18n } from '../i18n.ts';
 import type { EntryView, InvoiceView } from '../api.ts';
 import { balancesAround, entryModel, entryParty, invoiceModel, sampleModel, type PrintModel } from './print-model.ts';
-import { DesignedPrint, PrintDocument } from './PrintDocument.tsx';
+import { balanceToAsk, DesignedPrint, PrintDocument } from './PrintDocument.tsx';
 
 vi.mock('../api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api.ts')>()),
@@ -128,6 +128,15 @@ describe('the balance before and after a paper', () => {
     expect(balancesAround(statement, { invoiceId: 'i-1' })).toEqual({ previous: 500_000, after: 700_000 });
     // an invoice with the money taken with it: from before the invoice to after its payment
     expect(balancesAround(statement, { invoiceId: 'i-1', entryIds: ['e-inv', 'e-rv'] })).toEqual({ previous: 500_000, after: 550_000 });
+  });
+
+  it('asks for no balance for someone limited to some branches: their part of the account is not what the customer owes', () => {
+    const of = { partyId: 'p-1', date: '2026-12-31' };
+    const both = { ...DEFAULT_PRINT_DESIGN.show, partyBalance: true, previousBalance: false };
+    expect(balanceToAsk({ balanceOf: of, partyBalance: null }, both, false)).toBe(of);
+    expect(balanceToAsk({ balanceOf: of, partyBalance: null }, both, true)).toBeNull();
+    expect(balanceToAsk({ balanceOf: of, partyBalance: 500 }, both, false)).toBeNull();
+    expect(balanceToAsk({ balanceOf: of, partyBalance: null }, { ...both, partyBalance: false }, false)).toBeNull();
   });
 
   it('works out a paper not posted yet from what it will change, and a supplier in the direction of what is owed to them', () => {
